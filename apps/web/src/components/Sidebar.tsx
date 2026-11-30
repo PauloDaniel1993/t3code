@@ -205,6 +205,7 @@ import {
   filterSidebarProjectScopeItems,
   firstValidTimestampMs,
   isSidebarNestedLinkClick,
+  isSidebarThreadCalling,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
   planSidebarThreadDrop,
@@ -214,6 +215,7 @@ import {
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarThreadSection,
+  resolveThreadLastVisitedAt,
   resolveSidebarReorderableThreadKeys,
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
@@ -439,6 +441,25 @@ function routeThreadOnly(
   return routeThread === undefined ? EMPTY_THREADS : [routeThread];
 }
 
+// A closed Pinned or Active section keeps the open thread and the threads calling for the user.
+function openOrCallingThreads(
+  threads: readonly EnvironmentThreadShell[],
+  routeThreadKey: string | null,
+  localLastVisitedAtById: Readonly<Record<string, string>>,
+  now: string,
+): readonly EnvironmentThreadShell[] {
+  const shown = threads.filter((thread) => {
+    const key = threadShellKey(thread);
+    if (key === routeThreadKey) return true;
+    const lastVisitedAt = resolveThreadLastVisitedAt(
+      thread.lastVisitedAt,
+      localLastVisitedAtById[key],
+    );
+    return isSidebarThreadCalling({ ...thread, lastVisitedAt }, threadWokeAt(thread, { now }));
+  });
+  return shown.length === 0 ? EMPTY_THREADS : shown;
+}
+
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
@@ -518,6 +539,7 @@ function useSidebarThreads(input: {
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
+  const localLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: SETTLED_TAIL_INITIAL_COUNT,
@@ -575,12 +597,19 @@ function useSidebarThreads(input: {
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
     : routeThreadOnly(workingThreads, routeRowThreadKey);
+  const closedShelfThreads = (shelfThreads: readonly EnvironmentThreadShell[]) =>
+    openOrCallingThreads(
+      shelfThreads,
+      routeRowThreadKey,
+      localLastVisitedAtById,
+      partition.snoozeNow,
+    );
   const visiblePinnedThreads = pinnedShelfExpanded
     ? pinnedThreads
-    : routeThreadOnly(pinnedThreads, routeRowThreadKey);
+    : closedShelfThreads(pinnedThreads);
   const visibleActiveThreads = activeShelfExpanded
     ? activeThreads
-    : routeThreadOnly(activeThreads, routeRowThreadKey);
+    : closedShelfThreads(activeThreads);
   const projectFolders =
     folderGroups === null
       ? null
@@ -589,16 +618,19 @@ function useSidebarThreads(input: {
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
           );
+          // A closed folder still shows the open thread, and hints at the rest. A closed Active
+          // section overrides it, so a calling thread never hides behind a closed folder.
+          const threads = !activeShelfExpanded
+            ? closedShelfThreads(folder.threads)
+            : collapsed
+              ? routeThreadOnly(folder.threads, routeRowThreadKey)
+              : folder.threads;
           return {
             group: folder.group,
             collapsed,
-            // A closed folder still shows the open thread, and hints at the rest.
-            threads:
-              collapsed || !activeShelfExpanded
-                ? routeThreadOnly(folder.threads, routeRowThreadKey)
-                : folder.threads,
+            threads,
             hiddenThreads: collapsed
-              ? folder.threads.filter((thread) => threadShellKey(thread) !== routeRowThreadKey)
+              ? folder.threads.filter((thread) => !threads.includes(thread))
               : EMPTY_THREADS,
           };
         });

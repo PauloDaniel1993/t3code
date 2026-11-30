@@ -1066,6 +1066,39 @@ export function resolveSidebarFolderDot(
   return null;
 }
 
+/** A Woke row: the thread woke from a snooze after the user last opened it. */
+export function isSidebarThreadWoke(input: {
+  readonly wokeAt: string | null;
+  readonly lastVisitedAt: string | null | undefined;
+  readonly settledOverride: SidebarThreadSummary["settledOverride"];
+}): boolean {
+  if (input.wokeAt === null || input.settledOverride === "settled") return false;
+  const wokeAtMs = Date.parse(input.wokeAt);
+  if (Number.isNaN(wokeAtMs)) return false;
+  const lastVisitedMs = input.lastVisitedAt ? Date.parse(input.lastVisitedAt) : Number.NaN;
+  return Number.isNaN(lastVisitedMs) || lastVisitedMs < wokeAtMs;
+}
+
+/**
+ * Rows a closed Pinned or Active section keeps showing: ones that need an answer, and ones that
+ * finished or woke since the user last opened them.
+ */
+export function isSidebarThreadCalling(
+  thread: ThreadStatusInput &
+    SidebarThreadStatusInput &
+    Pick<SidebarThreadSummary, "settledOverride">,
+  wokeAt: string | null,
+): boolean {
+  const status = resolveSidebarRowStatus(thread);
+  if (status === "input" || status === "approval" || status === "request") return true;
+  if (status === "ready" && hasUnseenCompletion(thread)) return true;
+  return isSidebarThreadWoke({
+    wokeAt,
+    lastVisitedAt: thread.lastVisitedAt,
+    settledOverride: thread.settledOverride,
+  });
+}
+
 /**
  * Keys the old per-project sidebar saved folder open state under, most
  * specific first, for `resolveProjectExpanded`. Boring folders read and write

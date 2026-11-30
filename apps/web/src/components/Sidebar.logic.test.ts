@@ -38,6 +38,7 @@ import {
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
+  isSidebarThreadCalling,
   sidebarFolderExpansionKeys,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
@@ -1762,6 +1763,36 @@ describe("resolveSidebarFolderDot", () => {
     expect(resolveSidebarFolderDot([idle, working])).toBe("working");
     expect(resolveSidebarFolderDot([working, unread])).toBe("unread");
     expect(resolveSidebarFolderDot([unread, limited])).toBe("attention");
+  });
+});
+
+describe("isSidebarThreadCalling", () => {
+  it("keeps input, Done and Woke rows in a closed section until the user opens them", () => {
+    const seen = {
+      hasActionableProposedPlan: false,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      interactionMode: "default" as const,
+      latestRun: makeLatestRun(),
+      lastVisitedAt: "2026-03-09T10:06:00.000Z",
+      runtime: null,
+      settledOverride: null,
+    };
+    const wokeAt = "2026-03-09T10:08:00.000Z";
+
+    expect(isSidebarThreadCalling(seen, null)).toBe(false);
+    expect(isSidebarThreadCalling({ ...seen, hasPendingUserInput: true }, null)).toBe(true);
+    expect(isSidebarThreadCalling({ ...seen, hasPendingApprovals: true }, null)).toBe(true);
+    expect(
+      isSidebarThreadCalling({ ...seen, lastVisitedAt: "2026-03-09T10:04:00.000Z" }, null),
+    ).toBe(true);
+    expect(isSidebarThreadCalling(seen, wokeAt)).toBe(true);
+    expect(
+      isSidebarThreadCalling({ ...seen, lastVisitedAt: "2026-03-09T10:09:00.000Z" }, wokeAt),
+    ).toBe(false);
+    expect(isSidebarThreadCalling({ ...seen, settledOverride: "settled" as const }, wokeAt)).toBe(
+      false,
+    );
   });
 });
 

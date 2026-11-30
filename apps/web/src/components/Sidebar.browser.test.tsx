@@ -271,7 +271,7 @@ describe("sidebar shelf collapse", () => {
     { shelf: "active", boringSidebarEnabled: false },
     { shelf: "active", boringSidebarEnabled: true },
   ] as const)(
-    "collapses and reopens $shelf while keeping the open thread (folder mode: $boringSidebarEnabled)",
+    "collapses and reopens $shelf while keeping the open thread and threads needing input (folder mode: $boringSidebarEnabled)",
     async ({ shelf, boringSidebarEnabled }) => {
       using stack = new DisposableStack();
       const storageKey = `t3code:sidebar:${shelf}-expanded`;
@@ -288,9 +288,10 @@ describe("sidebar shelf collapse", () => {
       stack.defer(() => useUiStateStore.setState({ projectExpandedById }));
       useUiStateStore.setState({ projectExpandedById: {} });
       const workspace = project("workspace");
-      const threads = [0, 1].map((index) => ({
+      const threads = [0, 1, 2].map((index) => ({
         ...threadShell(workspace.id, index),
         pinnedAt: shelf === "pinned" ? "2026-01-01T00:00:00.000Z" : null,
+        hasPendingUserInput: index === 2,
       }));
       const routeThreadRef = scopeThreadRef(workspace.environmentId, threads[0]!.id);
       vi.mocked(useProjects).mockReturnValue([workspace]);
@@ -317,6 +318,7 @@ describe("sidebar shelf collapse", () => {
       const toggle = screen.getByTestId(`sidebar-${shelf}-shelf-toggle`);
       const open = screen.getByText("Thread 0", { exact: true }).first();
       const other = screen.getByText("Thread 1", { exact: true }).first();
+      const needsInput = screen.getByText("Thread 2", { exact: true }).first();
       await expect.element(other).toBeInTheDocument();
       await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
 
@@ -324,6 +326,7 @@ describe("sidebar shelf collapse", () => {
       await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
       await expect.element(open).toBeInTheDocument();
       await expect.element(other).not.toBeInTheDocument();
+      await expect.element(needsInput).toBeInTheDocument();
       expect(localStorage.getItem(storageKey)).toBe("false");
 
       await userEvent.click(toggle);
