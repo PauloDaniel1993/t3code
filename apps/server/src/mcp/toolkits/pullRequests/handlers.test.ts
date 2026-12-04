@@ -963,18 +963,27 @@ describe("source control tools", () => {
     }),
   );
 
-  it.effect("reads the detail through the thread's checkout", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        thread: branchThread,
-        pullRequests: { activity: () => Effect.succeed(activity) },
-        git: {
-          pullRequestDetail: ({ cwd }) =>
-            Effect.succeed({ ...detail, headSha: cwd === "/workspace/worktree" ? "def456" : "" }),
-        },
-      });
-      expect((yield* harness.call("pull_request_read", {})).headSha).toBe("def456");
-    }),
+  it.effect.each(["worktree", "frozen primary folder"] as const)(
+    "reads the detail through the thread's %s",
+    (checkout) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread:
+            checkout === "worktree"
+              ? branchThread
+              : {
+                  ...branchThread,
+                  worktreePath: null,
+                  workspacePrimaryPath: "/workspace/worktree",
+                },
+          pullRequests: { activity: () => Effect.succeed(activity) },
+          git: {
+            pullRequestDetail: ({ cwd }) =>
+              Effect.succeed({ ...detail, headSha: cwd === "/workspace/worktree" ? "def456" : "" }),
+          },
+        });
+        expect((yield* harness.call("pull_request_read", {})).headSha).toBe("def456");
+      }),
   );
 
   it.effect("reads an Azure DevOps PR by number at its organization and project", () =>
@@ -1298,46 +1307,50 @@ describe("source control tools", () => {
     }),
   );
 
-  it.effect("opens a PR from the thread's worktree and links it even if dismissed", () =>
-    Effect.gen(function* () {
-      const opened: Array<{
-        readonly cwd: string;
-        readonly draft: boolean | undefined;
-        readonly private: boolean | undefined;
-      }> = [];
-      const harness = yield* makeHarness({
-        thread: {
-          ...makeThread([makeLink(43, { source: "stack-dismissed" })]),
-          worktreePath: "/workspace/worktree",
-        },
-        git: {
-          createPullRequest: (input) =>
-            Effect.sync(() =>
-              opened.push({ cwd: input.cwd, draft: input.draft, private: input.private }),
-            ).pipe(
-              Effect.as({
-                status: "created" as const,
-                url: "https://github.com/t3tools/t3code/pull/43",
-                number: 43,
-                baseBranch: "main",
-                headBranch: "tools",
-                title: input.title,
-              }),
-            ),
-        },
-      });
-      const result = yield* harness.call("pull_request_create", {
-        title: "Add tools",
-        body: "Adds tools.",
-        draft: true,
-        private: true,
-      });
-      expect(result).toMatchObject({ number: 43, created: true });
-      expect(opened).toEqual([{ cwd: "/workspace/worktree", draft: true, private: true }]);
-      expect(yield* Ref.get(harness.commands)).toMatchObject([
-        { type: "thread.pull-request.link", number: 43, source: "created" },
-      ]);
-    }),
+  it.effect.each(["worktree", "frozen primary folder"] as const)(
+    "opens a PR from the thread's %s and links it even if dismissed",
+    (checkout) =>
+      Effect.gen(function* () {
+        const opened: Array<{
+          readonly cwd: string;
+          readonly draft: boolean | undefined;
+          readonly private: boolean | undefined;
+        }> = [];
+        const harness = yield* makeHarness({
+          thread: {
+            ...makeThread([makeLink(43, { source: "stack-dismissed" })]),
+            ...(checkout === "worktree"
+              ? { worktreePath: "/workspace/worktree" }
+              : { workspacePrimaryPath: "/workspace/worktree" }),
+          },
+          git: {
+            createPullRequest: (input) =>
+              Effect.sync(() =>
+                opened.push({ cwd: input.cwd, draft: input.draft, private: input.private }),
+              ).pipe(
+                Effect.as({
+                  status: "created" as const,
+                  url: "https://github.com/t3tools/t3code/pull/43",
+                  number: 43,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title: input.title,
+                }),
+              ),
+          },
+        });
+        const result = yield* harness.call("pull_request_create", {
+          title: "Add tools",
+          body: "Adds tools.",
+          draft: true,
+          private: true,
+        });
+        expect(result).toMatchObject({ number: 43, created: true });
+        expect(opened).toEqual([{ cwd: "/workspace/worktree", draft: true, private: true }]);
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          { type: "thread.pull-request.link", number: 43, source: "created" },
+        ]);
+      }),
   );
 
   it.effect("links the PR it opened and says when its labels were not added", () =>

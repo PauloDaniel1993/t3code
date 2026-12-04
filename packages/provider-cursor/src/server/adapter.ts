@@ -2946,17 +2946,25 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             runtimePolicy: openInput.runtimePolicy,
           } satisfies CursorLiveAgent;
           yield* Ref.set(liveAgent, next);
-          session = {
-            ...session,
-            cwd,
-            additionalDirectories: [...nextDirectories],
-            updatedAt: yield* DateTime.now,
-          };
-          yield* emitProviderEvent({
-            type: "provider_session.updated",
-            driver: CursorAgentSdk.CURSOR_PROVIDER,
-            providerSession: startupPhase === undefined ? session : { ...session, startupPhase },
-          });
+          if (
+            session.cwd !== cwd ||
+            session.additionalDirectories?.length !== nextDirectories.length ||
+            !session.additionalDirectories.every(
+              (directory, index) => directory === nextDirectories[index],
+            )
+          ) {
+            session = {
+              ...session,
+              cwd,
+              additionalDirectories: [...nextDirectories],
+              updatedAt: yield* DateTime.now,
+            };
+            yield* emitProviderEvent({
+              type: "provider_session.updated",
+              driver: CursorAgentSdk.CURSOR_PROVIDER,
+              providerSession: startupPhase === undefined ? session : { ...session, startupPhase },
+            });
+          }
           if (sdkSession.ended !== undefined) {
             yield* sdkSession.ended.pipe(
               Effect.andThen(reportAgentGone),

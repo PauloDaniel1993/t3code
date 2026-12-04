@@ -846,6 +846,7 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
       Effect.provideService(ProjectEnrichment.ProjectEnrichmentService, {
         subscribeChanges: PubSub.subscribe(changes),
         getAvailable: () => Effect.succeed(unresolved),
+        enrichShell: (project: OrchestrationProjectShell) => Effect.succeed({ project }),
       } as unknown as ProjectEnrichment.ProjectEnrichmentService["Service"]),
     );
     const [refresh] = yield* stream.pipe(
@@ -1943,7 +1944,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
   ),
 );
 
-it.effect("a missing thread worktree gets its project's skills in the cwd snapshot", () =>
+it.effect("uses a thread's frozen primary folder for tool discovery", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -1958,6 +1959,8 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
     yield* fileSystem.writeFileString(skillPath, "---\nname: finalize\n---\n");
     // Removed with `git worktree remove`; only the next turn start recreates it.
     const worktreePath = path.join(serverConfig.worktreesDir, "proj", "t3-6f94fb95");
+    const frozenPrimary = path.join(workspaceRoot, "original-primary");
+    yield* fileSystem.makeDirectory(frozenPrimary);
     const thread = {
       id: ThreadId.make("thread:worktree"),
       projectId,
@@ -1966,14 +1969,25 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       branch: "t3/reply-ok",
     } as unknown as OrchestrationV2ThreadShell;
     const project = {
-      id: projectId,
+      projectId,
       title: "proj",
+      hasCustomTitle: false,
       workspaceRoot,
+      workspaceFile: null,
+      folders: null,
       defaultModelSelection: null,
+      defaultThreadEnvMode: null,
+      autoPull: false,
+      faviconPath: null,
+      projectIcon: null,
       scripts: [],
+      trackedFolders: [],
+      pinnedAt: null,
+      archivedAt: null,
+      deletedAt: null,
       createdAt: "2026-11-07T00:00:00.000Z",
       updatedAt: "2026-11-07T00:00:00.000Z",
-    } satisfies OrchestrationProjectShell;
+    } satisfies ProjectStore.ProjectRow;
     const provider: ServerProvider = {
       instanceId,
       driver: ProviderDriverKind.make("claudeAgent"),
@@ -1997,7 +2011,13 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
           slashCommands: [],
           slashCommandsPending: false,
           skills: found
-            ? [{ name: "finalize", path: path.join(cwd, ".claude/skills/finalize"), enabled: true }]
+            ? [
+                {
+                  name: "finalize",
+                  path: path.join(cwd, ".claude/skills/finalize"),
+                  enabled: true,
+                },
+              ]
             : [],
         })),
       );
@@ -2005,8 +2025,19 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
     const sourcesStarted = yield* Deferred.make<void>();
     const providersStarted = yield* Deferred.make<void>();
     const releaseLimits = yield* Deferred.make<void>();
+    let scannedCwd: string | undefined;
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: {
+              ...thread,
+              worktreePath: null,
+              workspaceFolders: [{ path: frozenPrimary }],
+            },
+          } as never),
+      }),
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders: Effect.succeed([provider]),
         refreshUsageLimits: () =>
@@ -2014,9 +2045,10 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             Effect.andThen(Deferred.await(releaseLimits)),
           ),
         refreshWorkspaceSnapshot: (input) =>
-          Effect.map(scan(input.scanCwd ?? input.cwd), (snapshot) => [
-            { ...provider, workspaceSnapshots: [{ ...snapshot, cwd: input.cwd }] },
-          ]),
+          Effect.map(scan(input.scanCwd ?? input.cwd), (snapshot) => {
+            scannedCwd = input.cwd;
+            return [{ ...provider, workspaceSnapshots: [{ ...snapshot, cwd: input.cwd }] }];
+          }),
       }),
       Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
         listInstances: Effect.succeed([]),
@@ -2041,9 +2073,16 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
                 ),
             }),
             Layer.mock(ProjectStore.ProjectStoreV2)({
-              get: () => Effect.succeedSome(project as never),
+              get: () => Effect.succeedSome(project),
             }),
-            Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({}),
+            Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+              getAvailable: () =>
+                Effect.succeed({
+                  repositoryIdentity: null,
+                  faviconPath: null,
+                  repositoryIdentityResolved: false,
+                }),
+            }),
             Layer.mock(WorkspaceFiles.WorkspaceFiles)({}),
             Layer.mock(WorkspacePaths.WorkspacePaths)({}),
             Layer.mock(EventSink.EventSinkV2)({}),
@@ -2071,7 +2110,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );
     const server = yield* RpcServer.makeNoSerialization(
-      RpcGroup.make(WsServerRefreshProvidersRpc),
+      RpcGroup.make(WsServerRefreshProvidersRpc, WsRpcGroup.requests.get(WS_METHODS.toolsList)!),
       {
         ...WS_RPC_SERVER_OPTIONS,
         onFromServer: (response) =>
@@ -2088,13 +2127,16 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             sessionId: AuthSessionId.make("worktree-skills-test"),
             subject: "worktree-skills-test",
             method: "browser-session-cookie",
-            scopes: [],
+            scopes: [AuthOrchestrationReadScope],
           },
           {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-        ).pipe(Layer.provide(services)),
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationReadScope])),
+        ),
       ),
     );
 
@@ -2116,6 +2158,18 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       ["finalize"],
       "the thread's removed worktree should list the project's skills",
     );
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("tools"),
+      tag: WS_METHODS.toolsList,
+      payload: { threadId: thread.id },
+      headers: Headers.empty,
+    });
+    const tools = yield* Queue.take(responses);
+    if (Exit.isExit(tools) && Exit.isFailure(tools)) {
+      return yield* Effect.die(Cause.pretty(tools.cause));
+    }
+    assert.equal(scannedCwd, frozenPrimary);
 
     yield* server.write(0, {
       _tag: "Request",

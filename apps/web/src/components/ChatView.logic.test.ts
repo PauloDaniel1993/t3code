@@ -27,6 +27,7 @@ import {
   isThreadEnvironmentLocked,
   recallCheckoutIsRepo,
   rememberCheckoutIsRepo,
+  resolveMissingThreadWorkspacePath,
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
@@ -45,6 +46,7 @@ import {
   NodeId,
   EnvironmentId,
   MessageId,
+  missingWorkspaceMessage,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderInstanceId,
@@ -91,6 +93,34 @@ const environmentId = EnvironmentId.make("environment-local");
 const projectId = ProjectId.make("project-1");
 const threadId = ThreadId.make("thread-1");
 const now = "2026-03-29T00:00:00.000Z";
+
+it("offers workspace recovery only for the thread's frozen primary folder", () => {
+  const thread = {
+    worktreePath: null,
+    workspaceFolders: [
+      { path: "/original/primary", name: "Primary", label: "primary" },
+      { path: "/original/secondary", name: "Secondary", label: "secondary" },
+    ],
+  };
+  const project = { workspaceRoot: "/current/primary" };
+  expect(
+    resolveMissingThreadWorkspacePath(
+      thread,
+      project,
+      missingWorkspaceMessage("/original/primary"),
+    ),
+  ).toBe("/original/primary");
+  expect(
+    resolveMissingThreadWorkspacePath(
+      thread,
+      project,
+      missingWorkspaceMessage("/original/secondary"),
+    ),
+  ).toBeNull();
+  expect(
+    resolveMissingThreadWorkspacePath(thread, project, missingWorkspaceMessage("/current/primary")),
+  ).toBeNull();
+});
 
 function makeThread(overrides: Partial<Thread> = {}): Thread {
   return makeThreadFixture({
@@ -1098,7 +1128,7 @@ describe("waitForRevertedMessage", () => {
       contextId: toKindScopedComposerContextId("image", image!.id),
       label: "red.png",
     })} and describe it`;
-    expect(result).toEqual({ error: null, prompt });
+    expect(result).toEqual({ error: null, filesFailure: null, prompt });
     expect(draft.prompt).toBe(prompt);
   });
 

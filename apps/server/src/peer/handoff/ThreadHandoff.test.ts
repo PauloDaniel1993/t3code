@@ -60,6 +60,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import * as WorkspaceFolderFiles from "../../workspace/WorkspaceFolderFiles.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
@@ -214,6 +215,7 @@ const unusedServices = Layer.mergeAll(
   Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/p" }),
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
+  Layer.mock(WorkspaceFolderFiles.WorkspaceFolderFiles)({}),
   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
   Layer.mock(PeerForwarding.PeerForwarding)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
@@ -414,7 +416,11 @@ const createThread = (
     worktreePath: laptopRepo,
   });
 
-const seedThread = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, laptopRepo: string) =>
+const seedThread = (
+  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  laptopRepo: string,
+  frozenPrimary?: string,
+) =>
   Effect.gen(function* () {
     yield* laptopEnv.orchestrator.dispatch({
       type: "thread.create",
@@ -428,7 +434,14 @@ const seedThread = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, la
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: laptopRepo,
+      worktreePath: frozenPrimary === undefined ? laptopRepo : null,
+      ...(frozenPrimary === undefined
+        ? {}
+        : {
+            workspaceFolders: [
+              { path: frozenPrimary, name: "Original primary", label: "original-primary" },
+            ],
+          }),
     });
     yield* laptopEnv.orchestrator.dispatch({
       type: "message.dispatch",
@@ -529,20 +542,25 @@ it.live.each([0, 2])(
         const dropped = yield* Ref.make(lost);
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
-        yield* seedThread(a, laptopRepo);
+        const frozenPrimary = lost > 0 ? path.join(root, "original-primary") : undefined;
+        if (frozenPrimary !== undefined) {
+          yield* git(laptopRepo, ["worktree", "add", "--detach", frozenPrimary]);
+        }
+        yield* seedThread(a, laptopRepo, frozenPrimary);
 
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
-        yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        const checkout = frozenPrimary ?? laptopRepo;
+        yield* git(checkout, ["checkout", "--quiet", "-b", "fix/login"]);
         yield* fileSystem.writeFileString(
-          path.join(laptopRepo, "app.ts"),
+          path.join(checkout, "app.ts"),
           "export const version = 2;\n",
         );
-        yield* git(laptopRepo, ["commit", "--quiet", "-am", "unpushed fix"]);
+        yield* git(checkout, ["commit", "--quiet", "-am", "unpushed fix"]);
         yield* fileSystem.writeFileString(
-          path.join(laptopRepo, "app.ts"),
+          path.join(checkout, "app.ts"),
           "export const version = 3;\n",
         );
-        yield* fileSystem.writeFileString(path.join(laptopRepo, "notes.md"), "# findings\n");
+        yield* fileSystem.writeFileString(path.join(checkout, "notes.md"), "# findings\n");
 
         expect(yield* a.handoff.options(threadId)).toEqual([
           {

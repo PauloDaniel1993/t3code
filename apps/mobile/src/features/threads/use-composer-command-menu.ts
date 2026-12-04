@@ -13,6 +13,7 @@ import {
   type ComposerEnvironmentCandidate,
   type ComposerProjectCandidate,
   matchComposerEnvironmentItems,
+  isComposerProjectItem,
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
@@ -597,7 +598,7 @@ export function useComposerCommandMenu({
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
     let selectedItem = item;
-    if (item.type === "path" && fileScope) {
+    if (item.type === "path" && fileScope && !isComposerProjectItem(item)) {
       const path = workspaceFileMentionPath(
         item.path,
         pathSearch.folders,

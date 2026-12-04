@@ -310,6 +310,10 @@ vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => testState.resize,
 }));
 
+vi.mock("../browser/useOpenInSystemBrowser", () => ({
+  useOpenInSystemBrowser: () => async () => {},
+}));
+
 vi.mock("./preview/openTerminalLinkInPreview", () => ({
   openTerminalLinkInPreview: () => undefined,
 }));

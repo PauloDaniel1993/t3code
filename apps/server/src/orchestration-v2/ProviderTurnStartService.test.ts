@@ -460,6 +460,67 @@ effectIt.effect("restores a missing worktree before a send only under the worksp
   }).pipe(Effect.provide(layerRestoreLeaseTest())),
 );
 
+effectIt.effect("restores a nested worktree set with its primary listed first", () => {
+  const parent = `${managedWorktreesDir}/project/session`;
+  const child = `${parent}/libs/child`;
+  const checkouts = new Set<string>();
+  const createWorktree = vi.fn<GitWorkflow.GitWorkflowService["Service"]["createWorktree"]>(
+    ({ path }) =>
+      Effect.sync(() => {
+        checkouts.add(path!);
+        return {} as never;
+      }),
+  );
+  return Effect.gen(function* () {
+    const { restore } = yield* ThreadWorktreeRestore;
+    yield* restore({
+      id: ThreadId.make("thread_nested_restore"),
+      projectId: ProjectId.make("project_nested_restore"),
+      worktreePath: child,
+      branch: "feature",
+      worktrees: [
+        { path: child, repositoryRoot: "/tmp/child", branch: "feature" },
+        { path: parent, repositoryRoot: "/tmp/parent", branch: "feature" },
+      ],
+    });
+    expect([...checkouts]).toEqual([parent, child]);
+  }).pipe(
+    Effect.provide(
+      layerThreadWorktreeRestore.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerNoTaskFolders,
+            Layer.succeed(
+              FileSystem.FileSystem,
+              FileSystem.makeNoop({
+                exists: (target) =>
+                  Effect.succeed(
+                    checkouts.has(target) ||
+                      (target === parent && checkouts.has(child)) ||
+                      checkouts.has(target.replace(/\/\.git$/, "")),
+                  ),
+                realPath: (target) => Effect.succeed(normalize(target)),
+                readFileString: () => Effect.succeed(""),
+                makeDirectory: () => Effect.void,
+                writeFileString: () => Effect.void,
+                readDirectory: () => Effect.succeed(["libs"]),
+                lstat: () => Effect.succeed({ type: "Directory" } as FileSystem.File.Info),
+              }),
+            ),
+            layerWorktreeLocation(),
+            Layer.mock(GitWorkflow.GitWorkflowService)({
+              pruneWorktrees: () => Effect.void,
+              createWorktree,
+              listLocalBranchNames: () => Effect.succeed(["feature"]),
+            }),
+            Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
 effectIt.effect("a cancelled restore still hands its recreated worktree to setup", () =>
   Effect.gen(function* () {
     const worktreePath = `${managedWorktreesDir}/project/feature-restore`;

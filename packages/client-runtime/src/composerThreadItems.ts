@@ -13,6 +13,11 @@ import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
+const COMPOSER_PROJECT_ID_PREFIX = "project:";
+
+export function isComposerProjectItem(item: { readonly id: string }): boolean {
+  return item.id.startsWith(COMPOSER_PROJECT_ID_PREFIX);
+}
 
 export type ComposerProjectCandidate = Pick<
   EnvironmentProject,
@@ -37,7 +42,7 @@ export function matchComposerProjectItems(input: {
     )
     .slice(0, 5)
     .map((project) => ({
-      id: `project:${project.environmentId}:${project.id}`,
+      id: `${COMPOSER_PROJECT_ID_PREFIX}${project.environmentId}:${project.id}`,
       type: "path" as const,
       path: project.workspaceRoot,
       label: project.title,

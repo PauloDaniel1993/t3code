@@ -186,9 +186,14 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
   }
 }
 
-export class TerminalCwdRecovery extends Context.Reference<
-  (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
->("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
+export class TerminalCwdRecovery extends Context.Reference<{
+  readonly recover: (
+    error: TerminalCwdNotFoundError,
+  ) => Effect.Effect<void, TerminalCwdNotFoundError>;
+  readonly checkoutPaths: ReadonlyArray<string>;
+}>("t3/terminal/TerminalCwdRecovery", {
+  defaultValue: () => ({ recover: (error) => Effect.fail(error), checkoutPaths: [] }),
+}) {}
 
 export class TerminalManager extends Context.Service<
   TerminalManager,
@@ -1923,7 +1928,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { canonicalPath } = yield* makeCheckoutLeaseKeys;
+  const { keys: checkoutLeaseKeys } = yield* makeCheckoutLeaseKeys;
   const context = yield* Effect.context<never>();
   const runFork = Effect.runForkWith(context);
 
@@ -2759,7 +2764,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const stats = yield* stat.pipe(
       Effect.catchTags({
         TerminalCwdNotFoundError: (error) =>
-          Effect.flatMap(TerminalCwdRecovery, (recover) =>
+          Effect.flatMap(TerminalCwdRecovery, ({ recover }) =>
             recover(error).pipe(Effect.andThen(stat)),
           ),
       }),
@@ -3688,18 +3693,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return liveSession;
   });
 
-  const openLocked = (input: TerminalOpenInput, supportsSnapshotSequenceState?: boolean) =>
-    canonicalPath(input.worktreePath ?? input.cwd).pipe(
-      Effect.flatMap((cwd) =>
-        withWorkspaceLease(
-          cwd,
-          openWithWorkspaceLease(input).pipe(
-            Effect.scoped,
-            Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
-          ),
-        ),
+  const openLocked = Effect.fnUntraced(function* (
+    input: TerminalOpenInput,
+    supportsSnapshotSequenceState?: boolean,
+  ) {
+    const { checkoutPaths } = yield* TerminalCwdRecovery;
+    const locations = yield* checkoutLeaseKeys([input.worktreePath ?? input.cwd, ...checkoutPaths]);
+    return yield* locations.reduceRight(
+      (effect, location) => withWorkspaceLease(location, effect),
+      openWithWorkspaceLease(input).pipe(
+        Effect.scoped,
+        Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
       ),
     );
+  });
 
   const open: TerminalManager["Service"]["open"] = (input) =>
     withThreadLock(

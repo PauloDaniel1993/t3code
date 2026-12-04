@@ -137,7 +137,12 @@ it.layer(testLayer)("workspace-file project MCP tools", (it) => {
         { uri: "vscode-remote://ssh-remote+devbox/srv/api", name: "Remote" },
       ]);
       const imported = yield* tools
-        .handle("t3_project_create", { workspaceFilePath: file })
+        .handle("t3_project_create", {
+          workspaceFilePath: file,
+          scripts: [],
+          trackedFolders: [],
+          defaultModelSelection: null,
+        })
         .pipe(Stream.unwrap, Stream.runCollect);
       const project = imported.at(-1)?.result;
       expect(project).toMatchObject({
@@ -356,8 +361,7 @@ it.layer(testLayer)("workspace-file project MCP tools", (it) => {
         { workspaceRoot: dir.at("app") },
         { workspaceFilePath: file, workspaceRoot: dir.at("app") },
         { workspaceFilePath: file, createWorkspaceRootIfMissing: false },
-        { workspaceFilePath: file, scripts: [] },
-        { workspaceFilePath: file, defaultModelSelection: null },
+        { workspaceFilePath: file, trackedFolders: [{ path: dir.at("app"), name: "App" }] },
       ]) {
         const rejected = yield* tools
           .handle("t3_project_create", input)

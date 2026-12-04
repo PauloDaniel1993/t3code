@@ -652,6 +652,7 @@ it.layer(
     { method: "open", location: "subdirectory" },
     { method: "open", location: "set-member" },
     { method: "attach", location: "set-member-subdirectory" },
+    { method: "open", location: "set-member-nested" },
     { method: "open", location: "unmanaged" },
     { method: "open", location: "no-worktree" },
   ] as const)(
@@ -674,7 +675,12 @@ it.layer(
             ? path.join(worktreePath, "src")
             : worktreePath;
         const primaryWorktreePath = isSetMember
-          ? path.join(worktreesDir, "project", "feature", "app")
+          ? path.join(
+              worktreesDir,
+              "project",
+              "feature",
+              ...(location === "set-member-nested" ? [] : ["app"]),
+            )
           : worktreePath;
         const repositoryRoot = isSetMember ? path.join(baseDir, "lib") : baseDir;
         const cleanupQueued = yield* Deferred.make<Fiber.Fiber<void>>();
@@ -690,12 +696,12 @@ it.layer(
               ...(isSetMember
                 ? {
                     worktrees: [
+                      { repositoryRoot, path: worktreePath, branch: "feature-lib" },
                       {
                         repositoryRoot: baseDir,
                         path: primaryWorktreePath,
                         branch: "feature",
                       },
-                      { repositoryRoot, path: worktreePath, branch: "feature-lib" },
                     ],
                   }
                 : {}),
@@ -721,13 +727,25 @@ it.layer(
                   listLocalBranchNames: () => Effect.succeed(["feature", "feature-lib"]),
                   createWorktree: (input) =>
                     Effect.gen(function* () {
+                      if (location === "set-member-nested" && input.path === primaryWorktreePath) {
+                        assert.equal(creations, 0);
+                        assert.equal(input.cwd, baseDir);
+                        assert.equal(input.refName, "feature");
+                        creations++;
+                        yield* fs
+                          .makeDirectory(primaryWorktreePath, { recursive: true })
+                          .pipe(Effect.orDie);
+                        return {} as never;
+                      }
                       assert.equal(input.cwd, repositoryRoot);
                       assert.equal(input.path, worktreePath);
                       assert.equal(input.refName, isSetMember ? "feature-lib" : "feature");
                       creations++;
                       yield* fs.makeDirectory(cwd, { recursive: true }).pipe(Effect.orDie);
                       const cleanup = yield* withWorkspaceLease(
-                        yield* canonicalPath(worktreePath),
+                        yield* canonicalPath(
+                          location === "set-member-nested" ? primaryWorktreePath : worktreePath,
+                        ),
                         Effect.sync(() => {
                           assert.equal(ptyAdapter.spawnInputs.length, 1);
                         }),
@@ -745,11 +763,11 @@ it.layer(
           worktreePath: location.endsWith("subdirectory") ? null : worktreePath,
         });
         const launch = prepareLaunch(input).pipe(
-          Effect.flatMap(({ input, recover }) =>
+          Effect.flatMap(({ input, recovery }) =>
             (method === "attach"
               ? manager.attachStream(input, () => Effect.void).pipe(Effect.asVoid)
               : manager.open(input).pipe(Effect.asVoid)
-            ).pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, recover)),
+            ).pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, recovery)),
           ),
         );
         if (location === "unmanaged" || location === "no-worktree") {
@@ -761,7 +779,7 @@ it.layer(
         }
         yield* launch;
         yield* Fiber.join(yield* Deferred.await(cleanupQueued));
-        assert.equal(creations, 1);
+        assert.equal(creations, location === "set-member-nested" ? 2 : 1);
         expect(
           yield* pendingSetup({
             projectId: ProjectId.make("project-1"),

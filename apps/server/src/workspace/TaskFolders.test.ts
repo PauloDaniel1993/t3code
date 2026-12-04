@@ -21,10 +21,12 @@ import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import { makeCheckoutLeaseKeys } from "../orchestration-v2/checkoutLease.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
+import { withWorkspaceLease } from "./workspaceLease.ts";
 import {
   approveLayoutCommands,
   layerTaskFoldersWithGit,
@@ -1080,7 +1082,29 @@ it.live("adds a repository to an existing task folder on the thread's branch", (
       const late = yield* repository("shop/tools/late");
       const taken = yield* repository("shop/taken");
 
+      const { canonicalPath } = yield* makeCheckoutLeaseKeys;
+      const alias = path.join(tmp, "checkout-alias");
+      yield* fileSystem.symlink(taskFolder.projectPath, alias);
+      const store = yield* TaskFolderStore.TaskFolderStore;
+      yield* store.put({ ...taskFolder, projectPath: alias });
+      const key = yield* canonicalPath(taskFolder.projectPath);
+      let cleanupEntered = false;
+      const queued = yield* Deferred.make<Fiber.Fiber<void>>();
+      state.onBranchListing = Effect.gen(function* () {
+        const cleanup = yield* withWorkspaceLease(
+          key,
+          Effect.sync(() => {
+            cleanupEntered = true;
+          }),
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(queued, cleanup);
+        assert.isFalse(cleanupEntered);
+      });
       const withWeb = yield* taskFolders.addRepository({ threadId, repositoryPath: web });
+      yield* Fiber.join(yield* Deferred.await(queued));
+      assert.isTrue(cleanupEntered);
+      delete state.onBranchListing;
+      yield* store.put({ ...withWeb, projectPath: taskFolder.projectPath });
       assert.deepEqual(
         withWeb.repositories.map((entry) => entry.worktreePath),
         [path.join(root, "api"), path.join(root, "web")],

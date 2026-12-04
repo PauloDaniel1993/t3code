@@ -1,6 +1,11 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  threadPrimaryPath,
+  type WorkspaceProject,
+  type WorkspaceThread,
+} from "@t3tools/shared/workspaceFolders";
 import { msg, plural, part } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
@@ -30,6 +35,7 @@ import {
   type CommandId,
   type EnvironmentId,
   isProviderDriverKind,
+  missingWorkspacePath,
   ProjectId,
   type MessageId,
   type ModelSelection,
@@ -1350,6 +1356,17 @@ export type LocalThreadErrorEntry = {
 
 export function chatActionErrorMessage(error: unknown, resolve: MessageResolver = m): string {
   return thrownErrorMessage(error, resolve) ?? resolve(msg("An error occurred."));
+}
+
+export function resolveMissingThreadWorkspacePath(
+  thread: WorkspaceThread | null | undefined,
+  project: WorkspaceProject | null | undefined,
+  error: string | null | undefined,
+): string | null {
+  const missingPath = missingWorkspacePath(error);
+  return missingPath !== undefined && missingPath === threadPrimaryPath(thread, project)
+    ? missingPath
+    : null;
 }
 
 /** A local copy of the runtime's error shares the runtime's key, so one dismissal covers both. */

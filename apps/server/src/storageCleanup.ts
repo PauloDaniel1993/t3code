@@ -1594,6 +1594,7 @@ const make = Effect.gen(function* () {
         )
           return keep("inside another task folder");
         const taskFolder = recordedTaskFolder;
+        if (taskFolder !== null && !(yield* exists(taskFolder.root))) return;
         const guardedPaths =
           taskFolder === null
             ? worktreePaths

@@ -331,7 +331,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
       let setupPath: string | undefined;
       yield* recreateManagedWorktrees(thread, (managed) =>
         Effect.forEach(
-          managed.worktrees ?? [],
+          WorktreeSetService.creationOrder(managed.worktrees ?? []),
           (member) =>
             recoverCheckout(thread.id, {
               cwd: member.repositoryRoot,
@@ -605,21 +605,30 @@ export const makePrepareTerminalLaunch = Effect.fn(
       worktreePath === null ||
       !isWithinRoot(path, path.resolve(input.cwd ?? worktreePath), worktreePath)
     ) {
-      return { input, recover: TerminalCwdRecovery.defaultValue() };
+      return { input, recovery: TerminalCwdRecovery.defaultValue() };
     }
+    const members =
+      member === undefined
+        ? undefined
+        : thread.worktrees?.filter((candidate) => isWithinRoot(path, member.path, candidate.path));
+    const recoveringThread = members === undefined ? thread : { ...thread, worktrees: members };
     const recover = (error: TerminalCwdNotFoundError) =>
-      worktreeRestore
-        .restoreLeased(member === undefined ? thread : { ...thread, worktrees: [member] })
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("failed to recreate missing worktree", {
-              threadId: thread.id,
-              worktreePath,
-              cause,
-            }).pipe(Effect.andThen(Effect.fail(error))),
-          ),
-        );
+      worktreeRestore.restoreLeased(recoveringThread).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("failed to recreate missing worktree", {
+            threadId: thread.id,
+            worktreePath,
+            cause,
+          }).pipe(Effect.andThen(Effect.fail(error))),
+        ),
+      );
     // The lease must cover the worktree root, even when the terminal opens in a subdirectory.
-    return { input: { ...input, worktreePath }, recover };
+    return {
+      input: { ...input, worktreePath },
+      recovery: {
+        recover,
+        checkoutPaths: recoveringThread.worktrees?.map((checkout) => checkout.path) ?? [],
+      },
+    };
   });
 });

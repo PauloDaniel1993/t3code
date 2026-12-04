@@ -1,10 +1,10 @@
 import { EnvironmentId, ProjectId, ThreadId, type VcsStatusResult } from "@t3tools/contracts";
 import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
-import { type ComponentProps, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render, type Screen } from "../../../test/render";
 import { workspaceFolderRows, type WorkspaceFoldersProject } from "../workspaceFolders.logic";
-import { WorkspaceVersionControl } from "./WorkspaceVersionControl";
+import { WorkspaceVersionControl, type WorkspaceOperation } from "./WorkspaceVersionControl";
 
 const fixtures = vi.hoisted(() => ({
   statuses: [] as Array<{ status: VcsStatusResult | null; error: boolean }>,
@@ -124,6 +124,15 @@ const button = (screen: Screen, label: string | RegExp) => {
   if (!(element instanceof HTMLButtonElement)) throw new Error(`Expected a button for ${label}`);
   return element;
 };
+function TestWorkspaceVersionControl(
+  props: Omit<ComponentProps<typeof WorkspaceVersionControl>, "operation" | "onOperationChange">,
+) {
+  const [operation, setOperation] = useState<WorkspaceOperation>(null);
+  return (
+    <WorkspaceVersionControl {...props} operation={operation} onOperationChange={setOperation} />
+  );
+}
+
 const renderWorkspace = (
   scope: WorkspaceThread = thread,
   workspace: WorkspaceFoldersProject = project,
@@ -133,7 +142,7 @@ const renderWorkspace = (
   > = {},
 ) =>
   render(
-    <WorkspaceVersionControl
+    <TestWorkspaceVersionControl
       environmentId={environmentId}
       threadId={threadId}
       project={workspace}

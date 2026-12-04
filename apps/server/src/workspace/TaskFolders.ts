@@ -56,6 +56,7 @@ import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "./LayoutCommandApprovals.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import { projectFolders, parseGitmodulesPaths } from "./WorkspaceFolders.ts";
+import { makeCheckoutLeaseKeys } from "../orchestration-v2/checkoutLease.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
 
 // Each worktree is a checkout: enough at once to finish four repositories together, few enough
@@ -363,6 +364,7 @@ const isGitCommandError = Schema.is(GitCommandError);
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const { canonicalPath: checkoutLeaseKey } = yield* makeCheckoutLeaseKeys;
   const digest = yield* Digest.Digest;
   const config = yield* ServerConfig.ServerConfig;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -1105,7 +1107,9 @@ const make = Effect.gen(function* () {
   });
   // The same lease storage cleanup and file rewind take: the thread's worktree path.
   const locked = <A, E>(taskFolder: Pick<TaskFolder, "projectPath">, effect: Effect.Effect<A, E>) =>
-    withWorkspaceLease(path.resolve(taskFolder.projectPath), effect);
+    checkoutLeaseKey(taskFolder.projectPath).pipe(
+      Effect.flatMap((key) => withWorkspaceLease(key, effect)),
+    );
 
   const createRepositoryWorktree = Effect.fnUntraced(function* (
     taskFolder: TaskFolder,

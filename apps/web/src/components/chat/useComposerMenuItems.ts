@@ -1,11 +1,12 @@
 import type { WorkspaceFileContext } from "../files/workspaceFiles";
-import { workspaceResultFolderPath } from "../files/workspaceFiles";
+import { workspaceFileMention, workspaceResultFolderPath } from "../files/workspaceFiles";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import {
+  isComposerProjectItem,
   matchComposerEnvironmentItems,
   matchComposerProjectItems,
   matchComposerThreadItems,
@@ -28,6 +29,7 @@ import {
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
@@ -64,6 +66,22 @@ const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
+
+export function composerPathSuggestionMention(
+  item: Extract<ComposerCommandItem, { type: "path" }>,
+  workspace: WorkspaceFileContext | undefined,
+  searchFolderPath: string | undefined,
+): string | null {
+  if (isComposerProjectItem(item)) return serializeComposerFileLink(item.path);
+  const scope = item.searchTarget.scope;
+  if (
+    scope?.projectId !== workspace?.scope.projectId ||
+    scope?.threadId !== workspace?.scope.threadId ||
+    scope?.folderPath !== searchFolderPath
+  )
+    return null;
+  return workspaceFileMention(workspace, item.path, item.folderPath);
+}
 
 /** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({

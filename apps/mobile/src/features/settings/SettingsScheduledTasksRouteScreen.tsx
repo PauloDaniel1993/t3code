@@ -43,7 +43,10 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskWorktreeBaseRef,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
@@ -67,11 +70,7 @@ import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
-import {
-  buildModelOptions,
-  resolveNewTaskModelSelection,
-  restrictModelOptionsToScope,
-} from "../../lib/modelOptions";
+import { buildModelOptions } from "../../lib/modelOptions";
 import {
   isProviderEligibleForScope,
   workspaceFolderScope,
@@ -798,15 +797,11 @@ function TaskForm({
       (selection !== null && getModelDisabledReason(selection.instanceId, project) === null)
     )
       return selection;
-    return resolveNewTaskModelSelection({
-      draftSelection: null,
-      projectDefaultSelection: null,
-      stickySelection: null,
-      modelOptions: restrictModelOptionsToScope(
-        buildModelOptions(config, null, undefined, current.projectId),
-        workspaceFolderScope({ thread: null, project }),
-      ),
-    });
+    return scheduledTaskDefaultModel(
+      config,
+      project,
+      workspaceFolderScope({ thread: null, project }),
+    );
   };
   // Bound runs use the thread's current model, so the locked row shows that one.
   const shownSelection =
@@ -922,15 +917,6 @@ function TaskForm({
       Dialog.alert(gt`Could not save task`, modelDisabledReason);
       return;
     }
-    const savedWorkspace = draft.task?.workspaceStrategy;
-    const keepSavedWorkspace =
-      draft.task?.projectId === draft.projectId &&
-      savedWorkspace?.type === draft.workspace &&
-      (savedWorkspace.type !== "worktree" ||
-        (draft.baseRef === savedWorkspace.baseRef &&
-          draft.startFromOrigin === (savedWorkspace.startFromOrigin ?? false))) &&
-      (savedWorkspace.type !== "existing_worktree" ||
-        draft.checkoutPath === savedWorkspace.worktreePath);
     const input: ScheduledTaskUpsertInput = {
       ...(draft.task ? { id: draft.task.id, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -942,17 +928,20 @@ function TaskForm({
       threadId: draft.threadId,
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
-      workspaceStrategy: keepSavedWorkspace
-        ? savedWorkspace
-        : draft.workspace === "root"
+      workspaceStrategy: scheduledTaskWorkspaceStrategy(
+        draft.task,
+        draft.projectId,
+        draft.workspace === "root"
           ? { type: "root" }
           : draft.workspace === "existing_worktree"
-            ? { type: "existing_worktree", worktreePath: draft.checkoutPath.trim() }
+            ? { type: "existing_worktree", worktreePath: draft.checkoutPath }
             : {
                 type: "worktree",
-                baseRef: worktreeBaseRef,
+                baseRef: draft.baseRef,
                 startFromOrigin: draft.startFromOrigin,
               },
+        worktreeBaseRef,
+      ),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,

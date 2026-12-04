@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
+import { ProjectId, type ScheduledTask } from "@t3tools/contracts";
 
-import { scheduledTaskWorktreeBaseRef } from "./scheduledTaskWorktree.ts";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskWorktreeBaseRef,
+} from "./scheduledTaskWorktree.ts";
 
 const ref = (name: string, isDefault = false) => ({ name, isDefault });
 
@@ -17,4 +21,30 @@ it("falls back to main, then master, when no ref is marked default", () => {
   expect(scheduledTaskWorktreeBaseRef("", [ref("origin/master")])).toBe("origin/master");
   expect(scheduledTaskWorktreeBaseRef("", [ref("master"), ref("main")])).toBe("main");
   expect(scheduledTaskWorktreeBaseRef("", [])).toBe("main");
+});
+
+it("keeps a saved branch and repository selection until the workspace changes", () => {
+  const projectId = ProjectId.make("project");
+  const saved = {
+    projectId,
+    workspaceStrategy: {
+      type: "worktree",
+      baseRef: "main",
+      branch: "scheduled/refresh",
+      repositories: [{ path: "/repos/main" }],
+    },
+  } satisfies Pick<ScheduledTask, "projectId" | "workspaceStrategy">;
+  const draft = { type: "worktree", baseRef: "main", startFromOrigin: false } as const;
+  expect(scheduledTaskWorkspaceStrategy(saved, projectId, draft, "main")).toBe(
+    saved.workspaceStrategy,
+  );
+  expect(
+    scheduledTaskWorkspaceStrategy(saved, projectId, { ...draft, baseRef: "" }, "main"),
+  ).toEqual(draft);
+  expect(scheduledTaskWorkspaceStrategy(saved, ProjectId.make("other"), draft, "main")).toEqual(
+    draft,
+  );
+  expect(
+    scheduledTaskWorkspaceStrategy(saved, projectId, { ...draft, startFromOrigin: true }, "main"),
+  ).toEqual({ ...draft, startFromOrigin: true });
 });

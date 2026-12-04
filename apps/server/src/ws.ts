@@ -1379,9 +1379,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
           // A workspace-file member can change without matching its project's root.
-          const shells = yield* projects.listShells(
-            folderPaths.size > 0 ? undefined : { projectIds: [...projectIds] },
-          );
+          const shells = yield* projects.listShells({
+            affectedBy: { workspaceRoots: [...identities.keys()], projectIds: [...projectIds] },
+          });
           const enrichedProjectIds = shells
             .filter(
               (project) =>
@@ -3042,18 +3042,15 @@ export const layerWsRpc = (
                 )).thread;
           const projectId = thread?.projectId ?? input.projectId ?? null;
           // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
-          const cwd =
-            thread?.worktreePath ??
-            (projectId === null
+          const project =
+            projectId === null
               ? undefined
               : Option.getOrUndefined(
-                  Option.map(
-                    yield* projectService
-                      .getById(projectId)
-                      .pipe(Effect.orElseSucceed(() => Option.none())),
-                    (project) => project.workspaceRoot,
-                  ),
-                ));
+                  yield* projectService
+                    .getById(projectId)
+                    .pipe(Effect.orElseSucceed(() => Option.none())),
+                );
+          const cwd = threadPrimaryPath(thread, project) ?? undefined;
           if (cwd !== undefined) {
             const scanCwd = yield* projectService.workspaceScanDirectory(cwd);
             yield* Effect.forEach(
@@ -3853,7 +3850,7 @@ export const layerWsRpc = (
             Effect.flatMap((launch) =>
               terminalManager
                 .open(launch.input)
-                .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recovery)),
             ),
           ),
         [WS_METHODS.terminalAttach]: (input, metadata) =>
@@ -3862,7 +3859,9 @@ export const layerWsRpc = (
               Effect.map((launch) =>
                 terminalManager
                   .attachOutputStream(launch.input, terminalViewerId(metadata))
-                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                  .pipe(
+                    Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recovery),
+                  ),
               ),
             ),
           ),

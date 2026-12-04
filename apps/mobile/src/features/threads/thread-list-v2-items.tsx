@@ -1993,18 +1993,20 @@ export function threadRowItemNode(
   const { metrics, tone, project, pr, agents } = content;
   switch (token.id) {
     case "title": {
+      const hasAccessory = content.titleAccessory != null || content.branchHint != null;
       const title = (
         <Text
-          className={cn(content.titleClassName, content.titleAccessory != null && "shrink")}
+          className={cn(content.titleClassName, hasAccessory && "shrink")}
           numberOfLines={token.form === "truncate" ? 1 : 2}
           onTextLayout={metrics.onTitleTextLayout}
         >
           {content.title}
         </Text>
       );
-      return content.titleAccessory ? (
+      return hasAccessory ? (
         <View className="min-w-0 flex-row items-start gap-1.5">
           {title}
+          {content.branchHint}
           {content.titleAccessory}
         </View>
       ) : (
@@ -2065,7 +2067,6 @@ export function threadRowItemNode(
               {content.branch}
             </Text>
           )}
-          {token.form === "compact" ? null : content.branchHint}
         </View>
       ) : null;
     case "issues":

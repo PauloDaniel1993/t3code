@@ -351,7 +351,9 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
       : normalizedWorkspaceRootResult.failure.normalizedWorkspaceRoot;
 
   const workspaceFiles = yield* WorkspaceFiles.WorkspaceFiles;
-  const projectPath = yield* workspaceFiles.resolveProjectPath(trimmedIdentifier);
+  const projectPath = yield* workspaceFiles.resolveProjectPath(
+    yield* resolveLiteralProjectPath(input.identifier),
+  );
   const matchesPath = (storedPath: string) =>
     normalizeProjectPathForComparison(storedPath) ===
     normalizeProjectPathForComparison(projectPath.path);
@@ -709,7 +711,9 @@ const projectLinkCommand = Command.make("link", {
       }: ProjectMutationRunnerInput) {
         const project = yield* findActiveProjectTarget({ snapshot, identifier: flags.project });
         const workspaceFiles = yield* WorkspaceFiles.WorkspaceFiles;
-        const projectPath = yield* workspaceFiles.resolveProjectPath(flags.workspaceFilePath);
+        const projectPath = yield* workspaceFiles.resolveProjectPath(
+          yield* resolveLiteralProjectPath(flags.workspaceFilePath),
+        );
         yield* dispatch({
           type: "project.update",
           commandId: CommandId.make(yield* projectCommandUuid),

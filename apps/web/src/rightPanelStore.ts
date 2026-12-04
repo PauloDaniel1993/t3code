@@ -1177,7 +1177,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               relativePath === ""
                 ? { ...singletonSurface("files"), ...trail }
                 : {
-                    ...fileSurface(relativePath, null, ++lastFileRevealRequestId, targetFolderPath),
+                    ...fileSurface(relativePath, null, 1, targetFolderPath),
                     ...trail,
                   };
             // Reuse the destination tab unless the same path now belongs to another folder.

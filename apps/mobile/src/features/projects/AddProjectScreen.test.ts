@@ -146,7 +146,6 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: (command: unkno
 vi.mock("../../state/projectClones", () => ({ waitForHandoffClone: vi.fn() }));
 vi.mock("../../state/threadHandoff", () => ({ threadHandoffEnvironment: { start: vi.fn() } }));
 vi.mock("../../state/use-thread-outbox", () => ({ threadHasQueuedMessages: () => false }));
-// Only filesystem.browse of `~` answers, with the host's home as its parentPath.
 vi.mock("../../state/use-atom-query-runner", () => ({
   useAtomQueryRunner:
     () =>
@@ -156,7 +155,9 @@ vi.mock("../../state/use-atom-query-runner", () => ({
         : Promise.resolve(
             input?.partialPath === "~"
               ? AsyncResult.success({ parentPath: "/home/tester", entries: [] })
-              : undefined,
+              : input?.partialPath === "/work/team.code-workspace"
+                ? AsyncResult.success({ parentPath: "/work", entries: [] })
+                : undefined,
           ),
 }));
 vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => ({ data: null }) }));
@@ -861,7 +862,7 @@ describe("local project navigation", () => {
 describe("local folder path", () => {
   function findPathInput(
     node: ReactNode,
-  ): { value: string; onChangeText: (value: string) => void } | null {
+  ): { value: string; onChangeText: (value: string) => void; onSubmit: () => void } | null {
     if (Array.isArray(node)) {
       for (const child of node) {
         const input = findPathInput(child);
@@ -880,7 +881,8 @@ describe("local folder path", () => {
       return null;
     }
     const { value, onChangeText, onSubmit } = node.props;
-    if (typeof value === "string" && onChangeText && onSubmit) return { value, onChangeText };
+    if (typeof value === "string" && onChangeText && onSubmit)
+      return { value, onChangeText, onSubmit };
     return findPathInput(node.props.children);
   }
 
@@ -907,6 +909,7 @@ describe("local folder path", () => {
         return input?.value;
       },
       type: (value: string) => act(() => input!.onChangeText(value)),
+      submit: () => act(async () => input!.onSubmit()),
       render: (environmentId?: string) =>
         act(() => root.render(createElement(LocalFolderObserver, { environmentId }))),
       [Symbol.asyncDispose]: async () => {
@@ -916,6 +919,16 @@ describe("local folder path", () => {
       },
     };
   }
+
+  it("does not create a directory for a missing workspace file on an older environment", async () => {
+    state.projects = [];
+    await using screen = mountLocalFolder();
+    await screen.render("environment");
+    await screen.type("/work/team.code-workspace");
+    await screen.submit();
+
+    expect(state.projects).toEqual([]);
+  });
 
   it("shows the new host's default path on the first render after the host changes", async () => {
     await using screen = mountLocalFolder();

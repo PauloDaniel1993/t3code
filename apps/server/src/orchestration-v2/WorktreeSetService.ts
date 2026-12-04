@@ -290,7 +290,7 @@ const owningRoot = (location: string, roots: ReadonlyArray<string>) =>
  * holds it, and otherwise the primary first. A nested primary created first
  * would leave its parent's place non-empty, and git refuses that.
  */
-function creationOrder<Member extends { readonly path: string | null }>(
+export function creationOrder<Member extends { readonly path: string | null }>(
   members: ReadonlyArray<Member>,
 ): ReadonlyArray<Member> {
   const parentOf = (member: Member) =>
@@ -354,6 +354,7 @@ export const makeRecreateMissingWorktrees = ({
     | "createWorktree"
     | "listLocalBranchNames"
     | "hasCommit"
+    | "resolvePublishedBranchRef"
     | "resolveRemoteTrackingCommit"
     | "resolvePrimaryRemoteName"
     | "invalidateLocalStatus"
@@ -385,12 +386,8 @@ export const makeRecreateMissingWorktrees = ({
           return;
         }
         const cwd = member.repositoryRoot;
-        const remoteName = yield* git
-          .resolvePrimaryRemoteName(cwd)
-          .pipe(Effect.orElseSucceed(() => null));
-        const pushedRef =
-          remoteName === null ? undefined : `refs/remotes/${remoteName}/${member.branch}`;
-        if (pushedRef !== undefined && (yield* git.hasCommit({ cwd, refName: pushedRef }))) {
+        const pushedRef = yield* git.resolvePublishedBranchRef(cwd, member.branch);
+        if (pushedRef !== null) {
           yield* git.createWorktree({
             cwd,
             refName: pushedRef,
@@ -399,6 +396,9 @@ export const makeRecreateMissingWorktrees = ({
           });
           return;
         }
+        const remoteName = yield* git
+          .resolvePrimaryRemoteName(cwd)
+          .pipe(Effect.orElseSucceed(() => null));
         yield* git.invalidateLocalStatus(cwd);
         const { refName: currentBranch } = yield* git.localStatus({ cwd });
         let refName: string;

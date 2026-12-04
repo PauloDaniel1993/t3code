@@ -1,6 +1,9 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
 import {
   AuthSourceControlWriteScope,
+  AuthOrchestrationOperateScope,
+  DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -25,6 +28,8 @@ const state = vi.hoisted(() => ({
   hasServerThread: true,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
+  runWorkspaceAction: vi.fn(),
+  switchWorktreeSetBranch: vi.fn(),
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -118,7 +123,7 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
   const session = Atom.make(
     AsyncResult.success({
       authenticated: true,
-      scopes: [AuthSourceControlWriteScope],
+      scopes: [AuthSourceControlWriteScope, AuthOrchestrationOperateScope],
       auth: {
         policy: "remote-reachable",
         bootstrapMethods: ["one-time-token"],
@@ -168,12 +173,21 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
         run: (_registry: unknown, target: { input: { refName: string } }) =>
           Effect.succeed({ refName: target.input.refName }),
       } as never,
+      runWorkspaceAction: {
+        ...actual.vcsEnvironment.runWorkspaceAction,
+        run: () => Effect.promise(() => state.runWorkspaceAction()),
+      } as never,
+      switchWorktreeSetBranch: {
+        ...actual.vcsEnvironment.switchWorktreeSetBranch,
+        run: () => Effect.promise(() => state.switchWorktreeSetBranch()),
+      } as never,
     },
   };
 });
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
@@ -272,6 +286,7 @@ function Panel({
   forceNewWorktree = false,
   onMachines = false,
   withScripts = false,
+  workspaceThread,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -283,6 +298,7 @@ function Panel({
   forceNewWorktree?: boolean;
   onMachines?: boolean;
   withScripts?: boolean;
+  workspaceThread?: WorkspaceThread;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -326,6 +342,7 @@ function Panel({
             }
           : {})}
         isServerThread={draftEnvMode === undefined}
+        workspaceThread={workspaceThread}
         activeProjectName={state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain"}
         activeProjectScripts={withScripts ? [] : undefined}
         preferredScriptId={null}
@@ -409,6 +426,95 @@ it("keeps tracked repositories visible in a workspace-file project", async () =>
   await expect
     .element(page.getByText("Repositories appear here once this thread changes them."))
     .toBeVisible();
+});
+
+const workspaceThread = {
+  worktreePath: "/set/api",
+  workspaceFolders: [
+    { path: "/work/api", name: "API", label: "api", checkoutRoot: "/work/api" },
+    { path: "/work/web", name: "Web", label: "web", checkoutRoot: "/work/web" },
+    { path: "/work/notes", name: "Notes", label: "notes", checkoutRoot: null },
+  ],
+  worktrees: [
+    { repositoryRoot: "/work/api", path: "/set/api", branch: "feature" },
+    { repositoryRoot: "/work/web", path: "/set/web", branch: "feature" },
+  ],
+} satisfies WorkspaceThread;
+
+function setupVersionControl(
+  threadDetailsItems: typeof DEFAULT_CLIENT_SETTINGS.threadDetailsItems,
+) {
+  const previous = getClientSettings();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, threadDetailsItems });
+  const fixture = setup({
+    workspaceRoot: "/work/api",
+    folder: "/set/api",
+    workspaceFile: "/work/project.code-workspace",
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "release", current: false, isDefault: false, worktreePath: null }],
+    },
+  });
+  return {
+    ...fixture,
+    [Symbol.dispose]: () => {
+      fixture[Symbol.dispose]();
+      __setClientSettingsForTests(previous);
+    },
+  };
+}
+
+it.each([
+  { items: {}, block: "git" },
+  { items: { branch: false }, block: "git" },
+  { items: { gitActions: false, changes: false }, block: "branch" },
+])(
+  "renders the workspace breakdown and non-Git rows once in $block for $items",
+  async ({ items, block }) => {
+    using fixture = setupVersionControl(items);
+    await using _screen = await render(
+      <Panel fixture={fixture} workspaceThread={workspaceThread} />,
+    );
+    const breakdown = page.getByRole("button", { name: /Per-repo breakdown/ });
+    const sharedFolder = page.getByText("· not checkpointed", { exact: false });
+    const owningBlock = () => breakdown.element().closest("[data-thread-details-block-id]");
+    await vi.waitFor(() => {
+      expect(breakdown.elements()).toHaveLength(1);
+      expect(sharedFolder.elements()).toHaveLength(1);
+      expect(owningBlock()).toHaveAttribute("data-thread-details-block-id", block);
+    });
+    await breakdown.click();
+    await vi.waitFor(() => expect(owningBlock()).toHaveTextContent("Web"));
+  },
+);
+
+it("blocks Push all and switching the shared branch while the other operation is running", async () => {
+  using fixture = setupVersionControl({});
+  const push = Promise.withResolvers<{ results: [] }>();
+  const switchBranch = Promise.withResolvers<void>();
+  state.runWorkspaceAction.mockReset().mockReturnValue(push.promise);
+  state.switchWorktreeSetBranch.mockReset().mockReturnValue(switchBranch.promise);
+  await using _screen = await render(<Panel fixture={fixture} workspaceThread={workspaceThread} />);
+  const branch = page.getByRole("button", { name: "Switch shared branch" });
+  const pushAll = page.getByRole("button", { name: "Push all" });
+  await expect.element(branch).toBeEnabled();
+  const branchButton = branch.element();
+  await expect.element(pushAll).toBeEnabled();
+  const pushButton = pushAll.element();
+  await pushAll.click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect.element(page.getByRole("button", { name: "Running…" })).toBeDisabled();
+  expect(branchButton).toHaveProperty("disabled", true);
+  push.resolve({ results: [] });
+  await expect.element(branch).toBeEnabled();
+
+  await branch.click();
+  const release = page.getByRole("button", { name: "release", exact: true });
+  await release.click();
+  await expect.element(release).toBeDisabled();
+  expect(pushButton).toHaveProperty("disabled", true);
+  switchBranch.resolve();
+  await expect.element(pushAll).toBeEnabled();
 });
 
 it("offers no Initialize Git before the server config says where No project lives", async () => {

@@ -37,19 +37,20 @@ describe("device CLI environment", () => {
 describe("MCP-enabled provider instructions", () => {
   it("routes task requests through the aliases while preserving isolation and model choices", () => {
     const prompt = t3OrchestrationSystemPrompt(true, false)!;
-    expect(prompt).toContain("prefer T3 tasks over native provider agents");
-    expect(prompt).toContain("Use native agents when the user explicitly asks");
-    expect(prompt).toContain("Call `task_models` before `task_create`");
-    expect(prompt).toContain("Use `task_list` to recover task IDs and results after compaction");
-    expect(prompt).toContain("pass `search` to find others");
+    expect(prompt).toContain("`task_create` is the task-shaped alias for `delegate_task`");
+    expect(prompt).toContain(
+      "call `task_models` first for a requested provider, model or reasoning level",
+    );
+    expect(prompt).toContain(
+      "After compaction, use `task_list` to recover tasks and completed results",
+    );
     expect(prompt).toContain('`isolation:"worktree"`');
-    expect(prompt).toContain("uncommitted edits are not copied");
+    expect(prompt).toContain("worktrees start from committed state");
     expect(prompt).toContain("`target.options`");
-    expect(prompt).toContain("ordinary top-level T3 conversations");
-    expect(prompt).toContain("call `delegate_task` again");
-    expect(prompt).toContain("Async completion wakes the parent with task IDs, not results");
-    expect(prompt).toContain("pending request tools answer questions only");
-    expect(prompt).toContain("later completions from that turn no longer wake it");
+    expect(prompt).toContain("make new top-level threads, only when the user asks");
+    expect(prompt).toContain("Every new delegate review or re-check is a new `delegate_task`");
+    expect(prompt).toContain("Completion wakes this thread with task IDs");
+    expect(prompt).toContain("A pending question uses `t3_pending_request`");
     expect(t3OrchestrationSystemPrompt(false, false)).toBeUndefined();
   });
 
@@ -62,11 +63,19 @@ describe("MCP-enabled provider instructions", () => {
       }
 
       const instructions = sections.join("\n\n");
+      expect(instructions).toContain(
+        "Background agent: `delegate_task`, never a background `Agent`.",
+      );
       if (native) {
+        expect(instructions).toContain(
+          "For user-requested tasks or delegation without explicitly asking for agents, prefer T3 tasks",
+        );
         expect(instructions).toContain("Use native agents when explicitly requested");
         expect(instructions).toContain("`spawn_agent`");
       } else {
-        expect(instructions).toContain("Use T3 tasks for all delegation");
+        expect(instructions).toContain(
+          "Use `delegate_task` for subagents and all other delegation",
+        );
         expect(instructions).not.toContain("`spawn_agent`");
       }
     },
@@ -75,7 +84,7 @@ describe("MCP-enabled provider instructions", () => {
   it("delivers task routing to ACP sessions without rewriting native slash commands", () => {
     const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
     expect(t3AcpPromptWithInstructions({ prompt: "Delegate this task.", state })).toContain(
-      "Call `task_models` before `task_create`",
+      "call `task_models` first for a requested provider, model or reasoning level",
     );
     expect(t3AcpPromptWithInstructions({ prompt: "/compact", state })).toBe("/compact");
     expect(t3AcpPromptWithInstructions({ prompt: "Continue.", state, previousState: state })).toBe(

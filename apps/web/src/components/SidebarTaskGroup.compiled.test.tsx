@@ -121,6 +121,8 @@ afterEach(() => {
 
 // The web build runs the React Compiler; this file does too (see vite.config.ts).
 it("keeps one hook order while a group leases, learns its roster, grows, and toggles", () => {
+  const component = Object.getOwnPropertyDescriptor(SidebarTaskGroup, "type")?.value;
+  expect(String(component)).toContain("react.memo_cache_sentinel");
   const errors = vi.spyOn(console, "error");
   const clock = new SidebarTaskTestClock();
   vi.spyOn(sidebarTaskLeaseClock, "after").mockImplementation(clock.after);

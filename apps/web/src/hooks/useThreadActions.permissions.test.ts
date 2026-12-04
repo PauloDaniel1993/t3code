@@ -24,7 +24,7 @@ function deferred<T>() {
 }
 
 const state = vi.hoisted(() => ({
-  serverConfig: { shellThreadFamilies: false },
+  serverConfig: { shellThreadFamilies: false, environment: { capabilities: {} } },
   familyLookupFails: false,
   scopes: new Map<string, Set<string>>(),
   threads: [] as {

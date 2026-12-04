@@ -1,10 +1,18 @@
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 vi.mock("../../state/queries", () => ({
-  useComposerPathSearch: () => ({ entries: [], isPending: false }),
+  useComposerPathSearch: () => ({
+    entries: [],
+    folders: [
+      { folderPath: "/repos/main", label: "main", status: "ok" },
+      { folderPath: "/repos/secondary", label: "secondary", status: "ok" },
+    ],
+    isPending: false,
+  }),
   useComposerPullRequestSearch: () => ({ entries: [], isPending: false, error: null }),
   useThreadSearch: () => undefined,
 }));
@@ -22,6 +30,50 @@ vi.mock("../../state/server", () => ({
 }));
 
 import { useComposerCommandMenu } from "./use-composer-command-menu";
+
+it("inserts a project outside the current workspace folders", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  const environmentId = EnvironmentId.make("local");
+  const onChangeDraftMessage = vi.fn();
+  let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
+  function Probe() {
+    const result = useComposerCommandMenu({
+      draftMessage: "@other",
+      ownerKey: "draft",
+      environmentId,
+      projectCwd: "/repos/main",
+      fileScope: { projectId: ProjectId.make("current"), threadId: ThreadId.make("thread") },
+      projects: [
+        {
+          environmentId,
+          id: ProjectId.make("other"),
+          title: "other",
+          workspaceRoot: "/repos/other",
+          archivedAt: null,
+        },
+      ],
+      selectedProviderStatus: null,
+      hasThread: true,
+      hasCompactableConversation: false,
+      onChangeDraftMessage,
+      onOpenModelPicker: vi.fn(),
+    });
+    useLayoutEffect(() => {
+      menu = result;
+    });
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () => root.render(<Probe />));
+  const project = menu?.items.find((item) => item.label === "other");
+  if (!project) throw new Error("Expected other in the project suggestions");
+  await act(async () => menu?.onSelect(project));
+
+  expect(onChangeDraftMessage).toHaveBeenCalledWith("[other](/repos/other) ");
+});
 
 it("/model clears only its trigger and opens the model picker", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

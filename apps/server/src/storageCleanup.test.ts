@@ -4688,6 +4688,37 @@ describe("storage cleanup reports and local file policies", () => {
 });
 
 describe("settled worktree rechecks", () => {
+  it.live("skips a task folder whose recorded root has already been removed", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fixture = yield* cleanupFixture();
+        const root = `${fixture.worktree}-already-removed`;
+        fixture.setThreads([shell({ branch: "feature", worktreePath: root, settledAt: at(0) })]);
+        let removals = 0;
+        fixture.setTaskFolders({
+          find: () =>
+            Effect.succeed({
+              root,
+              projectId: ProjectId.make("project-1"),
+              projectRoot: fixture.repo,
+              anchor: fixture.repo,
+              projectPath: root,
+              projectIsWorktree: false,
+              repositories: [],
+            }),
+          remove: () =>
+            Effect.sync(() => {
+              removals += 1;
+              return { removed: [], kept: [] };
+            }),
+        });
+        const report = yield* fixture.service.runNow;
+        expect(report.entries.filter((entry) => entry.kind === "worktree")).toEqual([]);
+        expect(removals).toBe(0);
+      }),
+    ),
+  );
+
   it.effect.each(["autoResumeLimitedThreads", "snoozeLimitedThreads"] as const)(
     "keeps a usage-limited checkout when %s is enabled during measurement",
     (preference) =>

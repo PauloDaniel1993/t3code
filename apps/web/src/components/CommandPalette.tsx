@@ -1532,7 +1532,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:new-task",
       searchTerms: ["new task", "delegate", "child", "agent"],
       title: gt`New task`,
-      description: newTaskProblem ?? gt`Ask this thread?s agent to delegate`,
+      description: newTaskProblem ?? gt`Ask this thread's agent to delegate`,
       icon: <ListPlusIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "thread.newTask",
       disabled: newTaskProblem !== null,

@@ -18,6 +18,7 @@ export interface PullRequestTestThread {
   readonly interactionMode: OrchestrationV2ThreadShell["interactionMode"];
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  readonly workspacePrimaryPath?: string;
   readonly pullRequests: ReadonlyArray<ThreadPullRequestLink>;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
@@ -41,6 +42,9 @@ export function v2PullRequestThread(thread: PullRequestTestThread): Orchestratio
     interactionMode: thread.interactionMode,
     branch: thread.branch,
     worktreePath: thread.worktreePath,
+    ...(thread.workspacePrimaryPath === undefined
+      ? {}
+      : { workspacePrimaryPath: thread.workspacePrimaryPath }),
     pullRequests: thread.pullRequests,
     linkedPullRequest: thread.linkedPullRequest,
     branchPullRequest: thread.branchPullRequest,

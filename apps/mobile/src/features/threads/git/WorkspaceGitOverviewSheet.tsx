@@ -59,7 +59,7 @@ async function finishWorkspaceAction(action: () => Promise<void>, onSettled: () 
   }
 }
 
-function RepositoryControls(props: {
+export function RepositoryControls(props: {
   readonly target: ScopedThreadRef;
   readonly checkout: WorkspaceGitCheckout;
   readonly status: VcsStatusResult | null;
@@ -94,12 +94,14 @@ function RepositoryControls(props: {
   const [switching, setSwitching] = useState(false);
   const busy = props.batchBusy || actionState.isRunning || switching;
   const runAction = async (action: "commit" | "push" | "create_pr") => {
-    const execute = async () => {
+    const branchName = status?.refName ?? undefined;
+    const execute = async (expectedBranch?: string) => {
       if (!appAtomRegistry.get(actionPermission)) return;
       const result = await run({
         actionId: uuidv4(),
         action,
         threadId: props.target.threadId,
+        ...(expectedBranch === undefined ? {} : { expectedBranch }),
         ...(action === "commit" && message.trim() ? { commitMessage: message.trim() } : {}),
       });
       reportFailure(result);
@@ -114,11 +116,11 @@ function RepositoryControls(props: {
       Alert.alert(
         gt`Default branch`,
         action === "push"
-          ? gt`Run push on ${{ branch: String(status.refName) }}?`
-          : gt`Run Create PR on ${{ branch: String(status.refName) }}?`,
+          ? gt`Run push on ${{ branch: String(branchName) }}?`
+          : gt`Run Create PR on ${{ branch: String(branchName) }}?`,
         [
           { text: gt`Cancel`, style: "cancel" },
-          { text: gt`Continue`, onPress: () => void execute() },
+          { text: gt`Continue`, onPress: () => void execute(branchName) },
         ],
       );
     else await execute();

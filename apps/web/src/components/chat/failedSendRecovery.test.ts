@@ -351,7 +351,7 @@ describe("ChatView single-send failures", () => {
     expect(harness.messages).toEqual([]);
   });
 
-  it("merges a failed prompt after a newer draft and offers to copy the failed message", async () => {
+  it("merges a failed prompt after a newer draft without offering a duplicate copy", async () => {
     writeDraft(plain("failed"));
     const harness = createSendHarness(target);
     await failSend(harness, plain("newer"));
@@ -359,12 +359,24 @@ describe("ChatView single-send failures", () => {
       "newer\n\nfailed",
     );
     expect(harness.messages).toEqual([]);
+    expect(mocks.toasts.add).not.toHaveBeenCalled();
+  });
+
+  it("restores a failed image-only send without a copy action", async () => {
+    const failed = plain("");
+    failed.images = makeDraft("failed").images;
+    writeDraft(failed);
+    await failSend(createSendHarness(target), plain("newer"));
+    const draft = useComposerDraftStore.getState().getComposerDraft(target);
+    expect(draft?.prompt).toBe("newer");
+    expect(draft?.images.map((image) => image.name)).toEqual(["failed.png"]);
     expect(mocks.toasts.add).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         title: "Message not sent",
-        actionProps: expect.objectContaining({ children: "Copy message" }),
+        description: "Your new draft was kept.",
       }),
     );
+    expect(mocks.toasts.add.mock.lastCall?.[0]).not.toHaveProperty("actionProps");
   });
 
   it("keeps whitespace written while the send was pending", async () => {

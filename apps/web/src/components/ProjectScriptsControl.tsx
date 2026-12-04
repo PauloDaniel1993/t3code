@@ -238,7 +238,7 @@ export default function ProjectScriptsControl({
               {projectScriptMenuLabel(script, messages)}
               {script.folderPath ? (
                 <span className="ml-1 text-muted-foreground">
-                  ?{" "}
+                  ·{" "}
                   {folders?.find((folder) => folder.path === script.folderPath)?.label ??
                     script.folderPath}
                 </span>

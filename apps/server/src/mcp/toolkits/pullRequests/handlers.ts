@@ -19,6 +19,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -1126,7 +1127,7 @@ const make = Effect.gen(function* () {
           ...identityOf(target),
           ...(yield* readSections(
             ref,
-            thread.worktreePath ?? project.workspaceRoot,
+            threadPrimaryPath(thread, project),
             sections,
             includeResolved,
             cursor,
@@ -1185,7 +1186,7 @@ const make = Effect.gen(function* () {
         if (project === undefined) {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
-        const cwd = thread.worktreePath ?? project.workspaceRoot;
+        const cwd = threadPrimaryPath(thread, project);
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]

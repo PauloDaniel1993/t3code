@@ -56,6 +56,7 @@ import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
+  resolveMissingThreadWorkspacePath,
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
@@ -87,8 +88,6 @@ import {
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  missingWorkspacePath,
-  WORKSPACE_MISSING_ERROR_CODE,
   type AssistantCitation,
   type ResponseContextRecord,
   type ChatFileAttachment,
@@ -1339,16 +1338,18 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const activeProject = useProject(activeProjectRef);
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
-  const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
-  const missingPath = missingWorkspacePath(serverRuntime?.lastError);
-  const workspaceError =
-    missingPath !== undefined || serverRuntime?.lastErrorCode === WORKSPACE_MISSING_ERROR_CODE;
+  const actionThread = serverProjection?.thread ?? activeThread;
+  const missingPath = resolveMissingThreadWorkspacePath(
+    actionThread,
+    activeProject,
+    serverRuntime?.lastError,
+  );
   const workspaceRecovery = useEnvironmentQuery(
-    isServerThread && workspacePath !== undefined && missingPath === workspacePath
+    isServerThread && missingPath !== null
       ? filesystemEnvironment.workspaceRecovery({
           environmentId,
           input: {
-            path: workspacePath,
+            path: missingPath,
             failureKey: serverRuntime?.lastErrorSource ?? activeLatestRun?.runId ?? routeThreadKey,
           },
         })
@@ -1356,14 +1357,13 @@ export default function ChatView(props: ChatViewProps) {
   );
   const missingWorkspace =
     isServerThread &&
-    workspacePath !== undefined &&
-    missingPath === workspacePath &&
+    missingPath !== null &&
     // A failed check, such as on a connection without filesystem read, must not block sending.
     workspaceRecovery.error === null &&
     workspaceRecovery.data?.entries[0]?.kind !== "directory"
       ? {
-          path: workspacePath,
-          changeProject: !activeThread?.worktreePath && activeProject?.isScratch !== true,
+          path: missingPath,
+          changeProject: !actionThread?.worktreePath && activeProject?.isScratch !== true,
           canMove:
             canMoveWorkspace &&
             canOperateThread &&
@@ -1497,7 +1497,6 @@ export default function ChatView(props: ChatViewProps) {
     : (primaryEnvironment?.serverConfig ?? null);
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
-  const actionThread = serverProjection?.thread ?? activeThread;
   const gitStatusCwd = threadPrimaryPath(actionThread, activeProject);
   const gitCwd = activeProject ? gitStatusCwd : null;
   const providerStatuses = resolveProvidersForCwd(
@@ -3880,7 +3879,11 @@ export default function ChatView(props: ChatViewProps) {
               onOpenProviderSetup={openProviderSetupStable}
               threadId={activeThread.id}
               threadError={
-                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
+                missingWorkspace !== null &&
+                activeThreadRef !== null &&
+                threadErrorIsServerRuntimeError
+                  ? null
+                  : timelineThreadError
               }
               threadErrorClass={presentedThreadError.errorClass}
               threadErrorCode={

@@ -625,7 +625,7 @@ export type ProjectListEntriesCwdInput = typeof ProjectListEntriesCwdInput.Type;
  */
 export const ProjectListEntriesScopedInput = Schema.Struct({
   scope: WorkspaceScope,
-  directoryPath: TrimmedString,
+  directoryPath: Schema.String,
 });
 export type ProjectListEntriesScopedInput = typeof ProjectListEntriesScopedInput.Type;
 

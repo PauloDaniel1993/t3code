@@ -138,6 +138,10 @@ export class ProjectStoreV2 extends Context.Service<
     readonly listShells: (options?: {
       readonly projectIds?: ReadonlyArray<ProjectId>;
       readonly workspaceRoots?: ReadonlyArray<string>;
+      readonly affectedBy?: {
+        readonly projectIds: ReadonlyArray<ProjectId>;
+        readonly workspaceRoots: ReadonlyArray<string>;
+      };
     }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectStoreV2Error>;
   }
 >()("t3/orchestration-v2/ProjectStore/ProjectStoreV2") {}
@@ -154,6 +158,12 @@ export const make = Effect.gen(function* () {
       workspaceRoot: Schema.optional(Schema.String),
       linkedOnly: Schema.optional(Schema.Boolean),
       workspaceRoots: Schema.optional(Schema.Array(Schema.String)),
+      affectedBy: Schema.optional(
+        Schema.Struct({
+          projectIds: Schema.Array(ProjectId),
+          workspaceRoots: Schema.Array(Schema.String),
+        }),
+      ),
       includeDeleted: Schema.Boolean,
     }),
     Result: ProjectDbRow,
@@ -189,6 +199,15 @@ export const make = Effect.gen(function* () {
         ...(request.workspaceRoots === undefined
           ? []
           : [sql.in("workspace_root", request.workspaceRoots)]),
+        ...(request.affectedBy === undefined
+          ? []
+          : [
+              sql.or([
+                sql`workspace_file IS NOT NULL`,
+                sql.in("workspace_root", request.affectedBy.workspaceRoots),
+                sql.in("project_id", request.affectedBy.projectIds),
+              ]),
+            ]),
       ])}
       ORDER BY created_at ASC, project_id ASC
     `,
@@ -383,12 +402,18 @@ export const make = Effect.gen(function* () {
       return get(projectId).pipe(Effect.map(Option.map(toShell)));
     }),
     listShells: Effect.fn("ProjectStoreV2.listShells")(function (options) {
-      return list({
+      return selectRows({
+        includeDeleted: false,
         ...(options?.projectIds === undefined ? {} : { projectIds: options.projectIds }),
         ...(options?.workspaceRoots === undefined
           ? {}
           : { workspaceRoots: options.workspaceRoots }),
-      }).pipe(Effect.map((rows) => rows.map(toShell)));
+        ...(options?.affectedBy === undefined ? {} : { affectedBy: options.affectedBy }),
+      }).pipe(
+        NodeSqliteClient.readOnly,
+        mapError("list"),
+        Effect.map((rows) => rows.map(toShell)),
+      );
     }),
   });
 });

@@ -1,5 +1,5 @@
 import { WorkspaceFolderPicker } from "../files/WorkspaceFileControls";
-import { workspaceFileMention, type WorkspaceFileContext } from "../files/workspaceFiles";
+import type { WorkspaceFileContext } from "../files/workspaceFiles";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -129,7 +129,7 @@ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threa
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
-import { useComposerMenuItems } from "./useComposerMenuItems";
+import { composerPathSuggestionMention, useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type QueuedAttachmentContextBinding,
@@ -2175,14 +2175,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (!trigger) return;
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
-      const scope = item.searchTarget.scope;
-      if (
-        scope?.projectId !== props.fileWorkspace?.scope.projectId ||
-        scope?.threadId !== props.fileWorkspace?.scope.threadId ||
-        scope?.folderPath !== searchFolderPath
-      )
-        return;
-      const mention = workspaceFileMention(props.fileWorkspace, item.path, item.folderPath);
+      const mention = composerPathSuggestionMention(item, props.fileWorkspace, searchFolderPath);
       if (mention === null) return;
       const replacement = `${mention} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(

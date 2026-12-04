@@ -1508,7 +1508,7 @@ export function AddProjectLocalFolderScreen(props: {
     }
     const originRoute = getActiveRoute(navigation);
     const error = await workspaceFileActionError(async () => {
-      if (!workspaceFileInput) {
+      if (resolveAddProjectKind(pathInput, null) === "directory") {
         const result = await createProject(
           resolved.path,
           originRoute,

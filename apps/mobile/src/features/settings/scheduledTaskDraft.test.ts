@@ -150,6 +150,32 @@ describe("scheduled task model defaults", () => {
     ],
   } as unknown as ServerConfig;
   const resolve = scheduledTaskDefaultModel;
+  it("uses the environment model when the project default cannot access all folders", () => {
+    const limitedInstance = ProviderInstanceId.make("limited");
+    const [provider] = config.providers;
+    if (!provider) throw new Error("Expected a provider fixture");
+    const limitedSelection = { ...projectSelection, instanceId: limitedInstance };
+    const project = { id: projectId, defaultModelSelection: limitedSelection };
+    const scopedConfig = {
+      ...config,
+      settings: {
+        ...config.settings,
+        providerInstances: {
+          ...config.settings.providerInstances,
+          [limitedInstance]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        },
+      },
+      providers: [
+        { ...provider, workspaceFolderAccess: "supported" as const },
+        { ...provider, instanceId: limitedInstance, workspaceFolderAccess: "unsupported" as const },
+      ],
+    };
+    expect(resolve(scopedConfig, project)).toEqual(limitedSelection);
+    expect(resolve(scopedConfig, project, { additionalDirectories: ["/repos/secondary"] })).toEqual(
+      environmentSelection,
+    );
+  });
+
   it("prefers the project's configured model", () => {
     expect(resolve(config, { id: projectId, defaultModelSelection: projectSelection })).toEqual(
       projectSelection,

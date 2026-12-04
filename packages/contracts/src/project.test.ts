@@ -95,6 +95,13 @@ describe("project search inputs", () => {
 describe("scoped file inputs", () => {
   const scope = { projectId: "project-1", threadId: "thread-1", folderPath: "/srv/api" };
 
+  it("preserves whitespace in a scoped directory path", () => {
+    expect(decodeListEntriesInput({ scope, directoryPath: " src " })).toEqual({
+      scope,
+      directoryPath: " src ",
+    });
+  });
+
   it.each([
     ["cwd", { cwd: "/workspace" }],
     ["scope", { scope }],

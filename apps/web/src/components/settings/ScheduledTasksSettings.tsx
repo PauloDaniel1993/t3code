@@ -27,7 +27,6 @@ import { type ReactNode, useRef, useState } from "react";
 import type {
   EnvironmentId,
   FlowId,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   ScheduledTask,
   ScheduledTaskId,
@@ -45,7 +44,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskWorktreeBaseRef,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE,
@@ -1736,16 +1738,20 @@ function ScheduledTaskEditorForm({
       selection ??
       task?.modelSelection ??
       createModelSelection(ProviderInstanceId.make("codex"), "default");
-    const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
-      draft.workspaceMode === "root"
+    const workspaceStrategy = scheduledTaskWorkspaceStrategy(
+      liveTask,
+      selectedProjectId,
+      flowMode || draft.workspaceMode === "root"
         ? { type: "root" }
         : draft.workspaceMode === "existing_worktree"
-          ? { type: "existing_worktree", worktreePath: draft.existingWorktreePath.trim() }
+          ? { type: "existing_worktree", worktreePath: draft.existingWorktreePath }
           : {
               type: "worktree",
-              baseRef: worktreeBaseRef,
+              baseRef: draft.baseRef,
               startFromOrigin: draft.startFromOrigin,
-            };
+            },
+      worktreeBaseRef,
+    );
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -1753,7 +1759,7 @@ function ScheduledTaskEditorForm({
       enabled: draft.enabled,
       schedule,
       projectId: selectedProjectId as ProjectId,
-      workspaceStrategy: flowMode ? { type: "root" } : workspaceStrategy,
+      workspaceStrategy,
       ...(offersThreadModes ? { threadMode: flowMode ? "new_thread" : draft.threadMode } : {}),
       modelSelection,
       // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.

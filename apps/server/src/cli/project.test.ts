@@ -377,7 +377,10 @@ it.effect("imports workspace files alongside plain projects and preserves file i
 it.effect("links, relinks, rereads and unlinks through the project mutation service", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-link-" });
+    const root = yield* fs.makeTempDirectoryScoped({
+      directory: process.cwd(),
+      prefix: " t3-cli-link-",
+    });
     const baseDir = NodePath.join(root, "state");
     const primary = NodePath.join(root, "app");
     yield* fs.makeDirectory(primary);
@@ -387,8 +390,9 @@ it.effect("links, relinks, rereads and unlinks through the project mutation serv
     const second = NodePath.join(root, "second.code-workspace");
     yield* fs.writeFileString(first, '{"folders":[{"path":"app"}]}');
     yield* fs.writeFileString(second, '{"folders":[{"path":"app"},{"path":"other"}]}');
-    yield* runCli(["project", "link", id, first, "--base-dir", baseDir]);
-    yield* runCli(["project", "link", first, second, "--base-dir", baseDir]);
+    const relative = (file: string) => NodePath.relative(process.cwd(), file);
+    yield* runCli(["project", "link", id, relative(first), "--base-dir", baseDir]);
+    yield* runCli(["project", "link", relative(first), second, "--base-dir", baseDir]);
     assert.equal((yield* readProjects(baseDir)).projects[0]?.workspaceFile, second);
     yield* fs.writeFileString(second, '{"folders":[{"path":"app"},{"path":"shared"}]}');
     yield* runCli(["project", "link", id, second, "--base-dir", baseDir]);
@@ -397,7 +401,7 @@ it.effect("links, relinks, rereads and unlinks through the project mutation serv
       [primary, NodePath.join(root, "shared")],
     );
     yield* fs.remove(second);
-    yield* runCli(["project", "unlink", second, "--base-dir", baseDir]);
+    yield* runCli(["project", "unlink", relative(second), "--base-dir", baseDir]);
     const unlinked = (yield* readProjects(baseDir)).projects[0]!;
     assert.isTrue(unlinked.workspaceFile == null);
     assert.isUndefined(unlinked.folders);

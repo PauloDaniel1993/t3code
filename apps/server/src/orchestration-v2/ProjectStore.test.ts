@@ -160,6 +160,24 @@ it.layer(
         linked,
       );
       assert.isTrue(Option.isNone(yield* byFile("C:\\Lookup\\Other.code-workspace")));
+
+      const byId = ProjectId.make("project-lookup-explicit");
+      yield* projects.apply({ sequence: 3, ...created(byId) });
+      yield* projects.apply({ sequence: 4, ...created(ProjectId.make("project-lookup-ignored")) });
+      const affected = yield* projects.listShells({
+        affectedBy: { workspaceRoots: [root], projectIds: [byId] },
+      });
+      assert.sameMembers(
+        affected.map((project) => project.id),
+        [plain, linked, byId],
+      );
+      const memberOnly = yield* projects.listShells({
+        affectedBy: { workspaceRoots: [], projectIds: [] },
+      });
+      assert.deepEqual(
+        memberOnly.map((project) => project.id),
+        [linked],
+      );
     }),
   );
 

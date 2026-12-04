@@ -24,6 +24,12 @@ Threads from the retired Grok Build ACP integration remain readable in T3 Code. 
 - **Cloud agents**: Not yet supported—runs operate locally in your T3 Code workspace.
 - **Permissions**: **Full access** disables the SDK's sandbox; restricted modes enable it. On Windows, the Cursor SDK has no filesystem sandbox, so **Auto** and **Supervised** run without filesystem isolation when the SDK's Auto-review is enabled, while **Auto-accept edits** cannot start on Windows.
 
+## Multi-root projects
+
+Choose Codex or Claude for [multi-root threads](./project-settings.md#vs-code-workspace-files) that
+reach outside their primary folder. Grok Build can run threads whose workspace folders are all
+inside the primary folder.
+
 ## MCP servers and plugins
 
 The SDK loads MCP servers and plugins from `~/.cursor/mcp.json`, `~/.cursor/plugins`, and (in **Full access** only) the project's `.cursor/mcp.json`.

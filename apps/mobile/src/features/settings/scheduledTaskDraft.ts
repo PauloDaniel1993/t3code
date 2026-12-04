@@ -24,31 +24,42 @@ import {
   type LegacyProjectSettingsFields,
 } from "@t3tools/shared/projectSettings";
 import {
+  isProviderEligibleForScope,
+  type WorkspaceFolderScope,
+} from "@t3tools/client-runtime/workspace-folder-access";
+import {
   buildModelOptions,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
+  restrictModelOptionsToScope,
 } from "../../lib/modelOptions";
 
 export function scheduledTaskDefaultModel(
   config: ServerConfig | null,
-  project: (LegacyProjectSettingsFields & { readonly id: ProjectId }) | null,
+  project: (LegacyProjectSettingsFields & { readonly id: ProjectId }) | null | undefined,
+  scope?: WorkspaceFolderScope,
 ): ModelSelection | null {
+  const projectId = project?.id ?? null;
   const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
-  const configured = resolveProjectSettings(settings, project?.id ?? null, project).settings
+  const configured = resolveProjectSettings(settings, projectId, project).settings
     .defaultModelSelection;
+  const eligibleDefault = (selection: ModelSelection | null) =>
+    selection &&
+    (!scope ||
+      isProviderEligibleForScope(
+        config?.providers.find((provider) => provider.instanceId === selection.instanceId),
+        scope,
+      ))
+      ? resolveDefaultableModelSelection(config, selection, projectId)
+      : null;
   const projectDefaultSelection =
-    resolveDefaultableModelSelection(config, configured, project?.id ?? null) ??
-    resolveDefaultableModelSelection(config, settings.defaultModelSelection, project?.id ?? null);
+    eligibleDefault(configured) ?? eligibleDefault(settings.defaultModelSelection);
+  const modelOptions = buildModelOptions(config, projectDefaultSelection, undefined, projectId);
   return resolveNewTaskModelSelection({
     draftSelection: null,
     projectDefaultSelection,
     stickySelection: null,
-    modelOptions: buildModelOptions(
-      config,
-      projectDefaultSelection,
-      undefined,
-      project?.id ?? null,
-    ),
+    modelOptions: scope ? restrictModelOptionsToScope(modelOptions, scope) : modelOptions,
   });
 }
 

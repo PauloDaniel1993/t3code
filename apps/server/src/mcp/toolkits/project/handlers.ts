@@ -733,9 +733,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           if (
             workspaceRoot !== undefined ||
             input.createWorkspaceRootIfMissing !== undefined ||
-            input.scripts !== undefined ||
-            input.trackedFolders !== undefined ||
-            input.defaultModelSelection !== undefined
+            (input.scripts?.length ?? 0) > 0 ||
+            (input.trackedFolders?.length ?? 0) > 0 ||
+            (input.defaultModelSelection !== undefined && input.defaultModelSelection !== null)
           )
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",

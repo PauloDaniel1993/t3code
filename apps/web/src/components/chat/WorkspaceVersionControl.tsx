@@ -47,6 +47,8 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 
+export type WorkspaceOperation = "action" | "branch" | null;
+
 export function WorkspaceVersionControl(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -59,6 +61,10 @@ export function WorkspaceVersionControl(props: {
   showBranch?: boolean;
   showActions?: boolean;
   showChanges?: boolean;
+  showBreakdown?: boolean;
+  showRepositoryBranches?: boolean;
+  operation: WorkspaceOperation;
+  onOperationChange: (operation: WorkspaceOperation) => void;
   compact?: boolean;
 }) {
   const gt = useGT();
@@ -70,6 +76,10 @@ export function WorkspaceVersionControl(props: {
     showBranch = true,
     showActions = true,
     showChanges = true,
+    showBreakdown = true,
+    showRepositoryBranches = showBranch,
+    operation,
+    onOperationChange,
     compact = true,
   } = props;
   const threadRef = { environmentId, threadId };
@@ -97,7 +107,7 @@ export function WorkspaceVersionControl(props: {
   const [branchQuery, setBranchQuery] = useState("");
   const [pendingAction, setPendingAction] = useState<VcsWorkspaceAction | null>(null);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const busy = operation !== null;
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, string>>({});
   const [results, setResults] = useState<ReadonlyArray<VcsWorkspaceActionMemberResult>>([]);
@@ -156,7 +166,7 @@ export function WorkspaceVersionControl(props: {
             : null;
   const run = async (action: VcsWorkspaceAction) => {
     if (actionDisabled || !appAtomRegistry.get(actionPermissionAtom)) return;
-    setBusy(true);
+    onOperationChange("action");
     setError(null);
     setResults([]);
     setProgress({});
@@ -207,13 +217,13 @@ export function WorkspaceVersionControl(props: {
         }
       },
       () => {
-        setBusy(false);
+        onOperationChange(null);
       },
     );
   };
   const switchTo = async (name: string, members?: Array<string>) => {
     if (busy || !props.thread || !appAtomRegistry.get(branchPermissionAtom)) return;
-    setBusy(true);
+    onOperationChange("branch");
     setError(null);
     await withAsyncCleanup(
       async () => {
@@ -225,7 +235,7 @@ export function WorkspaceVersionControl(props: {
         else setBranchOpen(false);
       },
       () => {
-        setBusy(false);
+        onOperationChange(null);
       },
     );
   };
@@ -354,7 +364,7 @@ export function WorkspaceVersionControl(props: {
           {error}
         </p>
       ) : null}
-      {busy ? (
+      {showActions && operation === "action" ? (
         <div role="status" className="px-2 py-1 text-2xs">
           {checkouts.map((checkout, index) =>
             progress[statusCwds[index] ?? checkout.cwd] ? (
@@ -392,16 +402,18 @@ export function WorkspaceVersionControl(props: {
           ))}
         </ul>
       ) : null}
-      <ThreadDetailsControl onClick={() => setBreakdown(!breakdown)} aria-expanded={breakdown}>
-        <ChevronRightIcon className={cn("size-3", breakdown && "rotate-90")} />
-        <span className="flex-1 text-left">
-          <T>Per-repo breakdown</T>
-        </span>
-        <Badge variant="secondary" size="sm">
-          {checkouts.length}
-        </Badge>
-      </ThreadDetailsControl>
-      {breakdown
+      {showBreakdown ? (
+        <ThreadDetailsControl onClick={() => setBreakdown(!breakdown)} aria-expanded={breakdown}>
+          <ChevronRightIcon className={cn("size-3", breakdown && "rotate-90")} />
+          <span className="flex-1 text-left">
+            <T>Per-repo breakdown</T>
+          </span>
+          <Badge variant="secondary" size="sm">
+            {checkouts.length}
+          </Badge>
+        </ThreadDetailsControl>
+      ) : null}
+      {showBreakdown && breakdown
         ? checkouts.map((checkout, index) => {
             const status = statuses[index]?.status;
             const drifted =
@@ -413,22 +425,24 @@ export function WorkspaceVersionControl(props: {
                 className="ml-3 border-l border-border/60 pl-2 py-1"
               >
                 <div className="px-1 text-xs font-medium">{row?.folder.name ?? checkout.label}</div>
-                {showBranch || showChanges ? (
+                {showRepositoryBranches || showChanges ? (
                   <p
                     className={cn(
                       "px-1 text-2xs",
-                      showBranch && drifted ? "text-warning" : "text-muted-foreground",
+                      showRepositoryBranches && drifted ? "text-warning" : "text-muted-foreground",
                     )}
                   >
                     {!available[index]
                       ? gt`Unavailable · excluded from actions`
                       : status
                         ? [
-                            ...(showBranch ? [status.refName ?? gt`Detached HEAD`] : []),
+                            ...(showRepositoryBranches
+                              ? [status.refName ?? gt`Detached HEAD`]
+                              : []),
                             ...(showChanges
                               ? [gt`${{ files: status.workingTree.files.length }} files changed`]
                               : []),
-                            ...(showBranch && drifted
+                            ...(showRepositoryBranches && drifted
                               ? [gt({ context: "repository branch status" })`Drifted`]
                               : []),
                           ].join(" · ")
@@ -452,7 +466,7 @@ export function WorkspaceVersionControl(props: {
                       : {})}
                   />
                 ) : null}
-                {showBranch && drifted && checkout.expectedBranch ? (
+                {showRepositoryBranches && drifted && checkout.expectedBranch ? (
                   <div className="px-1 py-1">
                     <Button
                       variant="outline"
@@ -472,25 +486,29 @@ export function WorkspaceVersionControl(props: {
             );
           })
         : null}
-      {rows
-        .filter((row) => !row.isGit)
-        .map((row) => (
-          <p
-            key={row.label}
-            className={cn(
-              "px-2 py-1 text-2xs",
-              row.unavailable ? "text-warning" : "text-muted-foreground",
-            )}
-          >
-            {row.folder.name} ·{" "}
-            <Badge variant={row.unavailable ? "warning" : "secondary"} size="sm">
-              {row.unavailable
-                ? gt`Unavailable`
-                : gt({ context: "adjective, workspace folder shared with the project" })`Shared`}
-            </Badge>{" "}
-            {row.unavailable ? row.reason : gt`· not checkpointed`}
-          </p>
-        ))}
+      {showBreakdown
+        ? rows
+            .filter((row) => !row.isGit)
+            .map((row) => (
+              <p
+                key={row.label}
+                className={cn(
+                  "px-2 py-1 text-2xs",
+                  row.unavailable ? "text-warning" : "text-muted-foreground",
+                )}
+              >
+                {row.folder.name} ·{" "}
+                <Badge variant={row.unavailable ? "warning" : "secondary"} size="sm">
+                  {row.unavailable
+                    ? gt`Unavailable`
+                    : gt({
+                        context: "adjective, workspace folder shared with the project",
+                      })`Shared`}
+                </Badge>{" "}
+                {row.unavailable ? row.reason : gt`· not checkpointed`}
+              </p>
+            ))
+        : null}
       <Dialog
         open={showActions && pendingAction !== null}
         onOpenChange={(open) => {
@@ -535,7 +553,9 @@ export function WorkspaceVersionControl(props: {
                 if (pendingAction) void run(pendingAction);
               }}
             >
-              {busy ? gt`Running…` : gt({ context: "verb, proceed with the action" })`Continue`}
+              {operation === "action"
+                ? gt`Running…`
+                : gt({ context: "verb, proceed with the action" })`Continue`}
             </Button>
           </DialogFooter>
         </DialogPopup>

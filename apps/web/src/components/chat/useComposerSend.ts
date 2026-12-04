@@ -1806,8 +1806,7 @@ export function useComposerSend(input: ComposerSendInput) {
           }
         },
       });
-      // Keep the original message copyable when recovery merges it into a newer composer draft.
-      if (hadNewDraft && (!recovered || restoredIntoCurrentComposer)) {
+      if (hadNewDraft && (!recovered || (!hasFailedText && restoredIntoCurrentComposer))) {
         // Its attachments copy as context records, so pasting the message brings them back.
         const inlineContextIds = new Set(collectInlineContextIds(sendSnapshot.draftText));
         const failedRecords: ComposerContextRecord[] = [];
@@ -1857,20 +1856,19 @@ export function useComposerSend(input: ComposerSendInput) {
                 source: { environmentId, threadId: threadIdForSend },
                 records: failedRecords,
               });
-        const canCopyFailedMessage = hasFailedText || failedFragment !== null;
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
               ? m(msg("Message may not have been sent"))
               : m(msg("Message not sent")),
-            description: canCopyFailedMessage
+            description: hasFailedText
               ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
               : m(msg("Your new draft was kept.")),
             // Keep the original message available until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
-            ...(canCopyFailedMessage
+            ...(hasFailedText
               ? {
                   actionProps: {
                     children: m(msg("Copy message")),

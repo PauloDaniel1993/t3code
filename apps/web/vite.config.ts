@@ -2,6 +2,7 @@ import * as NodeModule from "node:module";
 import * as NodeZlib from "node:zlib";
 
 import { vite as gtCompiler } from "@generaltranslation/compiler";
+import { lowerTaggedTemplates } from "@generaltranslation/compiler/babel";
 import react from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -180,14 +181,24 @@ const browserTestProject = {
 } satisfies TestProjectInlineConfiguration;
 
 // The fork's renderer regression also runs with compiler transforms in the test environment.
+const compiledReactBabel = await babel({
+  include: /[/\\]SidebarTaskGroup\.tsx$/,
+  parserOpts: { plugins: ["typescript", "jsx"] },
+  plugins: [
+    lowerTaggedTemplates,
+    [
+      NodeModule.createRequire(import.meta.url).resolve("babel-plugin-react-compiler"),
+      { panicThreshold: "all_errors" },
+    ],
+  ],
+});
+// Babel's compiler needs JSX before the inherited React transform emits jsxDEV calls.
+if (compiledReactBabel.transform && typeof compiledReactBabel.transform !== "function") {
+  compiledReactBabel.transform.order = "pre";
+}
 const compiledTestProject = {
   extends: true,
-  plugins: [
-    babel({
-      parserOpts: { plugins: ["typescript", "jsx"] },
-      plugins: [NodeModule.createRequire(import.meta.url).resolve("babel-plugin-react-compiler")],
-    }),
-  ],
+  plugins: [compiledReactBabel],
   test: {
     ...unitTestProject.test,
     name: "compiled",

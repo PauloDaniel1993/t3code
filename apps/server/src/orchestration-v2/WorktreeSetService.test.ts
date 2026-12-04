@@ -160,6 +160,7 @@ const withCoordinator = <A, E, R>(
                       })
                       .pipe(Effect.map((result) => result.exitCode === 0)),
                   resolvePrimaryRemoteName: driver.resolvePrimaryRemoteName,
+                  resolvePublishedBranchRef: driver.resolvePublishedBranchRef,
                   resolveWorktreeBaseRemote: driver.resolveWorktreeBaseRemote,
                   fetchWorktreeBaseCommit: driver.fetchWorktreeBaseCommit,
                   remoteExists: driver.remoteExists,
@@ -384,7 +385,7 @@ it.effect("keeps a member's submodule warning after the remaining members finish
               yield* progress?.onSubmoduleLine?.("Receiving objects:  30% (3/10)") ?? Effect.void;
               yield* (
                 progress?.onSubmoduleLine?.("Submodule path 'vendor/o'hare': checked out 'abc'") ??
-                  Effect.void
+                Effect.void
               );
               yield* (
                 progress?.onSubmodulesFinished?.({
@@ -1332,6 +1333,16 @@ it.effect(
         yield* git(worktreePath, ["rev-parse", "HEAD"]),
         yield* git(repo.root, ["rev-parse", "HEAD"]),
       );
+
+      yield* fileSystem.remove(worktreePath, { recursive: true });
+      yield* git(repo.root, ["remote", "add", "origin", "https://example.test/origin"]);
+      yield* git(repo.root, ["remote", "add", "fork", "https://example.test/fork"]);
+      yield* git(repo.root, ["config", "remote.pushDefault", "fork"]);
+      const pushed = yield* git(repo.root, ["rev-parse", "HEAD"]);
+      yield* git(repo.root, ["update-ref", "refs/remotes/fork/published", pushed]);
+      yield* git(repo.root, ["commit", "--allow-empty", "-m", "advance local branch"]);
+      yield* recreate("published");
+      assert.equal(yield* git(worktreePath, ["rev-parse", "HEAD"]), pushed);
 
       yield* fileSystem.remove(worktreePath, { recursive: true });
       yield* git(repo.root, ["switch", "--detach"]);

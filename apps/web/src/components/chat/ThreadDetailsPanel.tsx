@@ -17,7 +17,7 @@ import {
   type WorkspaceFolderRow,
 } from "../workspaceFolders.logic";
 import { ThreadWorkspaceFolders } from "./ThreadWorkspaceFolders";
-import { WorkspaceVersionControl } from "./WorkspaceVersionControl";
+import { WorkspaceVersionControl, type WorkspaceOperation } from "./WorkspaceVersionControl";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -137,6 +137,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [workspaceOperation, setWorkspaceOperation] = useState<WorkspaceOperation>(null);
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
@@ -238,6 +239,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         const workspaceVersionControlProject =
           showWorkspaceFolders && offersGit ? props.workspaceProject : undefined;
+        const showWorkspaceGit = visible.gitActions || visible.changes;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
             showWorkspaceFolders ? (
@@ -334,6 +336,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                     showBranch
                     showActions={false}
                     showChanges={false}
+                    showBreakdown={!showWorkspaceGit}
+                    operation={workspaceOperation}
+                    onOperationChange={setWorkspaceOperation}
                     compact={density !== "full"}
                     draftBranchControl={
                       <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
@@ -353,7 +358,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               </>
             ) : null,
           git:
-            workspaceVersionControlProject && (visible.gitActions || visible.changes) ? (
+            workspaceVersionControlProject && showWorkspaceGit ? (
               <WorkspaceVersionControl
                 key={`${props.environmentId}:${props.threadId}`}
                 environmentId={props.environmentId}
@@ -365,6 +370,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 showBranch={false}
                 showActions={visible.gitActions}
                 showChanges={visible.changes}
+                showRepositoryBranches={visible.branch || visible.gitActions}
+                operation={workspaceOperation}
+                onOperationChange={setWorkspaceOperation}
                 compact={density !== "full"}
                 {...(props.draftId ? { draftId: props.draftId } : {})}
               />
