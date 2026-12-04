@@ -101,7 +101,21 @@ it.effect.each([
       rolledBackAttemptIds: [],
       staleCheckpoints: [],
       checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: null },
-      scope: { id: scopeId, cwd },
+      scope: {
+        id: scopeId,
+        cwd,
+        ...(owner === "conversation"
+          ? {
+              parts: [cwd, sibling].map((path) => ({
+                key: path,
+                cwd: path,
+                vcs: "git",
+                pathspecs: ["."],
+                folders: [],
+              })),
+            }
+          : {}),
+      },
       runsToRollback: [{ id: "later-run", ordinal: 1, status: "completed", rootNodeId: null }],
     } as unknown as ProjectionCheckpointRollbackContext;
     const layerTest = CheckpointRollbackService.layer.pipe(
@@ -363,6 +377,60 @@ it.effect.each([false, true])("lets rollback recreate removed worktrees, set=%s"
       },
     );
     assert.isUndefined(refusal);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("refuses a single-folder checkpoint in a multi-folder scope", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-restore-before-move-" });
+    const thread = { id: ThreadId.make("restore-before-move"), worktreePath: cwd };
+    const now = yield* DateTime.now;
+    const scope = {
+      id: CheckpointScopeId.make("restore-before-move-scope"),
+      threadId: thread.id,
+      runId: null,
+      nodeId: NodeId.make("restore-before-move-node"),
+      parentScopeId: null,
+      providerThreadId: null,
+      kind: "root_run",
+      ordinalWithinParent: 0,
+      advancesAppRunCount: true,
+      cwd,
+      parts: ["app", "lib"].map((label) => ({
+        key: label,
+        cwd: label === "app" ? cwd : path.join(cwd, label),
+        vcs: "git" as const,
+        pathspecs: ["."],
+        folders: [{ folderPath: path.join(cwd, label), relativePath: "", label }],
+      })),
+      createdAt: now,
+    } satisfies OrchestrationV2CheckpointScope;
+    const checkpoint = {
+      id: CheckpointId.make("restore-before-move-checkpoint"),
+      threadId: thread.id,
+      scopeId: scope.id,
+      runId: null,
+      nodeId: scope.nodeId,
+      parentCheckpointId: null,
+      ordinalWithinScope: 0,
+      appRunOrdinal: null,
+      ref: CheckpointRef.make("refs/t3/checkpoint/before-move"),
+      status: "ready",
+      files: [],
+      capturedAt: now,
+    } satisfies OrchestrationV2Checkpoint;
+    const refusal = yield* fileRestoreRefusal(thread, scope, checkpoint, {
+      fileSystem,
+      path,
+      projects: {} as never,
+      projections: {
+        getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+      } as never,
+      checkpoints: { preflightRestore: () => Effect.undefined },
+    });
+    assert.deepEqual(refusal, { reason: "not-ready", folders: ["app", "lib"] });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

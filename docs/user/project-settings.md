@@ -50,9 +50,9 @@ settings (mobile: **Settings → Projects & threads → Overview**):
   folder when no plain project already uses that folder. The CLI supports
   `t3 project unlink <project>`.
 
-Each thread keeps the folder list it started with. Refreshing, relinking, or unlinking affects
-new threads. A turn skips an unavailable secondary folder until it returns. If the primary folder
-is missing, new threads and turns wait for it.
+Each thread keeps its folder list until you move it to a different workspace. Refreshing, relinking,
+or unlinking leaves existing thread lists in place. A turn skips an unavailable secondary folder
+until it returns. If the primary folder is missing, new threads and turns wait for it.
 
 Agents start in the primary folder. Codex and Claude can also access available folders outside
 it. Other providers are available when all available folders are inside the primary folder.

@@ -5,6 +5,7 @@ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
@@ -41,6 +42,7 @@ export function MissingWorkspaceCard({
     thread.archivedAt === null &&
     thread.lineage.relationshipToParent !== "subagent" &&
     threadCanStartHandoff(thread.handoff);
+  const { folderMode } = workspace;
   const open = (mode: WorkspaceTarget["mode"]) =>
     navigation.navigate("ThreadWorkspace", {
       environmentId: thread.environmentId,
@@ -56,18 +58,22 @@ export function MissingWorkspaceCard({
       <Text className="font-mono text-xs text-warning-foreground">{workspace.path}</Text>
       {canMove ? (
         <View className="gap-2">
-          <Button
-            label={workspace.changeProject ? gt`Change project folder` : gt`Choose folder`}
-            onPress={() =>
-              navigation.dispatch(
-                StackActions.push("ThreadWorkspaceFolder", {
-                  environmentId: thread.environmentId,
-                  threadId: thread.id,
-                  mode: workspace.changeProject ? "project-directory" : "directory",
-                }),
-              )
-            }
-          />
+          {folderMode !== null ? (
+            <Button
+              label={
+                folderMode === "project-directory" ? gt`Change project folder` : gt`Choose folder`
+              }
+              onPress={() =>
+                navigation.dispatch(
+                  StackActions.push("ThreadWorkspaceFolder", {
+                    environmentId: thread.environmentId,
+                    threadId: thread.id,
+                    mode: folderMode,
+                  }),
+                )
+              }
+            />
+          ) : null}
           <Button label={gt`Continue without project`} onPress={() => open("scratch")} />
         </View>
       ) : null}
@@ -100,7 +106,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const source = thread?.worktreePath ?? current?.workspaceRoot;
+  const source = threadPrimaryPath(thread, current);
   const close = () => navigation.goBack();
   const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
   const submit = async () => {
@@ -164,7 +170,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
             >
               <Text className="font-t3-medium">{project.title}</Text>
               <Text className="font-mono text-xs text-foreground-secondary">
-                {project.workspaceRoot}
+                {project.workspaceFile ?? project.workspaceRoot}
               </Text>
             </Pressable>
           ))}

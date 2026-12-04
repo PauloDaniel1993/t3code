@@ -24,13 +24,15 @@ import {
   resolveProactiveTurnDiffAction,
 } from "./ChatView.logic";
 import {
+  resolveMissingThreadWorkspacePath,
+  workspaceRecoveryFolderMode,
+} from "@t3tools/client-runtime/workspace-recovery";
+import {
   isThreadEnvironmentLocked,
   recallCheckoutIsRepo,
   rememberCheckoutIsRepo,
-  resolveMissingThreadWorkspacePath,
   resolveThreadErrorBanner,
   resolveWorkspaceRecoveryPresentation,
-  workspaceRecoveryFolderMode,
 } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";

@@ -115,6 +115,26 @@ type WorkspaceScope = Pick<
   "cwd" | "additionalDirectories" | "workspace"
 >;
 
+function resolveSnapshotWorkspaceScope(input: Parameters<typeof resolveThreadWorkspace>[0]) {
+  const workspace = resolveThreadWorkspace(input);
+  return {
+    cwd: workspace.primaryPath,
+    additionalDirectories: workspaceAdditionalDirectories(workspace),
+  };
+}
+
+export function workspaceScopeAtBinding(
+  input: Omit<Parameters<typeof resolveThreadWorkspace>[0], "unavailableFolderPaths">,
+) {
+  return resolveSnapshotWorkspaceScope({
+    ...input,
+    // At binding, an unavailable local folder has no checkout root. A non-Git folder has null.
+    unavailableFolderPaths: input.thread.workspaceFolders?.flatMap((folder) =>
+      folder.path !== undefined && folder.checkoutRoot === undefined ? [folder.path] : [],
+    ),
+  });
+}
+
 export interface RuntimePolicyV2Shape {
   /**
    * Resolves the provider's cwd and workspace scope for a run.
@@ -256,15 +276,11 @@ export const layerFromProjectStore: Layer.Layer<
       const primaryPath = threadPrimaryPath(input.thread, project);
       if (primaryPath === null) return undefined;
       if (input.thread.workspaceFolders !== undefined || project?.workspaceFile != null) {
-        const workspace = resolveThreadWorkspace({
+        return resolveSnapshotWorkspaceScope({
           thread: input.thread,
           project: project ?? { workspaceRoot: primaryPath },
           unavailableFolderPaths: input.unavailableFolderPaths,
         });
-        return {
-          cwd: workspace.primaryPath,
-          additionalDirectories: workspaceAdditionalDirectories(workspace),
-        };
       }
       const workspace = yield* workspaceFolders
         .forThread({

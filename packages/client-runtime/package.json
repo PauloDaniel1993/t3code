@@ -600,6 +600,10 @@
       "types": "./src/workspaceFolderAccess.ts",
       "default": "./src/workspaceFolderAccess.ts"
     },
+    "./workspace-recovery": {
+      "types": "./src/workspaceRecovery.ts",
+      "default": "./src/workspaceRecovery.ts"
+    },
     "./file-preview": {
       "types": "./src/filePreview.ts",
       "default": "./src/filePreview.ts"

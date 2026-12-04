@@ -54,9 +54,7 @@ import {
   isSamePath,
   isPathWithin,
   projectFolders,
-  resolveThreadWorkspace,
   threadUsingWorktrees,
-  workspaceAdditionalDirectories,
 } from "@t3tools/shared/workspaceFolders";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -1770,31 +1768,19 @@ const make = Effect.gen(function* () {
                   )(cause),
                 ),
               ));
-        // A new thread spanning workspace folders starts only with a provider
-        // that reaches them all. A folder the snapshot gave no checkout root
-        // was unavailable when it was taken.
         if (workspaceFolders !== undefined) {
           yield* runtimePolicy
             .requireWorkspaceFolderAccess({
               threadId: candidateThreadId,
               providerInstanceId: input.modelSelection.instanceId,
-              scope: {
-                additionalDirectories: workspaceAdditionalDirectories(
-                  resolveThreadWorkspace({
-                    thread: {
-                      worktreePath: initialWorktreePath,
-                      workspaceFolders,
-                      ...(reused === undefined ? {} : { worktrees: reused.worktrees }),
-                    },
-                    project,
-                    unavailableFolderPaths: workspaceFolders.flatMap((folder) =>
-                      folder.path !== undefined && folder.checkoutRoot === undefined
-                        ? [folder.path]
-                        : [],
-                    ),
-                  }),
-                ),
-              },
+              scope: RuntimePolicy.workspaceScopeAtBinding({
+                thread: {
+                  worktreePath: initialWorktreePath,
+                  workspaceFolders,
+                  ...(reused === undefined ? {} : { worktrees: reused.worktrees }),
+                },
+                project,
+              }),
             })
             .pipe(Effect.mapError(mapError(input, "validate-workspace", candidateThreadId)));
         }

@@ -30,6 +30,7 @@ import {
   RuntimeRequestId,
   TurnItemId,
   type ModelSelection,
+  type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
@@ -74,6 +75,8 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as WorkspaceFolderResolver from "../project/WorkspaceFolderResolver.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -81,6 +84,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { initRepoWithCommit } from "../testUtils/gitRepository.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -186,6 +190,9 @@ const providerInstance = {
 const alternateProviderInstance = {
   ...providerInstance,
   instanceId: alternateInstanceId,
+  snapshot: {
+    getSnapshot: Effect.succeed({ workspaceFolderAccess: "supported" }),
+  } as ProviderInstance["snapshot"],
   continuationIdentity: {
     driverKind: driver,
     continuationKey: "codex:test:alternate",
@@ -512,6 +519,16 @@ const layerProjectDeletionTest = Layer.mergeAll(
           repositoryIdentityResolved: false,
         }),
       invalidate: () => Effect.void,
+      getWorkspaceFileStatus: () => Effect.undefined,
+      setWorkspaceFileStatus: () => Effect.void,
+      getAvailableFolders: (folders) => Effect.succeed(folders),
+      probeFolders: (paths) =>
+        Effect.gen(function* () {
+          const resolver = yield* WorkspaceFolderResolver.WorkspaceFolderResolver;
+          return yield* Effect.forEach(paths, (path) => resolver.probe(path, { vcs: true }));
+        }).pipe(
+          Effect.provide(WorkspaceFolderResolver.layer.pipe(Layer.provide(NodeServices.layer))),
+        ),
     }),
   ),
   Layer.provide(
@@ -14034,7 +14051,8 @@ const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
     }),
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  Layer.provideMerge(layerProjectDeletionTest),
+  Layer.provideMerge(Layer.mergeAll(layerProjectDeletionTest, WorktreeSetupTracker.layer)),
+  Layer.provideMerge(VcsProcess.layer.pipe(Layer.provide(NodeServices.layer))),
 );
 
 it.layer(layerScratchPromotionTest)("turning a No project thread into a project", (it) => {
@@ -14073,6 +14091,83 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     Orchestrator.OrchestratorV2.pipe(
       Effect.flatMap((orchestrator) => orchestrator.getThreadShell(threadId)),
     );
+
+  const setupLinkedMove = Effect.fn(function* (
+    name: string,
+    layout: "plain" | "git" | "nested" = "plain",
+  ) {
+    const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
+    const projects = yield* ProjectService.ProjectService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-linked-move-" });
+    const source = path.join(root, "source");
+    const primary = path.join(root, "app");
+    const secondaryRelative = layout === "nested" ? "app/lib" : "lib";
+    const secondary = path.join(root, secondaryRelative);
+    for (const directory of [source, primary, secondary]) {
+      yield* fileSystem.makeDirectory(directory);
+    }
+    if (layout === "git") {
+      for (const cwd of [source, primary, secondary]) {
+        yield* initRepoWithCommit(cwd);
+      }
+    }
+    const workspaceFilePath = path.join(root, "linked.code-workspace");
+    yield* fileSystem.writeFileString(
+      workspaceFilePath,
+      JSON.stringify({ folders: [{ path: "app" }, { path: secondaryRelative }] }),
+    );
+    const sourceId = ProjectId.make(`move-linked-source:${name}`);
+    const linkedId = ProjectId.make(`move-linked-destination:${name}`);
+    yield* projects.create({
+      commandId: CommandId.make(`move-linked-create-source:${name}`),
+      projectId: sourceId,
+      title: "Source",
+      workspaceRoot: source,
+    });
+    yield* projects.importWorkspaceFile({
+      commandId: CommandId.make(`move-linked-import:${name}`),
+      projectId: linkedId,
+      workspaceFilePath,
+    });
+    const threadId = ThreadId.make(`move-linked-thread:${name}`);
+    const supportedModel = { ...modelSelection, instanceId: alternateInstanceId };
+    const createThread = (
+      input: Pick<
+        Extract<OrchestrationV2Command, { type: "thread.create" }>,
+        "projectId" | "worktreePath" | "workspaceFolders" | "worktrees" | "modelSelection"
+      >,
+    ) =>
+      orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`move-linked-create-thread:${name}`),
+        threadId,
+        title: "Move into linked workspace",
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+        branch: null,
+        ...input,
+      });
+    return {
+      workspace,
+      projects,
+      orchestrator,
+      fileSystem,
+      sourceId,
+      linkedId,
+      threadId,
+      primary,
+      secondary,
+      source,
+      supportedModel,
+      workspaceFilePath,
+      createThread,
+    };
+  });
 
   it.effect("moves every thread in the folder and its bound tasks into one project", () =>
     Effect.gen(function* () {
@@ -14183,6 +14278,319 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       const error = yield* workspace.moveWorkspace({ threadId, target }).pipe(Effect.flip);
       assert.match(error.message, /Finish or stop/);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "moves a plain thread into a linked project and scopes its next run to both folders",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setupLinkedMove("run", "git");
+        const {
+          workspace,
+          projects,
+          orchestrator,
+          sourceId,
+          linkedId,
+          threadId,
+          primary,
+          secondary,
+        } = fixture;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const sendAndCapture = Effect.fn(function* (name: string) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(name),
+            threadId,
+            messageId: MessageId.make(name),
+            text: name,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const { runs, nodes } = yield* orchestrator.getThreadProjection(threadId);
+          const run = runs.find((candidate) => candidate.userMessageId === name)!;
+          const scopeId = nodes.find((node) => node.id === run.rootNodeId)!.checkpointScopeId!;
+          const now = yield* DateTime.now;
+          const commandId = CommandId.make(`${name}-complete`);
+          yield* outbox.cancelUnsettled({
+            threadId,
+            effectTypes: ["provider-turn.start"],
+            reason: "provider completion supplied by fixture",
+          });
+          yield* eventSink.writeWithEffects({
+            commandId,
+            events: [
+              {
+                id: EventId.make(`${name}-completed`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+              },
+            ],
+            effects: [
+              {
+                id: `effect:checkpoint.capture:${run.id}`,
+                commandId,
+                threadId,
+                request: { type: "checkpoint.capture", runId: run.id, scopeId },
+              },
+            ],
+          });
+          yield* worker.drain();
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const checkpoint = projection.checkpoints.find(
+            (candidate) => candidate.runId === run.id,
+          )!;
+          return { run, checkpoint };
+        });
+        yield* fixture.createThread({
+          projectId: sourceId,
+          worktreePath: null,
+          modelSelection: fixture.supportedModel,
+        });
+        const before = yield* sendAndCapture("move-linked-source-run");
+        assert.equal(before.run.checkpointPlan?.cwd, fixture.source);
+        assert.isUndefined(before.checkpoint.parts);
+        assert.equal(before.checkpoint.status, "ready");
+
+        assert.deepEqual(
+          yield* workspace.moveWorkspace({
+            threadId,
+            target: { type: "project", projectId: linkedId },
+          }),
+          { projectId: linkedId, cwd: primary },
+        );
+        const shell = yield* shellOf(threadId);
+        assert.equal(shell?.projectId, linkedId);
+        assert.isNull(shell?.worktreePath);
+        assert.equal(shell?.workspaceFolderCount, 2);
+        assert.equal(shell?.workspacePrimaryPath, primary);
+        const { thread } = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          thread.workspaceFolders,
+          yield* projects.snapshotWorkspaceFolders(linkedId),
+        );
+        assert.isUndefined(thread.worktrees);
+
+        const after = yield* sendAndCapture("move-linked-destination-run");
+        assert.deepEqual(after.run.unavailableFolderPaths ?? [], []);
+        assert.equal(after.run.checkpointPlan?.cwd, primary);
+        assert.deepEqual(
+          after.run.checkpointPlan?.parts?.map((part) => part.cwd),
+          [primary, secondary],
+        );
+        assert.deepEqual(
+          after.checkpoint.parts?.map(({ cwd, status }) => ({ cwd, status })),
+          [
+            { cwd: primary, status: "ready" },
+            { cwd: secondary, status: "ready" },
+          ],
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a move into a linked project when the provider cannot reach every folder",
+    () =>
+      Effect.gen(function* () {
+        const { workspace, sourceId, linkedId, threadId, createThread } =
+          yield* setupLinkedMove("provider");
+        yield* createThread({ projectId: sourceId, worktreePath: null, modelSelection });
+        const error = yield* workspace
+          .moveWorkspace({ threadId, target: { type: "project", projectId: linkedId } })
+          .pipe(Effect.flip);
+        assert.equal(
+          error.message,
+          "This thread's provider can't open every folder of that project. Send a message with a provider that can, then move the thread.",
+        );
+        assert.equal((yield* shellOf(threadId))?.projectId, sourceId);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("moves with a provider that only needs the linked project's primary folder", () =>
+    Effect.gen(function* () {
+      const { workspace, sourceId, linkedId, threadId, primary, createThread } =
+        yield* setupLinkedMove("nested-provider", "nested");
+      yield* createThread({ projectId: sourceId, worktreePath: null, modelSelection });
+      assert.deepEqual(
+        yield* workspace.moveWorkspace({
+          threadId,
+          target: { type: "project", projectId: linkedId },
+        }),
+        { projectId: linkedId, cwd: primary },
+      );
+      assert.equal((yield* shellOf(threadId))?.workspaceFolderCount, 2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses workspace moves while a launch holds the workspace without a run", () =>
+    Effect.gen(function* () {
+      const {
+        workspace,
+        orchestrator,
+        projects,
+        sourceId,
+        linkedId,
+        threadId,
+        createThread,
+        supportedModel,
+      } = yield* setupLinkedMove("held");
+      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      yield* createThread({
+        projectId: sourceId,
+        worktreePath: null,
+        modelSelection: supportedModel,
+      });
+      yield* Effect.acquireRelease(tracker.holdWorkspace(threadId), (release) => release).pipe(
+        Effect.asVoid,
+      );
+      assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);
+      const message = "This thread is still preparing its workspace. Try again after it finishes.";
+      const error = yield* workspace
+        .moveWorkspace({ threadId, target: { type: "project", projectId: linkedId } })
+        .pipe(Effect.flip);
+      assert.equal(error.message, message);
+      const dispatchError = yield* orchestrator
+        .dispatch({
+          type: "thread.workspace.move",
+          commandId: CommandId.make("move-linked-workspace-held"),
+          threadId,
+          projectId: linkedId,
+          worktreePath: null,
+          workspaceFolders: yield* projects.snapshotWorkspaceFolders(linkedId),
+          expectedProjectId: sourceId,
+          expectedWorktreePath: null,
+        })
+        .pipe(Effect.flip);
+      assert.equal(dispatchError._tag, "OrchestratorDispatchError");
+      assert.equal(dispatchError.cause, message);
+      assert.equal((yield* shellOf(threadId))?.projectId, sourceId);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a move when the destination's folder binding is missing", () =>
+    Effect.gen(function* () {
+      const { orchestrator, sourceId, linkedId, threadId, createThread, supportedModel } =
+        yield* setupLinkedMove("binding");
+      yield* createThread({
+        projectId: sourceId,
+        worktreePath: null,
+        modelSelection: supportedModel,
+      });
+      const error = yield* orchestrator
+        .dispatch({
+          type: "thread.workspace.move",
+          commandId: CommandId.make("move-linked-missing-binding"),
+          threadId,
+          projectId: linkedId,
+          worktreePath: null,
+          expectedProjectId: sourceId,
+          expectedWorktreePath: null,
+        })
+        .pipe(Effect.flip);
+      assert.equal(error._tag, "OrchestratorDispatchError");
+      assert.equal(error.cause, "The destination project's folders changed. Try again.");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a separate directory for a thread in a linked project", () =>
+    Effect.gen(function* () {
+      const { workspace, projects, linkedId, threadId, source, createThread, supportedModel } =
+        yield* setupLinkedMove("directory");
+      yield* createThread({
+        projectId: linkedId,
+        worktreePath: null,
+        workspaceFolders: yield* projects.snapshotWorkspaceFolders(linkedId),
+        modelSelection: supportedModel,
+      });
+      const error = yield* workspace
+        .moveWorkspace({ threadId, target: { type: "directory", path: source } })
+        .pipe(Effect.flip);
+      assert.equal(
+        error.message,
+        "A thread in a VS Code workspace project can't move to a separate folder.",
+      );
+      assert.isNull((yield* shellOf(threadId))?.worktreePath);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(["workspace file", "primary folder"] as const)(
+    "reports why the destination's %s is unavailable",
+    (missing) =>
+      Effect.gen(function* () {
+        const fixture = yield* setupLinkedMove(missing);
+        const { projects, workspace, fileSystem, sourceId, linkedId, threadId } = fixture;
+        yield* fixture.createThread({ projectId: sourceId, worktreePath: null, modelSelection });
+        if (missing === "workspace file") {
+          yield* fileSystem.remove(fixture.workspaceFilePath);
+        } else {
+          yield* fileSystem.remove(fixture.primary);
+        }
+        const unavailable = yield* projects.snapshotWorkspaceFolders(linkedId).pipe(Effect.flip);
+        const error = yield* workspace
+          .moveWorkspace({ threadId, target: { type: "project", projectId: linkedId } })
+          .pipe(Effect.flip);
+        assert.equal(error.message, unavailable.message);
+        assert.equal((yield* shellOf(threadId))?.projectId, sourceId);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refreshes the binding when a worktree set returns to its linked project root, and drops it on exit",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setupLinkedMove("return");
+        const {
+          workspace,
+          orchestrator,
+          linkedId,
+          sourceId,
+          threadId,
+          primary,
+          secondary,
+          source,
+        } = fixture;
+        yield* fixture.createThread({
+          projectId: linkedId,
+          worktreePath: source,
+          workspaceFolders: [
+            { path: primary, name: "app", label: "app", checkoutRoot: primary, checkoutPrefix: "" },
+          ],
+          worktrees: [{ repositoryRoot: primary, path: source, branch: "worktree-branch" }],
+          modelSelection: fixture.supportedModel,
+        });
+        const rootTarget = { type: "project", projectId: linkedId } as const;
+        yield* workspace.moveWorkspace({ threadId, target: rootTarget });
+        const readThread = orchestrator
+          .getThreadProjection(threadId)
+          .pipe(Effect.map(({ thread }) => thread));
+        const rooted = yield* readThread;
+        assert.isNull(rooted.worktreePath);
+        assert.isUndefined(rooted.worktrees);
+        assert.deepEqual(
+          rooted.workspaceFolders?.map((folder) => folder.path),
+          [primary, secondary],
+        );
+
+        yield* fixture.fileSystem.writeFileString(
+          fixture.workspaceFilePath,
+          JSON.stringify({ folders: [{ path: "app" }] }),
+        );
+        yield* workspace.moveWorkspace({ threadId, target: rootTarget });
+        assert.deepEqual((yield* readThread).workspaceFolders, rooted.workspaceFolders);
+
+        yield* workspace.moveWorkspace({
+          threadId,
+          target: { type: "project", projectId: sourceId },
+        });
+        assert.isUndefined((yield* readThread).workspaceFolders);
+        assert.isUndefined((yield* shellOf(threadId))?.workspacePrimaryPath);
+      }).pipe(Effect.scoped),
   );
 
   it.effect.each(["completed", "interrupted"] as const)("repairs after %s capture", (status) =>

@@ -388,13 +388,13 @@ describe("threadRepositorySections", () => {
 describe("rewindFileRestore", () => {
   const projection = { checkpointScopes: scopes, checkpoints };
   const missingRoot = (appRunOrdinal: number | null) =>
-    ({ status: "missing", appRunOrdinal }) as const;
+    ({ status: "missing", appRunOrdinal, scopeId: rootScopeId }) as const;
   const linkedProjectFolder = { projectIsWorktree: false };
 
   it.each([
     {
       why: "a ready snapshot restores every file",
-      checkpoint: { status: "ready", appRunOrdinal: 1 } as const,
+      checkpoint: { status: "ready", appRunOrdinal: 1, scopeId: rootScopeId } as const,
       taskFolder: null,
       restores: "files",
     },
@@ -430,13 +430,38 @@ describe("rewindFileRestore", () => {
     },
     {
       why: "a stale snapshot restores nothing",
-      checkpoint: { status: "stale", appRunOrdinal: 1 } as const,
+      checkpoint: { status: "stale", appRunOrdinal: 1, scopeId: rootScopeId } as const,
       taskFolder: linkedProjectFolder,
       restores: null,
     },
     { why: "no target", checkpoint: undefined, taskFolder: linkedProjectFolder, restores: null },
   ])("$why", ({ checkpoint: target, taskFolder, restores }) => {
     expect(rewindFileRestore({ projection, checkpoint: target, taskFolder })).toBe(restores);
+  });
+
+  it("offers no file restore for a single-folder snapshot once the scope spans folders", () => {
+    const part = {
+      key: "app",
+      cwd: "/work/app",
+      vcs: "git" as const,
+      pathspecs: ["."],
+      folders: [{ folderPath: "/work/app", relativePath: "", label: "app" }],
+    };
+    const spanning = { ...scope("scope-root", "/work/app"), parts: [part] };
+    const restore = (target: OrchestrationV2Checkpoint) =>
+      rewindFileRestore({
+        projection: { checkpointScopes: [spanning], checkpoints: [target] },
+        checkpoint: target,
+        taskFolder: null,
+      });
+    expect(restore(checkpoint("before", "scope-root", 1))).toBe(null);
+    expect(
+      restore(
+        checkpoint("after", "scope-root", 2, {
+          parts: [{ ...part, ref: CheckpointRef.make("refs/t3/after"), status: "ready" }],
+        }),
+      ),
+    ).toBe("files");
   });
 
   it("ignores the thread's own scope when looking for repository snapshots", () => {

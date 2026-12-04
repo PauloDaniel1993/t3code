@@ -94,6 +94,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -221,7 +222,11 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
-import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
+import {
+  isRuntimePolicyAboveCeilingError,
+  RuntimePolicyV2,
+  workspaceScopeAtBinding,
+} from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -525,7 +530,10 @@ export interface OrchestratorV2Shape {
   ) => Effect.Effect<ProjectionRecords<K>, OrchestratorV2Error>;
   readonly getWorkspaceMoveBlocker: (
     records: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
-  ) => Effect.Effect<"unfinished-work" | "checkpoint-capture" | null, OrchestratorProjectionError>;
+  ) => Effect.Effect<
+    "unfinished-work" | "workspace-setup" | "checkpoint-capture" | null,
+    OrchestratorProjectionError
+  >;
   readonly hasUnsettledCheckpointCapture: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, OrchestratorProjectionError>;
@@ -3765,6 +3773,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     "Orchestrator.getWorkspaceMoveBlocker",
   )(function* (records) {
     if (threadHasUnfinishedWork(records)) return "unfinished-work" as const;
+    // A launch without a message holds the workspace with no run, then binds its worktree.
+    if (yield* worktreeSetupTracker.workspaceIsHeld(records.thread.id)) {
+      return "workspace-setup" as const;
+    }
     return (yield* hasUnsettledCheckpointCapture(records.thread.id))
       ? ("checkpoint-capture" as const)
       : null;
@@ -5111,7 +5123,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* reject(
           blocker === "unfinished-work"
             ? "Finish or stop the thread's current work before moving it."
-            : "This thread is still saving a checkpoint. Try again after it finishes.",
+            : blocker === "workspace-setup"
+              ? "This thread is still preparing its workspace. Try again after it finishes."
+              : "This thread is still saving a checkpoint. Try again after it finishes.",
         );
       }
       const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
@@ -5122,7 +5136,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return yield* reject("The destination project is unavailable.");
       }
-      const cwd = command.worktreePath ?? target.value.workspaceRoot;
+      const project = target.value;
+      workspaceChanged =
+        command.projectId !== thread.projectId || command.worktreePath !== thread.worktreePath;
+      const binding = {
+        branch: null,
+        worktreePath: command.worktreePath,
+        workspaceFolders: command.workspaceFolders,
+      };
+      if (project.workspaceFile != null && command.worktreePath !== null) {
+        return yield* reject(
+          "A thread in a VS Code workspace project can't move to a separate folder.",
+        );
+      }
+      if (workspaceChanged) {
+        if ((project.workspaceFile != null) !== (binding.workspaceFolders !== undefined)) {
+          return yield* reject("The destination project's folders changed. Try again.");
+        }
+        const violation = threadWorkspaceViolation(binding);
+        if (violation !== undefined) return yield* reject(violation);
+      }
+      const cwd = threadPrimaryPath(
+        !workspaceChanged && project.workspaceFile != null ? thread : binding,
+        project,
+      );
       if (
         !(yield* fileSystem.stat(cwd).pipe(
           Effect.map((stat) => stat.type === "Directory"),
@@ -5131,10 +5168,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return yield* reject(`The destination directory is unavailable: ${cwd}`);
       }
-      workspaceChanged =
-        command.projectId !== thread.projectId || command.worktreePath !== thread.worktreePath;
-      if (workspaceChanged && target.value.workspaceFile != null) {
-        return yield* reject("Changing to a linked workspace requires a new thread.");
+      if (workspaceChanged && binding.workspaceFolders !== undefined) {
+        yield* runtimePolicy
+          .requireWorkspaceFolderAccess({
+            threadId: thread.id,
+            providerInstanceId: thread.providerInstanceId,
+            scope: workspaceScopeAtBinding({ thread: binding, project }),
+          })
+          .pipe(
+            Effect.mapError(() =>
+              reject(
+                "This thread's provider can't open every folder of that project. Send a message with a provider that can, then move the thread.",
+              ),
+            ),
+          );
       }
     } else if (command.type === "thread.metadata.update") {
       workspaceChanged =
@@ -5612,6 +5659,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(workspaceChanged ? unbound : thread),
             projectId: command.projectId,
             worktreePath: command.worktreePath,
+            ...(workspaceChanged && command.workspaceFolders !== undefined
+              ? { workspaceFolders: command.workspaceFolders }
+              : {}),
             ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
           };
         }

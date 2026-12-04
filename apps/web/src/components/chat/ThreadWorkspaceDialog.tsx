@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 import { T, useGT } from "gt-react";
 import { FolderXIcon } from "lucide-react";
 import { useState } from "react";
@@ -110,7 +111,7 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const source = shell?.worktreePath ?? current?.workspaceRoot;
+  const source = threadPrimaryPath(shell, current);
   const close = () => closeThreadWorkspaceDialog(request);
   const submit = async () => {
     const target =
@@ -194,7 +195,7 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">{project.title}</span>
                       <span className="block break-all font-mono text-xs text-muted-foreground">
-                        {project.workspaceRoot}
+                        {project.workspaceFile ?? project.workspaceRoot}
                       </span>
                     </span>
                   </label>

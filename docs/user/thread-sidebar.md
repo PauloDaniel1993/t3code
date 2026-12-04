@@ -23,7 +23,7 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ## Move a thread on the same machine
 
-Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.
+Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project. When you move to a VS Code workspace project, the thread takes on the folders in its workspace file and needs a provider that can access any folders outside the primary one. If the move is refused because of folder access, send a message with Codex or Claude, then try the move again. Files stay where you left them.
 
 If a turn fails because its workspace folder is missing, T3 pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
 

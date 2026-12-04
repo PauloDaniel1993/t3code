@@ -298,6 +298,12 @@ export const fileRestoreRefusal = Effect.fn("orchestrationV2.fileRestoreRefusal"
     readonly allowMissingWorktrees?: boolean;
   },
 ) {
+  if (scope.parts !== undefined && checkpoint.parts === undefined) {
+    return {
+      reason: "not-ready",
+      folders: scope.parts.flatMap((part) => part.folders.map((folder) => folder.label)),
+    } satisfies FileRestoreRefusal;
+  }
   let preflight = yield* dependencies.checkpoints.preflightRestore({ scope, checkpoint });
   if (preflight?.reason === "missing-checkout" && dependencies.allowMissingWorktrees !== false) {
     // Worktree cleanup leaves refs in the source repository. Admission can check

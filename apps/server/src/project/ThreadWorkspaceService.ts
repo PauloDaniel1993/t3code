@@ -4,10 +4,13 @@ import {
   ProjectId,
   type ThreadId,
   type ThreadWorkspaceDestination,
+  WorkspaceFileUnavailableError,
+  WorkspacePrimaryFolderUnavailableError,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -39,17 +42,22 @@ export class ThreadWorkspaceError extends Schema.TaggedError<ThreadWorkspaceErro
   }
 }
 
-// Project refusals and the orchestrator's own string rejections are written for users;
-// wrapped lower-level failures are not.
+// Project and workspace refusals and the orchestrator's own string rejections are written for
+// users; wrapped lower-level failures are not.
 const isProjectInvalid = Schema.is(ProjectService.ProjectInvalidError);
+const isWorkspaceUnavailable = Schema.is(
+  Schema.Union([WorkspaceFileUnavailableError, WorkspacePrimaryFolderUnavailableError]),
+);
 const isDispatchError = Schema.is(OrchestratorDispatchError);
 const workspaceFailure = (fallback: string) => (cause: unknown) =>
   new ThreadWorkspaceError({
     reason: isProjectInvalid(cause)
       ? cause.detail
-      : isDispatchError(cause) && typeof cause.cause === "string"
-        ? (userFacingDispatchErrorMessage(cause.cause) ?? fallback)
-        : fallback,
+      : isWorkspaceUnavailable(cause)
+        ? cause.message
+        : isDispatchError(cause) && typeof cause.cause === "string"
+          ? (userFacingDispatchErrorMessage(cause.cause) ?? fallback)
+          : fallback,
     cause,
   });
 
@@ -219,7 +227,9 @@ const make = Effect.gen(function* () {
           reason:
             blocker === "unfinished-work"
               ? "Finish or stop the thread's current work before moving it."
-              : "This thread is still saving a checkpoint. Try again after it finishes.",
+              : blocker === "workspace-setup"
+                ? "This thread is still preparing its workspace. Try again after it finishes."
+                : "This thread is still saving a checkpoint. Try again after it finishes.",
         });
       }
       const projectId =
@@ -288,7 +298,9 @@ const make = Effect.gen(function* () {
               reason:
                 candidateBlocker === "unfinished-work"
                   ? `"${candidate.title}" is still working in this project. Finish or stop it first.`
-                  : `"${candidate.title}" is still saving a checkpoint. Try again after it finishes.`,
+                  : candidateBlocker === "workspace-setup"
+                    ? `"${candidate.title}" is still preparing its workspace. Try again after it finishes.`
+                    : `"${candidate.title}" is still saving a checkpoint. Try again after it finishes.`,
             });
           }
         }
@@ -362,6 +374,14 @@ const make = Effect.gen(function* () {
             Effect.mapError(fail("Could not create a No project folder.")),
           );
       });
+      const workspaceChanged =
+        projectId !== thread.projectId || worktreePath !== thread.worktreePath;
+      const workspaceFolders =
+        workspaceChanged && project.workspaceFile != null && worktreePath === null
+          ? yield* projects
+              .snapshotWorkspaceFolders(projectId)
+              .pipe(Effect.mapError(workspaceFailure("Could not read the destination's folders.")))
+          : undefined;
       const commandId = CommandId.make(`thread-workspace-move:${yield* randomId}`);
       yield* Effect.uninterruptible(
         Effect.gen(function* () {
@@ -372,6 +392,7 @@ const make = Effect.gen(function* () {
               threadId,
               projectId,
               worktreePath,
+              ...(workspaceFolders === undefined ? {} : { workspaceFolders }),
               expectedProjectId: thread.projectId,
               expectedWorktreePath: thread.worktreePath,
             })
@@ -387,7 +408,13 @@ const make = Effect.gen(function* () {
             );
         }),
       );
-      return { projectId, cwd: worktreePath ?? project.workspaceRoot };
+      return {
+        projectId,
+        cwd: threadPrimaryPath(
+          workspaceChanged ? { worktreePath, workspaceFolders } : thread,
+          project,
+        ),
+      };
     },
     (effect, input) => moves.withLock(input.threadId, effect),
   );

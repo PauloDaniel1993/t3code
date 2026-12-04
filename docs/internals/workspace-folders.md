@@ -4,7 +4,7 @@ A thread of a multi-root project works in several folders. These rules span the 
 
 ## A thread's folders are frozen
 
-- The folder snapshot (`workspaceFolders`) is written once, when the thread is first bound. The decider in [`ThreadWorkspaceBinding.ts`](../../apps/server/src/orchestration-v2/ThreadWorkspaceBinding.ts) rejects a different one. A relink, refresh or unlink of the workspace file changes only new threads.
+- The folder snapshot (`workspaceFolders`) is frozen for the current thread binding. [`ThreadWorkspaceBinding.ts`](../../apps/server/src/orchestration-v2/ThreadWorkspaceBinding.ts) rejects edits to a bound snapshot. An explicit workspace move replaces or clears it. A relink, refresh or unlink of the workspace file leaves existing snapshots in place.
 - So code that needs a thread's folders resolves the snapshot with `resolveThreadWorkspace` ([`workspaceFolders.ts`](../../packages/shared/src/workspaceFolders.ts)). It never reads the project's current folders.
 - Availability is the only fact checked again each turn. A run records `unavailableFolderPaths` once, when its scope is prepared, and everything in that run reads that record, so one run never sees two folder sets.
 - Threads without a snapshot (plain projects) keep `worktreePath ?? project.workspaceRoot`.

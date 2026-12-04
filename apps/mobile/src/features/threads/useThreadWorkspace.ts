@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { missingWorkspacePath, type EnvironmentId } from "@t3tools/contracts";
+import {
+  resolveMissingThreadWorkspacePath,
+  workspaceRecoveryFolderMode,
+} from "@t3tools/client-runtime/workspace-recovery";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 import { useProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
@@ -26,30 +30,32 @@ export function useMissingWorkspace(thread: EnvironmentThreadShell | null | unde
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
-  const cwd = thread?.worktreePath ?? project?.workspaceRoot;
+  const missingPath = resolveMissingThreadWorkspacePath(
+    thread,
+    project,
+    thread?.runtime?.lastError,
+  );
   const recovery = useEnvironmentQuery(
-    thread && cwd && missingWorkspacePath(thread.runtime?.lastError) === cwd
+    thread && missingPath !== null
       ? filesystemEnvironment.workspaceRecovery({
           environmentId: thread.environmentId,
           input: {
-            path: cwd,
+            path: missingPath,
             failureKey: thread.runtime?.lastErrorSource ?? thread.latestRun?.runId ?? thread.id,
           },
         })
       : null,
   );
   if (
-    !thread ||
-    !cwd ||
-    missingWorkspacePath(thread.runtime?.lastError) !== cwd ||
+    missingPath === null ||
     // A failed check, such as on a connection without filesystem read, must not block sending.
     recovery.error !== null ||
     recovery.data?.entries[0]?.kind === "directory"
   )
     return null;
   return {
-    path: cwd,
-    changeProject: thread.worktreePath === null && project?.isScratch !== true,
+    path: missingPath,
+    folderMode: workspaceRecoveryFolderMode(thread, project, missingPath),
     checking: recovery.isPending,
     check: recovery.refresh,
   };

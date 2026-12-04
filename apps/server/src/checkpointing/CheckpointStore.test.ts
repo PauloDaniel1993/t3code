@@ -19,6 +19,7 @@ import * as CheckpointStore from "./CheckpointStore.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ServerConfig from "../config.ts";
+import { initRepoWithCommit } from "../testUtils/gitRepository.ts";
 
 function checkpointRefForThreadTurn(threadId: ThreadId, turnCount: number): CheckpointRef {
   return CheckpointRef.make(`refs/t3/checkpoints/${Base64Url.encode(threadId)}/turn/${turnCount}`);
@@ -82,23 +83,6 @@ function git(
         : { allowNonZeroExit: options.allowNonZeroExit }),
     });
     return result.stdout.trim();
-  });
-}
-
-function initRepoWithCommit(
-  cwd: string,
-): Effect.Effect<
-  void,
-  VcsError | PlatformError.PlatformError,
-  VcsProcess.VcsProcess | FileSystem.FileSystem
-> {
-  return Effect.gen(function* () {
-    yield* git(cwd, ["init"]);
-    yield* git(cwd, ["config", "user.email", "test@test.com"]);
-    yield* git(cwd, ["config", "user.name", "Test"]);
-    yield* writeTextFile(NodePath.join(cwd, "README.md"), "# test\n");
-    yield* git(cwd, ["add", "."]);
-    yield* git(cwd, ["commit", "-m", "initial commit"]);
   });
 }
 

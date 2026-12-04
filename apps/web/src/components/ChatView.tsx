@@ -5,6 +5,10 @@ import {
   threadPrimaryPath,
 } from "@t3tools/shared/workspaceFolders";
 import { workspaceFolderScope } from "@t3tools/client-runtime/workspace-folder-access";
+import {
+  resolveMissingThreadWorkspacePath,
+  workspaceRecoveryFolderMode,
+} from "@t3tools/client-runtime/workspace-recovery";
 import { presentThreadError } from "./chat/threadErrorDismissal";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -56,10 +60,8 @@ import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
-  resolveMissingThreadWorkspacePath,
   resolveThreadErrorBanner,
   resolveWorkspaceRecoveryPresentation,
-  workspaceRecoveryFolderMode,
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
