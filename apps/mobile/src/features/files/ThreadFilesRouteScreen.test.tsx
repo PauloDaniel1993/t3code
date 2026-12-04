@@ -43,6 +43,12 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/projects", () => ({
   projectEnvironment: { fileMetadata: () => "metadata", readFile: () => "read" },
 }));
+vi.mock("../../state/entities", () => ({
+  useProject: () => null,
+  useServerConfigs: () => new Map(),
+}));
+vi.mock("../../state/use-thread-detail", () => ({ useAppThread: () => null }));
+vi.mock("../../state/workspace-file-bindings", () => ({ useWorkspaceFileBindingKey: () => "" }));
 vi.mock("../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({
     selectedThread: { environmentId: "env" },
@@ -92,6 +98,8 @@ vi.mock("../../components/ui/AppBar", () => ({
     return null;
   },
 }));
+vi.mock("../../components/ui/AppText", () => ({ AppText: "span" }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: stub }));
 vi.mock("../../components/ui/useBarInset", () => ({ useContentTopInset: () => 0 }));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: stub }));
 vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: stub }));

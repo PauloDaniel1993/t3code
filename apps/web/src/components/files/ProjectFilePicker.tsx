@@ -105,36 +105,37 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const matches = getProjectFilePickerMatches(result.entries, result.matchedQuery);
   const hasMatchedQuery = /\S/.test(result.matchedQuery);
-  const items: CommandPaletteActionItem[] = matches.map((match) => ({
-    kind: "action",
-    value: `file:${match.path}`,
-    searchTerms: [match.name, match.path],
-    title: (
-      <HighlightedFuzzyText
-        active={hasMatchedQuery}
-        value={match.name}
-        indices={match.nameMatchIndices}
-      />
-    ),
-    description: (
-      <HighlightedFuzzyText
-        active={hasMatchedQuery}
-        value={match.path}
-        indices={match.pathMatchIndices}
-      />
-    ),
-    icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
-    run: async () => {
-      useRightPanelStore
-        .getState()
-        .openFile(
-          target.threadRef,
-          match.path,
-          undefined,
-          workspaceResultFolderPath(match.path, result.folders),
-        );
-    },
-  }));
+  const items: CommandPaletteActionItem[] = matches.flatMap((match) => {
+    const owner = workspaceResultFolderPath(match.path, result.folders);
+    if (scope && owner === undefined) return [];
+    return [
+      {
+        kind: "action",
+        value: `file:${match.path}`,
+        searchTerms: [match.name, match.path],
+        title: (
+          <HighlightedFuzzyText
+            active={hasMatchedQuery}
+            value={match.name}
+            indices={match.nameMatchIndices}
+          />
+        ),
+        description: (
+          <HighlightedFuzzyText
+            active={hasMatchedQuery}
+            value={match.path}
+            indices={match.pathMatchIndices}
+          />
+        ),
+        icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
+        run: async () => {
+          const { openFile } = useRightPanelStore.getState();
+          if (owner === undefined) openFile(target.threadRef, match.path);
+          else openFile(target.threadRef, match.path, undefined, owner);
+        },
+      },
+    ];
+  });
 
   // Kept rows never re-trigger the primitive's auto-highlight event, so default to the first row.
   const activeItemValue = items.some((item) => item.value === highlightedItemValue)
@@ -179,7 +180,7 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
         isActionsOnly={false}
         keybindings={keybindings}
         onExecuteItem={(item) => {
-          if (item.kind !== "action" || result.isPending) return;
+          if (item.kind !== "action") return;
           props.setOpen(false);
           void item.run();
         }}

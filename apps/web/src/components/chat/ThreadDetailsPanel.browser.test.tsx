@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import "~/index.css";
 
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
@@ -158,12 +159,22 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
       pr: null,
     }),
   );
+  const emptyRefs = Atom.make(
+    AsyncResult.success({
+      refs: [],
+      isRepo: false,
+      hasPrimaryRemote: false,
+      nextCursor: null,
+      totalCount: 0,
+    }),
+  );
+  const allowed = Atom.make(true);
   return {
     ...actual,
     vcsEnvironment: {
       ...actual.vcsEnvironment,
       status: (() => state.statusAtom ?? notARepo) as never,
-      listRefs: (() => state.refsAtom) as never,
+      listRefs: (() => state.refsAtom ?? emptyRefs) as never,
       refreshLocalStatusForPicker: {
         ...actual.vcsEnvironment.refreshLocalStatusForPicker,
         run: () => Effect.void,
@@ -175,10 +186,12 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
       } as never,
       runWorkspaceAction: {
         ...actual.vcsEnvironment.runWorkspaceAction,
+        permissionAtom: () => allowed,
         run: () => Effect.promise(() => state.runWorkspaceAction()),
       } as never,
       switchWorktreeSetBranch: {
         ...actual.vcsEnvironment.switchWorktreeSetBranch,
+        permissionAtom: () => allowed,
         run: () => Effect.promise(() => state.switchWorktreeSetBranch()),
       } as never,
     },
@@ -480,11 +493,20 @@ it.each([
     const owningBlock = () => breakdown.element().closest("[data-thread-details-block-id]");
     await vi.waitFor(() => {
       expect(breakdown.elements()).toHaveLength(1);
-      expect(sharedFolder.elements()).toHaveLength(1);
+      const versionControlBlocks = sharedFolder
+        .elements()
+        .map((element) =>
+          element.closest(
+            '[data-thread-details-block-id="branch"], [data-thread-details-block-id="git"]',
+          ),
+        )
+        .filter((element) => element !== null);
+      expect(versionControlBlocks).toHaveLength(1);
+      expect(versionControlBlocks[0]).toBe(owningBlock());
       expect(owningBlock()).toHaveAttribute("data-thread-details-block-id", block);
     });
     await breakdown.click();
-    await vi.waitFor(() => expect(owningBlock()).toHaveTextContent("Web"));
+    await vi.waitFor(() => expect(owningBlock()?.textContent).toContain("Web"));
   },
 );
 

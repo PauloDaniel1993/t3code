@@ -244,6 +244,7 @@ it("imports an equal-name action from a selected secondary folder as a manual sc
       runOnWorktreeCreate: false,
       waitForSetup: false,
     }),
+    expect.any(Function),
   );
 });
 
@@ -259,5 +260,6 @@ it("keeps the primary import's setup flags", async () => {
       runOnWorktreeCreate: true,
       waitForSetup: true,
     }),
+    expect.any(Function),
   );
 });

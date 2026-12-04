@@ -274,7 +274,7 @@ export function useProjectFilePickerQuery(
 
   return {
     folders: search.folders,
-    // Kept entries answer the earlier query, so pickers must not open one while this is pending.
+    // Kept entries and folder pins come from the same response.
     entries: search.entries,
     error: search.error,
     isPending: search.isPending,

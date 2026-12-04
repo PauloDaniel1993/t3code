@@ -1213,6 +1213,7 @@ describe("sidebar settled pagination", () => {
           {
             scratchWorkspaceRoot: null,
             shellThreadFamilies: false,
+            environment: { capabilities: { threadTasks: false } },
           } as unknown as EnvironmentServerConfig,
         ],
       ]),

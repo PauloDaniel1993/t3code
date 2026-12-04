@@ -76,6 +76,8 @@ describe("project action editor save lifecycle", () => {
     expect(onSubmit).toHaveBeenLastCalledWith(
       "test-ui",
       expect.objectContaining({ folderPath: "/removed-ui" }),
+      expect.any(Function),
+      false,
     );
     await open(screen, { ...scoped, initial: { ...scoped.initial } });
     await page.getByRole("combobox", { name: "Workspace folder" }).click();
@@ -84,6 +86,8 @@ describe("project action editor save lifecycle", () => {
     expect(onSubmit).toHaveBeenLastCalledWith(
       "test-ui",
       expect.objectContaining({ folderPath: null }),
+      expect.any(Function),
+      false,
     );
   });
 

@@ -1,5 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, ThreadId, type ProjectSearchEntriesResult } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type ProjectSearchEntriesResult,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -7,6 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 const searches = vi.hoisted(() => ({
   atoms: new Map<string, unknown>(),
   requested: [] as string[],
+  scoped: false,
 }));
 
 const primaryEnvironmentId = EnvironmentId.make("primary");
@@ -21,6 +27,7 @@ vi.mock(import("../../hooks/useActiveProjectTarget"), () => ({
     cwd: "/repo",
     projectName: "demo-app",
     threadRef: activeThreadRef,
+    workspace: searches.scoped ? workspace : undefined,
   }),
 }));
 vi.mock(import("../../state/filesystem"), async (original) => ({
@@ -46,6 +53,18 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { ProjectFaviconPickerDialog } from "../settings/ProjectFaviconPickerDialog";
 import { ProjectFilePicker } from "./ProjectFilePicker";
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
+import { workspaceFileContext } from "./workspaceFiles";
+
+const workspace = workspaceFileContext(
+  {
+    id: ProjectId.make("project"),
+    workspaceRoot: "/repo",
+    workspaceFile: "/project.code-workspace",
+  },
+  { worktreePath: null, workspaceFolders: [{ path: "/repo", name: "Repo", label: "repo" }] },
+  activeThreadRef.threadId,
+  true,
+);
 
 function searchAtom(query: string) {
   const atom = Atom.make<AsyncResult.AsyncResult<ProjectSearchEntriesResult, Error>>(
@@ -55,16 +74,20 @@ function searchAtom(query: string) {
   return atom;
 }
 
-function fileResults(...paths: ReadonlyArray<string>) {
+function fileResults(
+  ...paths: ReadonlyArray<string>
+): AsyncResult.Success<ProjectSearchEntriesResult> {
   return AsyncResult.success({
     entries: paths.map((path) => ({ path, kind: "file" as const })),
     truncated: false,
+    ...(searches.scoped ? { folders: [{ folderPath: "/repo", label: "repo", status: "ok" }] } : {}),
   });
 }
 
 function resetSearches() {
   searches.atoms.clear();
   searches.requested.length = 0;
+  searches.scoped = false;
   return AtomRegistry.make();
 }
 
@@ -119,51 +142,59 @@ describe("useProjectFilePickerQuery", () => {
     await expect.element(screen.getByText("appv:src/appView.tsx")).toBeInTheDocument();
   });
 
-  it("opens the highlighted file on Enter after navigating while a narrower search loads", async () => {
-    const registry = resetSearches();
-    const initial = searchAtom("");
-    const narrowedMulti = searchAtom("d");
-    const narrowedSingle = searchAtom("de");
-    const setOpen = vi.fn();
+  it.each([false, true])(
+    "opens the highlighted file on Enter while a narrower search loads (scoped: %s)",
+    async (scoped) => {
+      const registry = resetSearches();
+      searches.scoped = scoped;
+      const initial = searchAtom("");
+      const narrowedMulti = searchAtom("d");
+      searchAtom("de");
+      const setOpen = vi.fn();
 
-    // Isolated picker test; no router navigation is exercised.
-    await using screen = await render(
-      <RegistryContext.Provider value={registry}>
-        <ProjectFilePicker setOpen={setOpen} />
-      </RegistryContext.Provider>,
-      { router: false },
-    );
-    using openFile = vi
-      .spyOn(useRightPanelStore.getState(), "openFile")
-      .mockImplementation(() => {});
+      // Isolated picker test; no router navigation is exercised.
+      await using screen = await render(
+        <RegistryContext.Provider value={registry}>
+          <ProjectFilePicker setOpen={setOpen} />
+        </RegistryContext.Provider>,
+        { router: false },
+      );
+      using openFile = vi
+        .spyOn(useRightPanelStore.getState(), "openFile")
+        .mockImplementation(() => {});
 
-    await vi.waitFor(() => expect(searches.requested).toContain(""));
-    registry.set(initial, fileResults("src/alpha.ts", "src/beta.ts", "src/gamma.ts"));
-    await expect.element(screen.getByRole("option", { name: /beta\.ts/ })).toBeVisible();
+      await vi.waitFor(() => expect(searches.requested).toContain(""));
+      registry.set(initial, fileResults("src/alpha.ts", "src/beta.ts", "src/gamma.ts"));
+      await expect.element(screen.getByRole("option", { name: /beta\.ts/ })).toBeVisible();
 
-    const search = screen.getByPlaceholder("Search files…");
-    await userEvent.type(search, "d");
-    await userEvent.keyboard("{ArrowDown}");
-    await vi.waitFor(() => expect(searches.requested).toContain("d"));
+      const search = screen.getByPlaceholder("Search files…");
+      await userEvent.type(search, "d");
+      await userEvent.keyboard("{ArrowDown}");
+      await vi.waitFor(() => expect(searches.requested).toContain("d"));
 
-    registry.set(narrowedMulti, fileResults("src/alpha.ts", "src/delta.ts"));
-    await expect
-      .element(screen.getByRole("option", { name: /delta\.ts/ }))
-      .toHaveAttribute("data-active", "true");
+      registry.set(narrowedMulti, fileResults("src/alpha.ts", "src/delta.ts"));
+      await expect
+        .element(screen.getByRole("option", { name: /delta\.ts/ }))
+        .toHaveAttribute("data-active", "true");
 
-    await userEvent.type(search, "e");
-    await userEvent.keyboard("{ArrowDown}");
-    await vi.waitFor(() => expect(searches.requested).toContain("de"));
+      await userEvent.type(search, "e");
+      await userEvent.keyboard("{ArrowDown}");
+      await vi.waitFor(() => expect(searches.requested).toContain("de"));
 
-    registry.set(narrowedSingle, fileResults("src/delta.ts"));
-    await expect
-      .element(screen.getByRole("option", { name: /delta\.ts/ }))
-      .toHaveAttribute("data-active", "true");
+      await expect
+        .element(screen.getByRole("option", { name: /delta\.ts/ }))
+        .toHaveAttribute("data-active", "true");
 
-    await userEvent.keyboard("{Enter}");
-    expect(openFile).toHaveBeenCalledWith(activeThreadRef, "src/delta.ts");
-    expect(setOpen).toHaveBeenCalledWith(false);
-  });
+      await userEvent.keyboard("{Enter}");
+      const ownerArgs = scoped ? [undefined, "/repo"] : [];
+      expect(openFile).toHaveBeenCalledExactlyOnceWith(
+        activeThreadRef,
+        "src/delta.ts",
+        ...ownerArgs,
+      );
+      expect(setOpen).toHaveBeenCalledWith(false);
+    },
+  );
 
   it("selects the highlighted icon on Enter after navigating while a narrower search loads", async () => {
     const registry = resetSearches();
