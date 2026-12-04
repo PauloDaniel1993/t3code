@@ -27,7 +27,8 @@ export function scheduledTaskWorkspaceStrategy(
     (draft.type !== "existing_worktree" ||
       (original.type === "existing_worktree" && draft.worktreePath === original.worktreePath))
   )
-    return liveTask.workspaceStrategy;
+    // A task moved to another project meanwhile has that project's checkout; keep the pair this form saves.
+    return liveTask.projectId === projectId ? liveTask.workspaceStrategy : original;
 
   if (draft.type === "worktree") return { ...draft, baseRef: worktreeBaseRef };
   if (draft.type === "existing_worktree")

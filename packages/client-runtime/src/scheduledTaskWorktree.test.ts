@@ -66,6 +66,10 @@ it("keeps a saved branch and repository selection until the workspace changes", 
   expect(scheduledTaskWorkspaceStrategy(saved, live, projectId, draft, "main")).toBe(
     live.workspaceStrategy,
   );
+  const moved = { ...live, projectId: ProjectId.make("other") };
+  expect(scheduledTaskWorkspaceStrategy(saved, moved, projectId, draft, "main")).toBe(
+    saved.workspaceStrategy,
+  );
   const edited = { ...draft, baseRef: "release" };
   expect(scheduledTaskWorkspaceStrategy(saved, live, projectId, edited, "release")).toEqual(edited);
 });
