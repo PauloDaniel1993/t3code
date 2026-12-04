@@ -118,7 +118,13 @@ const makeHarness = Effect.fnUntraced(function* () {
     assert.equal(terminal.status, "completed");
     return terminal;
   });
-  return { ...harness, queries, finish };
+  const startTurn = Effect.fnUntraced(function* (turn: Parameters<typeof harness.startTurn>[0]) {
+    yield* harness.startTurn(turn);
+    // Startup can publish the previous scope until the replacement query opens.
+    yield* Queue.take(harness.startedTurns);
+    return (yield* Queue.clear(harness.sessions)).at(-1)?.providerSession;
+  });
+  return { ...harness, startTurn, queries, finish };
 });
 
 const testLayer = Layer.mergeAll(
@@ -201,12 +207,9 @@ describe("Claude workspace folders", () => {
         Effect.gen(function* () {
           const harness = yield* makeHarness();
           assert.deepEqual(harness.runtime.providerSession.additionalDirectories, []);
-          yield* harness.startTurn({ ordinal: 1, runtimePolicy: scope });
-          const installed = yield* Queue.take(harness.sessions);
-          assert.deepEqual(
-            installed.providerSession.additionalDirectories,
-            scope.additionalDirectories,
-          );
+          const installed = yield* harness.startTurn({ ordinal: 1, runtimePolicy: scope });
+          assert.isDefined(installed);
+          assert.deepEqual(installed.additionalDirectories, scope.additionalDirectories);
           const options = harness.queries[0]!.input.options;
           assert.deepEqual(options.additionalDirectories, [
             scope.cwd,
@@ -222,36 +225,35 @@ describe("Claude workspace folders", () => {
             ...scope,
             additionalDirectories: scope.additionalDirectories.toReversed(),
           });
-          yield* harness.startTurn({ ordinal: 3, runtimePolicy: replacement });
+          const replaced = yield* harness.startTurn({ ordinal: 3, runtimePolicy: replacement });
           assert.isTrue(harness.queries[0]!.closed);
           assert.isDefined(harness.queries[1]!.input.options.resume);
+          assert.deepEqual(harness.queries[1]!.input.options.additionalDirectories, [
+            replacement.cwd,
+            ...replacement.additionalDirectories,
+            harness.attachmentsDir,
+          ]);
           assert.propertyVal(harness.queries[1]!.input.options.systemPrompt, "snapshot", false);
           assert.include(
             systemAppend(harness.queries[1]!.input.options),
             buildWorkspaceFolderInventory(replacement)!,
           );
-          assert.deepEqual(
-            (yield* Queue.take(harness.sessions)).providerSession.additionalDirectories,
-            replacement.additionalDirectories,
-          );
+          assert.deepEqual(replaced?.additionalDirectories, replacement.additionalDirectories);
           yield* harness.finish(3);
           const moved = ProviderAdapterV2RuntimePolicy.make({
             ...replacement,
             cwd: "C:\\sessions\\new primary",
           });
-          yield* harness.startTurn({ ordinal: 4, runtimePolicy: moved });
+          const movedSession = yield* harness.startTurn({ ordinal: 4, runtimePolicy: moved });
           assert.lengthOf(harness.queries, 3);
           assert.equal(harness.queries[2]!.input.options.cwd, moved.cwd);
-          assert.deepEqual(
-            (yield* Queue.take(harness.sessions)).providerSession.additionalDirectories,
-            replacement.additionalDirectories,
-          );
+          assert.deepEqual(movedSession?.additionalDirectories, replacement.additionalDirectories);
           yield* harness.finish(4);
           const cleared = ProviderAdapterV2RuntimePolicy.make({
             ...moved,
             additionalDirectories: [],
           });
-          yield* harness.startTurn({ ordinal: 5, runtimePolicy: cleared });
+          const clearedSession = yield* harness.startTurn({ ordinal: 5, runtimePolicy: cleared });
           assert.lengthOf(harness.queries, 4);
           assert.deepEqual(harness.queries[3]!.input.options.additionalDirectories, [
             cleared.cwd,
@@ -259,15 +261,9 @@ describe("Claude workspace folders", () => {
           ]);
           assert.notInclude(systemAppend(harness.queries[3]!.input.options), "<workspace_folders>");
           assert.propertyVal(harness.queries[3]!.input.options.systemPrompt, "snapshot", false);
-          assert.deepEqual(
-            (yield* Queue.take(harness.sessions)).providerSession.additionalDirectories,
-            [],
-          );
+          assert.deepEqual(clearedSession?.additionalDirectories, []);
           assert.deepEqual(harness.runtime.providerSession.additionalDirectories, []);
-          assert.deepEqual(
-            installed.providerSession.additionalDirectories,
-            scope.additionalDirectories,
-          );
+          assert.deepEqual(installed.additionalDirectories, scope.additionalDirectories);
           yield* harness.finish(5);
         }),
       ).pipe(Effect.provide(testLayer)),
@@ -289,7 +285,7 @@ describe("Claude workspace folders", () => {
           targetThreadId,
           runtimePolicy: targetScope,
         });
-        yield* harness.startTurn({
+        const installed = yield* harness.startTurn({
           ordinal: 2,
           threadId: targetThreadId,
           providerThread: fork,
@@ -301,11 +297,7 @@ describe("Claude workspace folders", () => {
           ...targetScope.additionalDirectories,
           harness.attachmentsDir,
         ]);
-        yield* Queue.take(harness.sessions);
-        assert.deepEqual(
-          (yield* Queue.take(harness.sessions)).providerSession.additionalDirectories,
-          targetScope.additionalDirectories,
-        );
+        assert.deepEqual(installed?.additionalDirectories, targetScope.additionalDirectories);
         yield* harness.finish(2);
       }),
     ).pipe(Effect.provide(testLayer)),

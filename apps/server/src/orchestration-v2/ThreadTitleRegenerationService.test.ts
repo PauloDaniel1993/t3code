@@ -55,6 +55,7 @@ const adapter = {
 function makeHarness(
   options: {
     readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
+    readonly titleFileSystem?: Layer.Layer<FileSystem.FileSystem>;
   } = {},
 ) {
   const layerDatabase = SqlitePersistence.layerMemory;
@@ -108,7 +109,7 @@ function makeHarness(
         layerProjectedProjects,
         Layer.mock(TextGeneration.TextGeneration)({ generateThreadTitle }),
         layerServerSettings,
-        NodeServices.layer,
+        options.titleFileSystem ?? NodeServices.layer,
       ),
     ),
   );
@@ -1075,6 +1076,8 @@ describe("ThreadTitleRegenerationService", () => {
   it.effect("retries an initial title after a transient failure", () =>
     Effect.gen(function* () {
       const harness = makeHarness({
+        // Keep the cwd probe on the test scheduler between retry delays.
+        titleFileSystem: FileSystem.layerNoop({ exists: () => Effect.succeed(false) }),
         generateTitle: () =>
           Effect.fail(
             new TextGenerationError({

@@ -73,6 +73,7 @@ export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (inp
     yield* Queue.unbounded<Extract<ProviderAdapterV2Event, { type: "turn.terminal" }>>();
   const sessions =
     yield* Queue.unbounded<Extract<ProviderAdapterV2Event, { type: "provider_session.updated" }>>();
+  const startedTurns = yield* Queue.unbounded<void>();
   const messages: Array<Extract<ProviderAdapterV2Event, { type: "message.updated" }>> = [];
   yield* runtime.events.pipe(
     Stream.runForEach((event) =>
@@ -80,11 +81,13 @@ export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (inp
         ? Queue.offer(terminals, event)
         : event.type === "provider_session.updated"
           ? Queue.offer(sessions, event)
-          : event.type === "message.updated"
-            ? Effect.sync(() => {
-                messages.push(event);
-              })
-            : Effect.void,
+          : event.type === "provider_turn.updated" && event.providerTurn.status === "running"
+            ? Queue.offer(startedTurns, undefined)
+            : event.type === "message.updated"
+              ? Effect.sync(() => {
+                  messages.push(event);
+                })
+              : Effect.void,
     ),
     Effect.forkScoped,
   );
@@ -150,6 +153,7 @@ export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (inp
     startTurn,
     terminals,
     sessions,
+    startedTurns,
     messages,
   };
 });

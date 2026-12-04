@@ -151,13 +151,26 @@ const makeHarness = (handoffOnProjectRead = false) =>
       createdAt: now,
       updatedAt: now,
     };
-    const projection = {
+    const projection: OrchestrationV2ThreadProjection = {
       thread,
       runs: [],
+      attempts: [],
+      nodes: [],
+      providerSessions: [],
+      providerThreads: [],
+      providerTurns: [],
       runtimeRequests: [],
+      messages: [],
+      plans: [],
+      turnItems: [],
+      checkpointScopes: [],
+      checkpoints: [],
+      contextHandoffs: [],
       contextTransfers: [],
       subagents: [],
-    } as unknown as OrchestrationV2ThreadProjection;
+      visibleTurnItems: [],
+      updatedAt: now,
+    };
     const readProject = Effect.sync(() => {
       if (handoffOnProjectRead) {
         thread.worktreePath = primaryWorktree;
@@ -176,7 +189,7 @@ const makeHarness = (handoffOnProjectRead = false) =>
       getThreadRecords: () => Effect.succeed({ ...projection, thread: { ...thread } }),
       getProjectThreadRecords: () => Effect.succeed({ ...projection, thread: { ...thread } }),
       getRunCount: () => Effect.succeed(projection.runs.length),
-      getThreadShell: () => Effect.succeed({ ...thread, activeRunId: null } as never),
+      getThreadShell: () => Effect.succeed(ProjectionStore.threadShellFromProjection(projection)),
       getTimelinePage: () =>
         Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
     });
