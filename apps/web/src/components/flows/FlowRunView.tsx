@@ -35,25 +35,18 @@ export function outputFieldsText(output: FlowOutputFields, resolve: MessageResol
       return JSON.stringify(output.fields, null, 2);
     case "command":
       return resolve(
-        msg("Exit code: {exitCode}\nTimed out: {timedOut}\nOutput lines: {lineCount}"),
-        {
-          exitCode:
-            output.exitCode ?? resolve(msg("none", { $context: "process exit code unavailable" })),
-          timedOut: String(output.timedOut),
-          lineCount: output.lineCount,
-        },
+        msg`Exit code: ${{ exitCode: output.exitCode ?? resolve(msg({ context: "process exit code unavailable" })`none`) }}\nTimed out: ${{ timedOut: String(output.timedOut) }}\nOutput lines: ${{ lineCount: output.lineCount }}`,
       );
     case "approval":
       return `${output.decision}${output.comment ? `\n${output.comment}` : ""}`;
     case "loop":
-      return resolve(msg("{count} iterations · {reason}"), {
-        count: output.iterations,
-        reason: output.exitReason,
-      });
+      return resolve(
+        msg`${{ count: output.iterations }} iterations · ${{ reason: output.exitReason }}`,
+      );
     case "map":
       return output.items
         .map((item, index) =>
-          resolve(msg("Item {number}: {status}"), { number: index + 1, status: item.status }),
+          resolve(msg`Item ${{ number: index + 1 }}: ${{ status: item.status }}`),
         )
         .join("\n");
   }
@@ -189,13 +182,13 @@ function StepRunDetails({
     ? null
     : stepOutput.output
       ? outputText(stepOutput.output)
-      : gt("No step output yet.");
+      : gt`No step output yet.`;
   const [busy, setBusy] = useState(false);
   const approval = snapshot.approvals.find(
     (entry) => entry.stepRunId === stepRun.id && entry.decision === null,
   );
   return (
-    <section className="flex flex-col gap-2 text-xs" aria-label={gt("Step run details")}>
+    <section className="flex flex-col gap-2 text-xs" aria-label={gt`Step run details`}>
       <div className="flex items-center gap-2">
         <FlowStepStatus status={stepRun.status} />
         <Badge variant="secondary" size="sm">
@@ -236,7 +229,7 @@ function StepRunDetails({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Refresh step output")}
+                aria-label={gt`Refresh step output`}
                 disabled={!stepOutput.canRead || stepOutput.loading}
                 onClick={stepOutput.refresh}
               />
@@ -281,12 +274,7 @@ function StepRunDetails({
       {approval && (
         <>
           <p>{approval.prompt}</p>
-          <TextField
-            label={gt("Approval comment")}
-            multiline
-            value={comment}
-            onChange={setComment}
-          />
+          <TextField label={gt`Approval comment`} multiline value={comment} onChange={setComment} />
           <div className="flex gap-2">
             {(["approve", "reject"] as const).map((decision) => (
               <Button
@@ -305,8 +293,8 @@ function StepRunDetails({
                 }}
               >
                 {decision === "approve"
-                  ? gt("Approve", { $context: "verb, approves a step" })
-                  : gt("Reject", { $context: "verb, rejects a step" })}
+                  ? gt({ context: "verb, approves a step" })`Approve`
+                  : gt({ context: "verb, rejects a step" })`Reject`}
               </Button>
             ))}
           </div>

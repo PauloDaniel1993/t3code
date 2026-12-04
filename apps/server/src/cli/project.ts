@@ -182,6 +182,24 @@ export class ProjectTooManyTrackedFoldersError extends Schema.TaggedError<Projec
   }
 }
 
+export class ProjectTrackedFolderEmptyError extends Schema.TaggedError<ProjectTrackedFolderEmptyError>()(
+  "ProjectTrackedFolderEmptyError",
+  { operation: Schema.Literal("addProject") },
+) {
+  override get message(): string {
+    return "--track folder path cannot be empty.";
+  }
+}
+
+export class ProjectPathEmptyError extends Schema.TaggedError<ProjectPathEmptyError>()(
+  "ProjectPathEmptyError",
+  { operation: Schema.Literal("addProject") },
+) {
+  override get message(): string {
+    return "Project path cannot be empty.";
+  }
+}
+
 export const ProjectCommandError = Schema.Union([
   ProjectCommandIdGenerationError,
   ProjectLiveServerDeclaredResponseError,
@@ -192,6 +210,8 @@ export const ProjectCommandError = Schema.Union([
   ProjectIdentifierAmbiguousError,
   ProjectAlreadyExistsError,
   ProjectTooManyTrackedFoldersError,
+  ProjectTrackedFolderEmptyError,
+  ProjectPathEmptyError,
 ]);
 export type ProjectCommandError = typeof ProjectCommandError.Type;
 
@@ -256,11 +276,26 @@ const makeProjectCliRuntimeLayer = (layerProjectService: typeof RuntimeLayer.lay
     Layer.provideMerge(SqlitePersistence.layerConfig),
   );
 
+const resolveLiteralProjectPath = Effect.fn("resolveLiteralProjectPath")(function* (
+  workspaceRoot: string,
+) {
+  if (workspaceRoot !== workspaceRoot.trimStart()) {
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    if (path.parse(expandHomePath(workspaceRoot.trim(), home)).root === "") {
+      // Resolving the relative argument first keeps its leading space inside the absolute path.
+      return path.resolve(workspaceRoot.trimEnd());
+    }
+  }
+  return workspaceRoot;
+});
+
 const normalizeWorkspaceRootForProjectCommand = Effect.fn(
   "normalizeWorkspaceRootForProjectCommand",
 )(function* (workspaceRoot: string) {
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
-  return yield* workspacePaths.normalizeWorkspaceRoot(workspaceRoot);
+  const literalPath = yield* resolveLiteralProjectPath(workspaceRoot);
+  return yield* workspacePaths.normalizeWorkspaceRoot(literalPath);
 });
 
 const resolveProjectTitle = Effect.fn("resolveProjectTitle")(function* (
@@ -306,7 +341,7 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
   }
 
   const normalizedWorkspaceRootResult = yield* Effect.result(
-    normalizeWorkspaceRootForProjectCommand(trimmedIdentifier),
+    normalizeWorkspaceRootForProjectCommand(input.identifier),
   );
   // A stored workspace path still identifies its project after the directory is gone, so a
   // relative or trailing-slash path resolves the same way it would while the directory exists.
@@ -447,8 +482,15 @@ const projectAddCommand = Command.make("add", {
   ),
 }).pipe(
   Command.withDescription("Add a project."),
-  Command.withHandler((flags) =>
-    runProjectMutation(
+  Command.withHandler((flags) => {
+    // path.resolve("") is the current folder, which the user did not name.
+    if (flags.workspaceRoot.trim().length === 0) {
+      return Effect.fail(new ProjectPathEmptyError({ operation: "addProject" }));
+    }
+    if (flags.track.some((folder) => folder.trim().length === 0)) {
+      return Effect.fail(new ProjectTrackedFolderEmptyError({ operation: "addProject" }));
+    }
+    return runProjectMutation(
       flags,
       Effect.fn("projectAddMutation")(function* ({
         snapshot,
@@ -460,7 +502,8 @@ const projectAddCommand = Command.make("add", {
         ) => Effect.Effect<void, Error, FileSystem.FileSystem | HttpClient.HttpClient | Path.Path>;
       }) {
         const workspaceFiles = yield* WorkspaceFiles.WorkspaceFiles;
-        const projectPath = yield* workspaceFiles.resolveProjectPath(flags.workspaceRoot);
+        const literalPath = yield* resolveLiteralProjectPath(flags.workspaceRoot);
+        const projectPath = yield* workspaceFiles.resolveProjectPath(literalPath);
         if (projectPath.kind === "workspace-file") {
           const explicitTitle = Option.getOrUndefined(flags.title);
           const title =
@@ -477,7 +520,8 @@ const projectAddCommand = Command.make("add", {
           });
           return `Added project ${projectId} from ${projectPath.path}.`;
         }
-        const workspaceRoot = yield* normalizeWorkspaceRootForProjectCommand(flags.workspaceRoot);
+        const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+        const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(literalPath);
         const existingProject = snapshot.projects.find(
           (project) =>
             project.deletedAt === null &&
@@ -489,7 +533,7 @@ const projectAddCommand = Command.make("add", {
         const named = flags.track
           .map((folder) => {
             const resolved = path.resolve(expandHomePath(folder, home));
-            const name = (path.basename(resolved) || resolved).trimStart();
+            const name = (path.basename(resolved) || resolved).trim() || "folder";
             return {
               path: resolved,
               name: name.slice(0, splitsSurrogatePair(name, 128) ? 127 : 128).trim(),
@@ -564,8 +608,8 @@ const projectAddCommand = Command.make("add", {
         }
         return added;
       }),
-    ),
-  ),
+    );
+  }),
 );
 
 const projectRemoveCommand = Command.make("remove", {

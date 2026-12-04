@@ -40,6 +40,10 @@ describe("OpenCode 2 workspace permissions", () => {
       );
       const edit = (rules: typeof primary) => rules.findLast((entry) => entry.action === "edit");
       NodeAssert.deepEqual(edit(expanded), edit(primary));
+      if (runtimeMode === "full-access") {
+        NodeAssert.deepEqual(expanded, [{ action: "*", resource: "*", effect: "allow" }]);
+        return;
+      }
       for (const resource of ["/sibling folder/*", "D:/Other Projects/api/*", "//server/share/*"]) {
         NodeAssert.ok(
           expanded.some(
@@ -77,11 +81,12 @@ describe("OpenCode 2 workspace permissions", () => {
         (entry) => entry.action === "edit" && entry.resource === "*" && entry.effect === "deny",
       ),
     );
-    NodeAssert.deepEqual(cleared.slice(-4), [
+    NodeAssert.deepEqual(cleared.slice(-5), [
       { action: "edit", resource: "*", effect: "deny" },
       ...paths,
       { action: "t3-code-*", resource: "*", effect: "deny" },
       { action: "t3-code-child_*", resource: "*", effect: "allow" },
+      { action: "t3u-*", resource: "*", effect: "deny" },
     ]);
     NodeAssert.ok(cleared.some((entry) => entry.resource === "/attachments/*"));
   });

@@ -46,8 +46,8 @@ export function WorkspaceFolderPicker(props: {
               {folder.status === "ok"
                 ? folder.folderPath
                 : folder.status === "unavailable"
-                  ? gt("Folder unavailable")
-                  : gt("File index unavailable")}
+                  ? gt`Folder unavailable`
+                  : gt`File index unavailable`}
             </Text>
           </View>
           {props.selectedFolderPath === folder.folderPath ? (

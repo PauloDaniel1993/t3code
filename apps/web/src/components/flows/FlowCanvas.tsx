@@ -58,10 +58,9 @@ const FlowCountsContext = createContext<
 function stepSummary(step: FlowStep, resolve: MessageResolver) {
   switch (step.kind) {
     case "agent":
-      return resolve(msg("{model} · {prompt}"), {
-        model: step.model?.model || resolve(msg("Inherits model")),
-        prompt: step.prompt.split("\n")[0] ?? "",
-      });
+      return resolve(
+        msg`${{ model: step.model?.model || resolve(msg("Inherits model")) }} · ${{ prompt: step.prompt.split("\n")[0] ?? "" }}`,
+      );
     case "command":
       return step.command.split("\n")[0];
     case "approval":
@@ -69,16 +68,14 @@ function stepSummary(step: FlowStep, resolve: MessageResolver) {
     case "loop":
       // A new loop starts with an empty condition; label it once it names a ref.
       return "ref" in step.until && !step.until.ref
-        ? resolve(msg("Up to {count} iterations"), { count: step.maxIterations })
-        : resolve(msg("Up to {count} iterations · until {condition}"), {
-            count: step.maxIterations,
-            condition: conditionLabel(step.until),
-          });
+        ? resolve(msg`Up to ${{ count: step.maxIterations }} iterations`)
+        : resolve(
+            msg`Up to ${{ count: step.maxIterations }} iterations · until ${{ condition: conditionLabel(step.until) }}`,
+          );
     case "map":
-      return resolve(msg("For each in {reference} · {concurrency} at a time"), {
-        reference: step.over,
-        concurrency: step.concurrency ?? 1,
-      });
+      return resolve(
+        msg`For each in ${{ reference: step.over }} · ${{ concurrency: step.concurrency ?? 1 }} at a time`,
+      );
   }
 }
 const FlowStepNode = memo(function FlowStepNode({ data, id, selected }: NodeProps<FlowNode>) {
@@ -95,11 +92,7 @@ const FlowStepNode = memo(function FlowStepNode({ data, id, selected }: NodeProp
         <Tooltip>
           <TooltipTrigger
             render={
-              <span
-                tabIndex={0}
-                aria-label={gt("Step problems")}
-                aria-describedby={`${id}-errors`}
-              />
+              <span tabIndex={0} aria-label={gt`Step problems`} aria-describedby={`${id}-errors`} />
             }
           >
             <TriangleAlert className="size-3.5 text-destructive" />
@@ -112,7 +105,7 @@ const FlowStepNode = memo(function FlowStepNode({ data, id, selected }: NodeProp
       {data.step.kind === "agent" && !!data.step.images?.length && (
         <span
           className="flex items-center gap-1 text-3xs text-muted-foreground"
-          aria-label={gt("{count} images", { count: data.step.images.length })}
+          aria-label={gt`${{ count: data.step.images.length }} images`}
         >
           <Image className="size-3" />
           {data.step.images.length}
@@ -202,18 +195,18 @@ const FlowStepNode = memo(function FlowStepNode({ data, id, selected }: NodeProp
 });
 const nodeTypes = { step: FlowStepNode };
 const kindLabels = {
-  agent: msg("agent", { $context: "noun, a flow step type" }),
-  command: msg("command", { $context: "noun, a flow step type" }),
-  approval: msg("approval", { $context: "noun, a flow step type" }),
-  loop: msg("loop", { $context: "noun, a flow step type" }),
-  map: msg("map", { $context: "noun, a flow step that applies steps to each item" }),
+  agent: msg({ context: "noun, a flow step type" })`agent`,
+  command: msg({ context: "noun, a flow step type" })`command`,
+  approval: msg({ context: "noun, a flow step type" })`approval`,
+  loop: msg({ context: "noun, a flow step type" })`loop`,
+  map: msg({ context: "noun, a flow step that applies steps to each item" })`map`,
 };
 const paletteLabels = {
-  agent: msg("Agent", { $context: "noun, a flow step type" }),
-  command: msg("Command", { $context: "noun, a flow step type" }),
-  approval: msg("Approval", { $context: "noun, a flow step type" }),
-  loop: msg("Loop", { $context: "noun, a flow step type" }),
-  map: msg("Map", { $context: "noun, a flow step that applies steps to each item" }),
+  agent: msg({ context: "noun, a flow step type" })`Agent`,
+  command: msg({ context: "noun, a flow step type" })`Command`,
+  approval: msg({ context: "noun, a flow step type" })`Approval`,
+  loop: msg({ context: "noun, a flow step type" })`Loop`,
+  map: msg({ context: "noun, a flow step that applies steps to each item" })`Map`,
 };
 const paletteDescriptions = {
   agent: msg("Ask an agent to work on a prompt"),
@@ -567,9 +560,7 @@ function Canvas({
                 <div className="@min-[24rem]:hidden">
                   <Menu>
                     <MenuTrigger
-                      render={
-                        <Button size="icon-sm" variant="outline" aria-label={gt("Add step")} />
-                      }
+                      render={<Button size="icon-sm" variant="outline" aria-label={gt`Add step`} />}
                     >
                       <Plus />
                     </MenuTrigger>

@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -27,7 +27,7 @@ import { invalidateCachedVcsRefs } from "./vcsRefInvalidation.ts";
 
 export function workspaceActionOutcomeSummary(
   result: VcsRunWorkspaceActionResult,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ) {
   return result.results
     .map((member) => `${member.label}: ${workspaceActionOutcomeText(member, resolve)}`)

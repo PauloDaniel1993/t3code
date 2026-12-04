@@ -10,7 +10,7 @@ import { use, useMemo, useState } from "react";
 import { Atom } from "effect/reactivity";
 import { Alert, Pressable, View } from "react-native";
 import * as Cause from "effect/Cause";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, part, plural, select, T, useGT, useMessages } from "gt-react-native";
 import { m } from "../../../i18n/messages";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -112,13 +112,13 @@ function RepositoryControls(props: {
     };
     if (status?.isDefaultRef && action !== "commit")
       Alert.alert(
-        gt("Default branch"),
+        gt`Default branch`,
         action === "push"
-          ? gt("Run push on {branch}?", { branch: String(status.refName) })
-          : gt("Run Create PR on {branch}?", { branch: String(status.refName) }),
+          ? gt`Run push on ${{ branch: String(status.refName) }}?`
+          : gt`Run Create PR on ${{ branch: String(status.refName) }}?`,
         [
-          { text: gt("Cancel"), style: "cancel" },
-          { text: gt("Continue"), onPress: () => void execute() },
+          { text: gt`Cancel`, style: "cancel" },
+          { text: gt`Continue`, onPress: () => void execute() },
         ],
       );
     else await execute();
@@ -131,16 +131,12 @@ function RepositoryControls(props: {
           props.drifted ? "text-sm text-warning-foreground" : "text-sm text-foreground-muted"
         }
       >
-        {gt(
-          "{status} · {drift, select, drifted {drifted · } other {}}{count} files changed · +{insertions}/−{deletions}",
-          {
-            status: status?.refName ?? gt("Status unavailable"),
-            drift: props.drifted ? "drifted" : "current",
-            count: status?.workingTree.files.length ?? 0,
-            insertions: status?.workingTree.insertions ?? 0,
-            deletions: status?.workingTree.deletions ?? 0,
-          },
-        )}
+        {gt`${{ status: status?.refName ?? gt`Status unavailable` }} · ${select(
+          { drift: props.drifted ? "drifted" : "current" },
+          { drifted: "drifted · ", other: "" },
+        )}${{ count: status?.workingTree.files.length ?? 0 }} files changed · +${{
+          insertions: status?.workingTree.insertions ?? 0,
+        }}/−${{ deletions: status?.workingTree.deletions ?? 0 }}`}
       </Text>
       <Text selectable className="text-xs text-foreground-muted">
         {checkout.cwd}
@@ -148,7 +144,7 @@ function RepositoryControls(props: {
       {actionState.isRunning ? <Text className="text-sm">{actionState.currentLabel}</Text> : null}
       {props.drifted && checkout.expectedBranch ? (
         <Button
-          label={gt("Switch back to {branch}", { branch: checkout.expectedBranch })}
+          label={gt`Switch back to ${{ branch: checkout.expectedBranch }}`}
           disabled={busy || !canSwitchBranch}
           onPress={() => {
             if (!appAtomRegistry.get(branchPermission)) return;
@@ -157,7 +153,7 @@ function RepositoryControls(props: {
               .track(
                 appAtomRegistry,
                 { environmentId: props.target.environmentId, cwd: checkout.cwd },
-                { operation: "switch_ref", label: gt("Switching back") },
+                { operation: "switch_ref", label: gt`Switching back` },
                 () =>
                   switchBack({
                     environmentId: props.target.environmentId,
@@ -182,7 +178,7 @@ function RepositoryControls(props: {
       ) : null}
       <View className="flex-row flex-wrap gap-2">
         <Button
-          label={gt("Commit", { $context: "verb, commit Git changes" })}
+          label={gt({ context: "verb, commit Git changes" })`Commit`}
           disabled={busy || !canRunAction || !status?.hasWorkingTreeChanges}
           onPress={() =>
             props.primary
@@ -191,15 +187,13 @@ function RepositoryControls(props: {
           }
         />
         <Button
-          label={gt("Push", { $context: "verb, upload Git commits to a remote" })}
+          label={gt({ context: "verb, upload Git commits to a remote" })`Push`}
           disabled={busy || !canRunAction || !status?.hasPrimaryRemote || !status.refName}
           onPress={() => void runAction("push")}
         />
         <Button
           label={
-            status?.pr?.state === "open"
-              ? gt("PR #{number}", { number: status.pr.number })
-              : gt("Create PR")
+            status?.pr?.state === "open" ? gt`PR #${{ number: status.pr.number }}` : gt`Create PR`
           }
           disabled={
             busy ||
@@ -217,17 +211,15 @@ function RepositoryControls(props: {
       {commitOpen ? (
         <View className="gap-2">
           <AppTextInput
-            accessibilityLabel={gt("Commit message for {repository}", {
-              repository: checkout.label,
-            })}
+            accessibilityLabel={gt`Commit message for ${{ repository: checkout.label }}`}
             className="min-h-12 rounded-xl bg-input px-3 text-foreground"
             value={message}
-            placeholder={gt("Leave empty to auto-generate")}
+            placeholder={gt`Leave empty to auto-generate`}
             onChangeText={setMessage}
             editable={!busy}
           />
           <Button
-            label={gt("Commit {repository}", { repository: checkout.label })}
+            label={gt`Commit ${{ repository: checkout.label }}`}
             disabled={busy || !canRunAction}
             onPress={() => void runAction("commit")}
           />
@@ -260,17 +252,15 @@ function PrimaryRepositoryTools(props: {
       <ListSection>
         <ListRow
           icon="arrow.down.circle"
-          label={gt("Pull latest", { $context: "verb, pull the latest Git changes" })}
-          description={gt("{count} commits behind upstream", {
-            count: props.status?.behindCount ?? 0,
-          })}
+          label={gt({ context: "verb, pull the latest Git changes" })`Pull latest`}
+          description={gt`${{ count: props.status?.behindCount ?? 0 }} commits behind upstream`}
           disabled={props.busy || !canPull || !props.status?.hasUpstream}
           onPress={() => {
             if (!appAtomRegistry.get(pullPermission)) return;
             void vcsActionManager.track(
               appAtomRegistry,
               { environmentId: props.target.environmentId, cwd: props.checkout.cwd },
-              { operation: "pull", label: gt("Pulling latest changes") },
+              { operation: "pull", label: gt`Pulling latest changes` },
               async () => {
                 const result = await pull({
                   environmentId: props.target.environmentId,
@@ -286,8 +276,8 @@ function PrimaryRepositoryTools(props: {
       <ListSection>
         <ListRow
           icon="text.bubble"
-          label={gt("Review changes", { $context: "verb, inspect changes" })}
-          description={gt("Inspect turn diffs, working tree changes, and base branch diff")}
+          label={gt({ context: "verb, inspect changes" })`Review changes`}
+          description={gt`Inspect turn diffs, working tree changes, and base branch diff`}
           disabled={props.busy || !props.status?.isRepo}
           onPress={() =>
             navigation.dispatch(
@@ -301,8 +291,8 @@ function PrimaryRepositoryTools(props: {
       <ListSection>
         <ListRow
           icon="point.topleft.down.curvedto.point.bottomright.up"
-          label={gt("Branches & worktrees")}
-          description={gt("Switch branch, create branch, or move the primary to a worktree")}
+          label={gt`Branches & worktrees`}
+          description={gt`Switch branch, create branch, or move the primary to a worktree`}
           disabled={props.busy || !canChangeThreadBranch || !props.status?.isRepo}
           onPress={() => navigation.navigate("GitBranches", props.target)}
         />
@@ -347,6 +337,11 @@ export function WorkspaceGitOverviewSheet(props: {
     workspace.checkouts,
   );
   const repoCount = participation.ready ? eligibleCheckouts.length : workspace.checkouts.length;
+  const displayBranch = workspace.thread?.worktrees?.length
+    ? (workspace.thread.branch ?? summary.branch)
+    : participation.ready
+      ? summary.branch
+      : gt`Loading branches…`;
   const runtime = useRemoteEnvironmentRuntime(props.target.environmentId);
   const linkedPrLines = useLinkedPullRequestLines(workspace.shell, runtime);
   const linkedPrActions = useLinkedPullRequestActions({
@@ -430,10 +425,10 @@ export function WorkspaceGitOverviewSheet(props: {
             ).length;
             Alert.alert(
               completed === result.value.results.length
-                ? gt("Workspace action completed")
+                ? gt`Workspace action completed`
                 : completed > 0
-                  ? gt("Workspace action partially completed")
-                  : gt("Workspace action did not complete"),
+                  ? gt`Workspace action partially completed`
+                  : gt`Workspace action did not complete`,
               workspaceActionOutcomeSummary(result.value, resolveMessage),
             );
           }
@@ -443,11 +438,11 @@ export function WorkspaceGitOverviewSheet(props: {
     };
     if (action !== "commit" && statuses.some((status) => status?.isDefaultRef))
       Alert.alert(
-        gt("Default branches"),
-        gt("This action includes a repository on its default branch."),
+        gt`Default branches`,
+        gt`This action includes a repository on its default branch.`,
         [
-          { text: gt("Cancel"), style: "cancel" },
-          { text: gt("Continue"), onPress: () => void execute() },
+          { text: gt`Cancel`, style: "cancel" },
+          { text: gt`Continue`, onPress: () => void execute() },
         ],
       );
     else await execute();
@@ -461,22 +456,19 @@ export function WorkspaceGitOverviewSheet(props: {
       <ListSection>
         <ListRow
           icon="arrow.triangle.branch"
-          label={gt("{branch} · {count, plural, =1 {{count} repo} other {{count} repos}}", {
-            branch: workspace.thread?.worktrees?.length
-              ? (workspace.thread.branch ?? summary.branch)
-              : !participation.ready
-                ? gt("Loading branches…")
-                : summary.branch,
-            count: repoCount,
-          })}
+          label={gt`${{ branch: displayBranch }} · ${plural(
+            { count: repoCount },
+            {
+              "=1": part`${{ count: repoCount }} repo`,
+              other: part`${{ count: repoCount }} repos`,
+            },
+          )}`}
           description={
             summary.drifted
-              ? gt("{count} repositories drifted. Batch actions paused.", {
-                  count: summary.drifted,
-                })
+              ? gt`${{ count: summary.drifted }} repositories drifted. Batch actions paused.`
               : workspace.thread?.worktrees?.length
-                ? gt("Change the branch across the worktree set")
-                : gt("Each repository uses its current checkout")
+                ? gt`Change the branch across the worktree set`
+                : gt`Each repository uses its current checkout`
           }
           disabled={busy || !canSwitchBranch || !workspace.thread?.worktrees?.length}
           onPress={() => setBranchOpen(!branchOpen)}
@@ -485,7 +477,7 @@ export function WorkspaceGitOverviewSheet(props: {
       {branchOpen ? (
         <View className="gap-2">
           <AppTextInput
-            accessibilityLabel={gt("Shared branch")}
+            accessibilityLabel={gt`Shared branch`}
             className="min-h-12 rounded-xl bg-input px-3 text-foreground"
             value={branch}
             onChangeText={setBranch}
@@ -494,7 +486,7 @@ export function WorkspaceGitOverviewSheet(props: {
             autoCorrect={false}
           />
           <Button
-            label={gt("Switch all repositories")}
+            label={gt`Switch all repositories`}
             disabled={busy || !canSwitchBranch || !branch.trim()}
             onPress={() => {
               if (!appAtomRegistry.get(branchPermission)) return;
@@ -508,7 +500,7 @@ export function WorkspaceGitOverviewSheet(props: {
                 .track(
                   appAtomRegistry,
                   { environmentId: props.target.environmentId, cwd: primary.cwd },
-                  { operation: "switch_ref", label: gt("Switching workspace branch") },
+                  { operation: "switch_ref", label: gt`Switching workspace branch` },
                   () =>
                     switchBranch({
                       environmentId: props.target.environmentId,
@@ -531,16 +523,19 @@ export function WorkspaceGitOverviewSheet(props: {
           icon="doc.text"
           label={
             participation.ready
-              ? gt(
-                  "{files} files changed across {repos, plural, =1 {{repos} repo} other {{repos} repos}}",
-                  { files: summary.files.length, repos: repoCount },
-                )
-              : gt("Loading workspace changes…")
+              ? gt`${{ files: summary.files.length }} files changed across ${plural(
+                  { repos: repoCount },
+                  {
+                    "=1": part`${{ repos: repoCount }} repo`,
+                    other: part`${{ repos: repoCount }} repos`,
+                  },
+                )}`
+              : gt`Loading workspace changes…`
           }
           description={
             participation.ready
               ? `+${summary.files.reduce((sum, file) => sum + file.insertions, 0)} / −${summary.files.reduce((sum, file) => sum + file.deletions, 0)}`
-              : gt("Checking repository status")
+              : gt`Checking repository status`
           }
           onPress={() =>
             navigation.dispatch(
@@ -554,19 +549,19 @@ export function WorkspaceGitOverviewSheet(props: {
       {repoCount > 0 ? (
         <View className="flex-row flex-wrap gap-2">
           <Button
-            label={gt("Commit all", {
-              $context: "verb, commit changes in all workspace repositories",
-            })}
+            label={gt({
+              context: "verb, commit changes in all workspace repositories",
+            })`Commit all`}
             disabled={disabled || summary.files.length === 0}
             onPress={() => setCommitOpen(!commitOpen)}
           />
           <Button
-            label={gt("Push all", { $context: "verb, push all workspace repositories" })}
+            label={gt({ context: "verb, push all workspace repositories" })`Push all`}
             disabled={disabled}
             onPress={() => void runBatch("push")}
           />
           <Button
-            label={gt("Create PRs ({count})", { count: repoCount })}
+            label={gt`Create PRs (${{ count: repoCount }})`}
             disabled={disabled}
             onPress={() => void runBatch("create-prs")}
           />
@@ -576,16 +571,14 @@ export function WorkspaceGitOverviewSheet(props: {
         <View className="gap-2">
           {summary.files.some((file) => file.folderLabel === null) ? (
             <Text className="text-sm text-warning-foreground">
-              {gt("{count} changed files outside workspace folders will also be committed.", {
-                count: summary.files.filter((file) => file.folderLabel === null).length,
-              })}
+              {gt`${{ count: summary.files.filter((file) => file.folderLabel === null).length }} changed files outside workspace folders will also be committed.`}
             </Text>
           ) : null}
           <Text className="text-sm text-foreground-muted">
             <T>One commit message for every repository</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Workspace commit message")}
+            accessibilityLabel={gt`Workspace commit message`}
             className="min-h-12 rounded-xl bg-input px-3 text-foreground"
             value={message}
             onChangeText={setMessage}
@@ -593,7 +586,7 @@ export function WorkspaceGitOverviewSheet(props: {
             multiline
           />
           <Button
-            label={gt("Commit all repositories")}
+            label={gt`Commit all repositories`}
             disabled={disabled || !message.trim()}
             onPress={() => void runBatch("commit")}
           />
@@ -622,7 +615,7 @@ export function WorkspaceGitOverviewSheet(props: {
         member.outcome.result.toast.cta.kind === "open_pr" ? (
           <Button
             key={member.repositoryRoot}
-            label={gt("Open PR · {repository}", { repository: member.label })}
+            label={gt`Open PR · ${{ repository: member.label }}`}
             onPress={() => {
               if (
                 member.outcome._tag === "completed" &&
@@ -640,10 +633,7 @@ export function WorkspaceGitOverviewSheet(props: {
         onPress={() => setBreakdownOpen(!breakdownOpen)}
       >
         <Text className="font-t3-semibold">
-          {gt("{arrow} Per-repo breakdown · {count}", {
-            arrow: breakdownOpen ? "⌃" : "⌄",
-            count: repoCount,
-          })}
+          {gt`${{ arrow: breakdownOpen ? "⌃" : "⌄" }} Per-repo breakdown · ${{ count: repoCount }}`}
         </Text>
       </Pressable>
       {breakdownOpen
@@ -670,20 +660,15 @@ export function WorkspaceGitOverviewSheet(props: {
             }
           >
             {row.unavailable
-              ? gt("{folder} · Unavailable · {reason}", {
-                  folder: row.folder.name,
-                  reason: String(row.reason),
-                })
-              : gt("{folder} · Shared · not checkpointed", { folder: row.folder.name })}
+              ? gt`${{ folder: row.folder.name }} · Unavailable · ${{ reason: String(row.reason) }}`
+              : gt`${{ folder: row.folder.name }} · Shared · not checkpointed`}
           </Text>
         ))}
       {workspace.checkouts
         .filter((_, index) => queries[index]?.error || statuses[index]?.isRepo === false)
         .map((checkout) => (
           <Text key={checkout.repositoryRoot} className="text-sm text-warning-foreground">
-            {gt("{repository} · Repository status unavailable · excluded from actions", {
-              repository: checkout.label,
-            })}
+            {gt`${{ repository: checkout.label }} · Repository status unavailable · excluded from actions`}
           </Text>
         ))}
       {workspace.rows[0]?.isGit && workspace.checkouts[0] ? (
@@ -724,14 +709,14 @@ export function WorkspaceGitOverviewSheet(props: {
         <ListSection>
           <ListRow
             icon="link"
-            label={gt("Link pull request")}
-            description={gt("Attach a pull request by URL or number")}
+            label={gt`Link pull request`}
+            description={gt`Attach a pull request by URL or number`}
             onPress={linkedPrActions.promptLink}
           />
         </ListSection>
       ) : null}
       {linkedPrLines.length > 0 ? (
-        <ListSection title={gt("Linked pull requests")}>
+        <ListSection title={gt`Linked pull requests`}>
           {linkedPrLines.map((line, index) => (
             <LinkedPullRequestRow
               key={linkedPullRequestKey(line)}
@@ -744,17 +729,13 @@ export function WorkspaceGitOverviewSheet(props: {
           ))}
         </ListSection>
       ) : null}
-      <Button
-        label={gt("Refresh repositories")}
-        disabled={busy}
-        onPress={() => void refreshAll()}
-      />
+      <Button label={gt`Refresh repositories`} disabled={busy} onPress={() => void refreshAll()} />
     </NativeScrollView>
   );
   return (
     <SheetPane surface={isInspector ? "screen" : "sheet"}>
       <AppBar
-        title={gt("Version Control")}
+        title={gt`Version Control`}
         hideBottomBorder={!isInspector}
         onClose={isInspector ? undefined : () => navigation.goBack()}
       />

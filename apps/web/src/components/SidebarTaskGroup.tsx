@@ -162,7 +162,7 @@ export const SidebarTaskDisclosure = memo(
         {unread ? (
           <span
             role="img"
-            aria-label={gt("New task results")}
+            aria-label={gt`New task results`}
             className="size-1.5 rounded-full bg-info-foreground"
           />
         ) : null}
@@ -242,7 +242,7 @@ export const SidebarTaskGroup = memo(
           className="pointer-events-none absolute inset-y-0 left-0 w-px bg-sidebar-border"
         />
         <ul
-          aria-label={gt("Tasks for {title}", { title: props.parent.title })}
+          aria-label={gt`Tasks for ${{ title: props.parent.title }}`}
           className="max-h-48 overflow-y-auto overscroll-contain py-1"
         >
           {props.tasks.map((thread) => {
@@ -286,7 +286,7 @@ export const SidebarTaskGroup = memo(
                   <span className="ml-auto text-3xs">{group.summary.label}</span>
                 </button>
                 {open ? (
-                  <ul aria-label={gt("Provider-owned agents")}>
+                  <ul aria-label={gt`Provider-owned agents`}>
                     {turnAgents.map((agent) => (
                       <li key={agent.id} className="list-none">
                         <button
@@ -331,7 +331,7 @@ export const SidebarTaskGroup = memo(
                                       : "running"
                             }
                           />
-                          <span className="truncate">{agent.title ?? gt("Agent")}</span>
+                          <span className="truncate">{agent.title ?? gt`Agent`}</span>
                         </button>
                       </li>
                     ))}
@@ -405,7 +405,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
       <li className="list-none px-2 py-1">
         <input
           autoFocus
-          aria-label={gt("Task title")}
+          aria-label={gt`Task title`}
           value={props.renamingTitle}
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => props.onRenameTitleChange(event.target.value)}
@@ -465,7 +465,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
               render={
                 <span
                   role="img"
-                  aria-label={gt("Returned results to the parent thread")}
+                  aria-label={gt`Returned results to the parent thread`}
                   className="shrink-0 text-xs text-info-foreground"
                 />
               }

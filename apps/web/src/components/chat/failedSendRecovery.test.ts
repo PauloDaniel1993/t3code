@@ -351,7 +351,7 @@ describe("ChatView single-send failures", () => {
     expect(harness.messages).toEqual([]);
   });
 
-  it("merges a failed prompt after a newer draft without a Restore action", async () => {
+  it("merges a failed prompt after a newer draft and offers to copy the failed message", async () => {
     writeDraft(plain("failed"));
     const harness = createSendHarness(target);
     await failSend(harness, plain("newer"));
@@ -359,7 +359,12 @@ describe("ChatView single-send failures", () => {
       "newer\n\nfailed",
     );
     expect(harness.messages).toEqual([]);
-    expect(mocks.toasts.add).not.toHaveBeenCalled();
+    expect(mocks.toasts.add).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        title: "Message not sent",
+        actionProps: expect.objectContaining({ children: "Copy message" }),
+      }),
+    );
   });
 
   it("keeps whitespace written while the send was pending", async () => {

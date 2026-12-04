@@ -244,7 +244,7 @@ function NewThreadTaskSession({
           <DialogTitle>
             <T>New task</T>
           </DialogTitle>
-          <DialogDescription>{problem ?? gt("Loading the parent thread…")}</DialogDescription>
+          <DialogDescription>{problem ?? gt`Loading the parent thread…`}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

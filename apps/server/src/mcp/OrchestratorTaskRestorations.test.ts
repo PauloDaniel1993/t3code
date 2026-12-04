@@ -36,6 +36,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as WorkspaceFolderFiles from "../workspace/WorkspaceFolderFiles.ts";
+import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
 import * as ProviderAdapters from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
 import { SYNTHETIC_CLAUDE_MODEL_CATALOG } from "../provider/ClaudeModelCatalog.testFixtures.ts";
@@ -243,6 +244,7 @@ function makeLayer(
         Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
         Layer.mock(PeerLinks.PeerLinks)({}),
         Layer.mock(WorkspaceFolderFiles.WorkspaceFolderFiles)({}),
+        Layer.mock(ThreadHandoff.ThreadHandoff)({}),
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
         Layer.mock(GitVcsDriver.GitVcsDriver)({}),
         NodeCrypto.layer,

@@ -206,7 +206,7 @@ async function requestThreadUnpinConfirmation(input: {
       [
         input.title === null
           ? m(msg('Unpin thread "this thread"?'))
-          : m(msg('Unpin thread "{title}"?', { title: input.title })),
+          : m(msg`Unpin thread "${{ title: input.title }}"?`),
         m(msg("This will move the thread out of your pinned section.")),
       ].join("\n"),
     ),
@@ -604,15 +604,13 @@ export function useThreadActions() {
             worktreeCount === 1
               ? m(msg("This thread is the only one linked to this worktree:"))
               : m(
-                  msg("This thread is the only one linked to these {count} worktrees:", {
-                    count: worktreeCount,
-                  }),
+                  msg`This thread is the only one linked to these ${{ count: worktreeCount }} worktrees:`,
                 ),
             ...displayWorktreePaths,
             "",
             worktreeCount === 1
               ? m(msg("Delete the worktree too?"))
-              : m(msg("Remove {count} worktrees too?", { count: worktreeCount })),
+              : m(msg`Remove ${{ count: worktreeCount }} worktrees too?`),
           ].join("\n"),
           { variant: "destructive" },
         ),
@@ -754,12 +752,13 @@ export function useThreadActions() {
               ? m(msg("Worktree deleted, but Git status refresh failed"))
               : m(msg("Worktrees deleted, but Git status refresh failed")),
           description: removalFailed
-            ? m(
-                msg("Could not remove {paths}. {message}", {
-                  paths: displayWorktreePaths.join(", "),
-                  message,
-                }),
-              )
+            ? worktreeCount === 1
+              ? m(
+                  msg`Could not remove ${{ path: displayWorktreePaths[0] ?? orphanedWorktreePaths[0]! }}. ${{ message }}`,
+                )
+              : m(
+                  msg`Could not remove ${{ paths: displayWorktreePaths.join(", ") }}. ${{ message }}`,
+                )
             : message,
         }),
       );
@@ -808,7 +807,7 @@ export function useThreadActions() {
     });
   };
 
-  const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
+  const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string | null } = {}) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -819,7 +818,8 @@ export function useThreadActions() {
         ),
       );
     }
-    const orderKey = opts.orderKey ?? topOfPinnedRunOrderKey();
+    const orderKey =
+      opts.orderKey === undefined ? topOfPinnedRunOrderKey() : (opts.orderKey ?? undefined);
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
@@ -1027,7 +1027,12 @@ export function useThreadActions() {
     return ThreadUndo.executeThreadUndo(
       plan,
       async (step) => {
-        if (cancelledOnDevice) return AsyncResult.success(undefined);
+        if (
+          cancelledOnDevice &&
+          !ThreadUndo.restoresAfterDeviceCancel(step, readThreadShell(target))
+        ) {
+          return AsyncResult.success(undefined);
+        }
         switch (step.action) {
           case "unsettle": {
             const result = await unsettleThread(target, step.restoreUnsettledAt);
@@ -1065,7 +1070,7 @@ export function useThreadActions() {
           [
             title === null
               ? m(msg('Delete thread "this thread"?'))
-              : m(msg('Delete thread "{title}"?', { title })),
+              : m(msg`Delete thread "${{ title }}"?`),
             m(msg("This permanently clears conversation history for this thread.")),
           ].join("\n"),
           { variant: "destructive" },

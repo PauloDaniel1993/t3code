@@ -141,18 +141,13 @@ export function WorkspaceFilePickerDialog(props: {
           <DialogTitle>{props.title}</DialogTitle>
           <DialogDescription>
             {environment?.label == null
-              ? gt(
-                  "Choose a .code-workspace file on this environment. T3 reads its folders without changing the file.",
-                )
-              : gt(
-                  "Choose a .code-workspace file on {environment}. T3 reads its folders without changing the file.",
-                  { environment: environment.label },
-                )}
+              ? gt`Choose a .code-workspace file on this environment. T3 reads its folders without changing the file.`
+              : gt`Choose a .code-workspace file on ${{ environment: environment.label }}. T3 reads its folders without changing the file.`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 px-6 pb-4">
           <Input
-            aria-label={gt("Workspace file path")}
+            aria-label={gt`Workspace file path`}
             value={query}
             disabled={pending}
             onChange={(event) => {
@@ -229,7 +224,7 @@ export function WorkspaceFilePickerDialog(props: {
             disabled={pending || !enabled || !query.trim()}
             onClick={() => void submit(selectedPath)}
           >
-            {pending ? gt("Reading…") : gt("Use workspace file")}
+            {pending ? gt`Reading…` : gt`Use workspace file`}
           </Button>
         </DialogFooter>
       </DialogPopup>

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -37,7 +38,7 @@ const database = SqlitePersistence.layerMemory;
 const testLayer = Layer.mergeAll(
   database,
   NodeServices.layer,
-  ProjectionStore.layer.pipe(Layer.provide(database)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
   layerWithRegistry(
     { name: "run-workspace-admission" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),

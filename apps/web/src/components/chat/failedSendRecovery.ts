@@ -213,9 +213,7 @@ export function recoverFailedSendDraft(options: {
               type: "error",
               title: m(msg("Some images could not be saved for reload")),
               description: m(
-                msg("{names}. Keep this composer open and attach these images again.", {
-                  names: unreadableNames.join(", "),
-                }),
+                msg`${{ names: unreadableNames.join(", ") }}. Keep this composer open and attach these images again.`,
               ),
               data: { threadRef: options.threadRef },
               timeout: 0,
@@ -231,13 +229,7 @@ export function recoverFailedSendDraft(options: {
         type: "error",
         title: m(msg("Some failed attachments could not be restored")),
         description: m(
-          msg(
-            "{names} could not be restored because a message can contain at most {limit} attachments. Attach them again in a separate message.",
-            {
-              names: dropped.map((name) => `'${name}'`).join(", "),
-              limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-            },
-          ),
+          msg`${{ names: dropped.map((name) => `'${name}'`).join(", ") }} could not be restored because a message can contain at most ${{ limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} attachments. Attach them again in a separate message.`,
         ),
         data: { threadRef: options.threadRef },
         timeout: 0,

@@ -11,6 +11,7 @@ import {
   type ThreadEnvMode,
   type WorkspaceFolderEntry,
 } from "@t3tools/contracts";
+import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -27,6 +28,7 @@ export interface ProjectCreateCommand {
   /** Creates the project linked to this workspace file, with its `folders`. */
   readonly workspaceFile?: string;
   readonly folders?: ReadonlyArray<WorkspaceFolderEntry>;
+  readonly defaultModelSelection?: ModelSelection | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
 }
@@ -297,9 +299,7 @@ export function planProjectCommand(input: {
           workspaceRoot: command.workspaceRoot,
           ...(command.workspaceFile === undefined ? {} : { workspaceFile: command.workspaceFile }),
           ...(command.folders === undefined ? {} : { folders: command.folders }),
-          // Project creation has no user model choice. Older clients sent an
-          // automatic seed, but only a metadata update records an explicit default.
-          defaultModelSelection: null,
+          defaultModelSelection: command.defaultModelSelection ?? null,
           faviconPath: null,
           projectIcon: null,
           scripts: command.scripts ?? [],
@@ -317,7 +317,7 @@ export function planProjectCommand(input: {
       if (project === undefined) return missingProject();
       if (
         command.projectIcon?.kind === "monogram" &&
-        Array.from(monogramSegmenter.segment(command.projectIcon.text)).length > 2
+        countProjectMonogramGraphemes(command.projectIcon.text, monogramSegmenter) > 2
       ) {
         return invariant("Project monograms must contain at most two characters.");
       }

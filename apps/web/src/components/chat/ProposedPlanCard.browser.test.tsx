@@ -1,72 +1,95 @@
 import { EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
-import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
 import { render } from "../../../test/render";
-
-const state = vi.hoisted(() => ({ writeFile: vi.fn(), toast: vi.fn() }));
-vi.mock("~/lib/utils", async () => ({ cn: (await import("class-variance-authority")).cx }));
-vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => state.writeFile }));
-vi.mock("~/state/session", () => ({
-  readEnvironmentScope: () => true,
-  useEnvironmentScope: () => true,
-}));
-vi.mock("~/state/projects", () => ({ projectEnvironment: { writeFile: {} } }));
-vi.mock("~/hooks/useCopyToClipboard", () => ({
-  useCopyToClipboard: () => ({ copyToClipboard: vi.fn(), isCopied: false }),
-}));
-vi.mock("../ChatMarkdown", () => ({ default: () => null }));
-vi.mock("../ui/toast", () => ({
-  toastManager: { add: state.toast },
-  stackedThreadToast: (value: unknown) => value,
-}));
-vi.mock("../ui/button", () => ({ Button: "button" }));
-vi.mock("../ui/input", () => ({ Input: "input" }));
-vi.mock("../ui/badge", () => ({ Badge: "span" }));
-vi.mock("../ui/menu", () => ({
-  Menu: ({ children }: { children: ReactNode }) => children,
-  MenuItem: "button",
-  MenuPopup: "div",
-  MenuTrigger: "div",
-}));
-vi.mock("../ui/dialog", () => ({
-  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
-  DialogDescription: "p",
-  DialogFooter: "footer",
-  DialogHeader: "header",
-  DialogPanel: "section",
-  DialogPopup: "section",
-  DialogTitle: "h2",
-}));
-
 import { ProposedPlanCard } from "./ProposedPlanCard";
+import { toastManager } from "../ui/toast";
+
+const writeFile = vi.hoisted(() =>
+  vi.fn<(request: unknown) => Promise<{ _tag: "Success"; value: { relativePath: string } }>>(),
+);
+
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: (() => true) as never,
+  useEnvironmentScope: (() => true) as never,
+}));
+vi.mock(import("~/state/use-atom-command"), () => ({
+  useAtomCommand: (() => writeFile) as never,
+}));
+
+it("saves the plan once when Enter is pressed in the workspace path field", async () => {
+  const pending = Promise.withResolvers<{
+    _tag: "Success";
+    value: { relativePath: string };
+  }>();
+  writeFile.mockReset().mockReturnValue(pending.promise);
+  const environmentId = EnvironmentId.make("environment-local");
+
+  await using screen = await render(
+    <ProposedPlanCard
+      planMarkdown={"# Migration Plan\n\n- Step 1\n"}
+      environmentId={environmentId}
+      cwd="/workspace"
+      workspaceRoot="/workspace"
+    />,
+  );
+
+  await screen.getByRole("button", { name: "Plan actions" }).click();
+  await page.getByRole("menuitem", { name: "Save to workspace" }).click();
+  await page.getByRole("textbox", { name: "Workspace path" }).fill("plans/migration.md");
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard("{Enter}");
+
+  expect(writeFile).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: {
+      cwd: "/workspace",
+      relativePath: "plans/migration.md",
+      contents: "# Migration Plan\n\n- Step 1\n",
+    },
+  });
+  pending.resolve({ _tag: "Success", value: { relativePath: "plans/migration.md" } });
+  await expect
+    .element(page.getByRole("dialog", { name: "Save plan to workspace" }))
+    .not.toBeInTheDocument();
+});
 
 it("saves a proposed plan in the thread's mapped primary instead of the current project root", async () => {
-  state.writeFile
-    .mockReset()
-    .mockResolvedValue(AsyncResult.success({ relativePath: "plans/plan.md" }));
-  state.toast.mockReset();
+  using addToast = vi.spyOn(toastManager, "add");
+  writeFile.mockReset().mockResolvedValue({
+    _tag: "Success",
+    value: { relativePath: "plans/plan.md" },
+  });
+  const environmentId = EnvironmentId.make("remote-env");
+
   await using screen = await render(
     <ProposedPlanCard
       planMarkdown={"# Plan\n\nImplement the change."}
-      environmentId={EnvironmentId.make("remote-env")}
+      environmentId={environmentId}
       cwd="/session/primary/src"
       workspaceRoot="/new-project-primary"
     />,
   );
-  await screen.getByRole("button", { name: "Save to workspace", exact: true }).click();
-  await screen.getByRole("textbox").fill("plans/plan.md");
-  await screen.getByRole("button", { name: "Save", exact: true }).click();
-  await vi.waitFor(() => expect(state.writeFile).toHaveBeenCalled());
-  expect(state.writeFile).toHaveBeenCalledWith({
-    environmentId: EnvironmentId.make("remote-env"),
+
+  await screen.getByRole("button", { name: "Plan actions" }).click();
+  await page.getByRole("menuitem", { name: "Save to workspace" }).click();
+  await page.getByRole("textbox", { name: "Workspace path" }).fill("plans/plan.md");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  expect(writeFile).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
     input: {
       cwd: "/session/primary/src",
       relativePath: "plans/plan.md",
       contents: "# Plan\n\nImplement the change.\n",
     },
   });
-  expect(state.toast).toHaveBeenCalledWith(
+  await expect
+    .element(page.getByRole("dialog", { name: "Save plan to workspace" }))
+    .not.toBeInTheDocument();
+  expect(addToast).toHaveBeenCalledWith(
     expect.objectContaining({ title: "Plan saved to workspace" }),
   );
 });

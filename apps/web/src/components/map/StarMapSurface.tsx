@@ -45,11 +45,11 @@ function StarMapFolderSurface(props: Parameters<typeof StarMapSurface>[0]) {
                 <Button
                   variant="ghost"
                   size="xs"
-                  aria-label={gt("Wayfinder folder: {folder}", {
+                  aria-label={gt`Wayfinder folder: ${{
                     folder:
                       folder?.label ??
-                      gt("Primary", { $context: "adjective, primary workspace folder" }),
-                  })}
+                      gt({ context: "adjective, primary workspace folder" })`Primary`,
+                  }}`}
                 />
               }
             >
@@ -67,8 +67,8 @@ function StarMapFolderSurface(props: Parameters<typeof StarMapSurface>[0]) {
                     disabled={entry.effectivePath === null}
                   >
                     {entry.label}
-                    {entry.isPrimary ? gt(" · Primary") : ""}
-                    {entry.effectivePath === null ? gt(" · Unavailable") : ""}
+                    {entry.isPrimary ? gt` · Primary` : ""}
+                    {entry.effectivePath === null ? gt` · Unavailable` : ""}
                   </MenuRadioItem>
                 ))}
               </MenuRadioGroup>

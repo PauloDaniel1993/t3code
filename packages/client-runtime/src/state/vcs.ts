@@ -18,28 +18,27 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
-  createEnvironmentRpcCommand,
-  provideCommandPermissionGuard,
   createEnvironmentCommand,
+  createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
+  followStreamInEnvironment,
+  provideCommandPermissionGuard,
 } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import {
+  refreshVcsBranch,
   request,
   requestGuarded,
-  subscribe,
   runStreamGuarded,
+  subscribe,
   subscribeVcsBranch,
-  refreshVcsBranch,
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
-import { consumeWorkspaceActionProgress, type RunWorkspaceActionInput } from "./workspaceVcs.ts";
-import { followStreamInEnvironment } from "./runtime.ts";
 import {
   scheduleWorkspaceVcsCommand,
   vcsCommandConcurrency,
@@ -51,9 +50,15 @@ import {
   vcsRefsCacheStateAtom,
   withVcsRefsPersistenceLock,
 } from "./vcsRefInvalidation.ts";
+import { consumeWorkspaceActionProgress, type RunWorkspaceActionInput } from "./workspaceVcs.ts";
 
 // Share freshness across search and pagination keys, but keep it local to this registry.
 const serverRefsRevisionAtom = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+
+type VcsRefsTarget = {
+  readonly environmentId: EnvironmentId;
+  readonly input: { readonly cwd: string };
+};
 
 const OFFLINE_BRANCH_LIST_LIMIT = 100;
 const VCS_REFS_IDLE_TTL_MS = 30_000;
@@ -267,6 +272,29 @@ function cachedVcsRefsChanges(
   );
 }
 
+// A background fetch moves refs without any client command, so lists already open reload on it.
+const reloadRefsWhenRevisionMoves =
+  (cwd: string) =>
+  <E, R>(statuses: Stream.Stream<VcsStatusResult, E, R>) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const registry = yield* AtomRegistry.AtomRegistry;
+        const { environmentId } = (yield* EnvironmentSupervisor.EnvironmentSupervisor).target;
+        let started = false;
+        let seen: number | undefined;
+        return statuses.pipe(
+          Stream.tap((status) => {
+            const previous = seen;
+            seen = status.refsRevision ?? previous;
+            // A status cached before any poll has no revision, so the first one can follow a fetch.
+            const moved = started && seen !== previous;
+            started = true;
+            return moved ? invalidateCachedVcsRefs(registry, { environmentId, cwd }) : Effect.void;
+          }),
+        );
+      }),
+    );
+
 export function createVcsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
 ) {
@@ -296,10 +324,7 @@ export function createVcsEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: VcsListRefsInput;
   }) => listRefsFamily(JSON.stringify([target.environmentId, target.input]));
-  const invalidateRefs = (
-    target: { readonly environmentId: EnvironmentId; readonly input: { readonly cwd: string } },
-    registry: AtomRegistry.AtomRegistry,
-  ) =>
+  const invalidateRefs = (target: VcsRefsTarget, registry: AtomRegistry.AtomRegistry) =>
     invalidateCachedVcsRefs(registry, {
       environmentId: target.environmentId,
       cwd: target.input.cwd,
@@ -309,24 +334,41 @@ export function createVcsEnvironmentAtoms<R, E>(
     runtime,
     WS_METHODS.vcsRunWorkspaceAction,
   );
-  const invalidateRefsIfChanged = (
-    target: { readonly environmentId: EnvironmentId; readonly input: { readonly cwd: string } },
-    registry: AtomRegistry.AtomRegistry,
-    exit: Exit.Exit<VcsRefreshStatusResult, unknown>,
-  ) =>
-    invalidateCachedVcsRefsIfChanged(
-      registry,
-      { environmentId: target.environmentId, cwd: target.input.cwd },
-      Exit.isSuccess(exit) ? exit.value.refsDigest : undefined,
-    );
+  const refreshStatusChangedRefs = {
+    onStart: (target: VcsRefsTarget, registry: AtomRegistry.AtomRegistry) =>
+      registry.get(vcsRefsCacheStateAtom(target)).revision,
+    onSuccess: (
+      target: VcsRefsTarget,
+      registry: AtomRegistry.AtomRegistry,
+      result: VcsRefreshStatusResult,
+      startedAtRevision: number | undefined,
+    ) =>
+      invalidateCachedVcsRefsIfChanged(
+        registry,
+        { environmentId: target.environmentId, cwd: target.input.cwd },
+        result.refsDigest,
+        startedAtRevision,
+      ),
+  };
+  // A failed remote refresh may have fetched refs before failing; a local-only read cannot.
+  const refreshStatusInvalidation = {
+    ...refreshStatusChangedRefs,
+    onSettled: (
+      target: VcsRefsTarget,
+      registry: AtomRegistry.AtomRegistry,
+      exit: Exit.Exit<VcsRefreshStatusResult, unknown>,
+    ) => (Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry)),
+  };
+  const branch = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "environment-data:vcs:branch",
+    idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
+    subscribe: subscribeVcsBranch,
+  });
 
   return {
     listRefs,
-    branchStatus: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: "environment-data:vcs:branch-status",
-      idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
-      subscribe: (input: { readonly cwd: string }) => subscribeVcsBranch(input),
-    }),
+    branch,
+    branchStatus: branch,
     runWorkspaceAction: {
       ...createEnvironmentCommand(runtime, {
         label: "environment-data:vcs:run-workspace-action",
@@ -375,12 +417,6 @@ export function createVcsEnvironmentAtoms<R, E>(
       label: "environment-data:vcs:read-refs",
       tag: WS_METHODS.vcsListRefs,
     }),
-    branch: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: "environment-data:vcs:branch",
-      idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
-      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsBranch>) =>
-        subscribeVcsBranch(input),
-    }),
     refreshBranch: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:refresh-branch",
       tag: WS_METHODS.vcsRefreshBranch,
@@ -400,6 +436,7 @@ export function createVcsEnvironmentAtoms<R, E>(
               return [next, [next]] as const;
             },
           ),
+          reloadRefsWhenRevisionMoves(input.cwd),
         ),
     }),
     pull: createEnvironmentRpcCommand(runtime, {
@@ -414,7 +451,7 @@ export function createVcsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vcsRefreshStatus,
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
-      onSettled: invalidateRefsIfChanged,
+      ...refreshStatusInvalidation,
     }),
     // Outside the serial queue: it only reads status, and a checkout picked right after opening
     // the picker must not wait behind that read.
@@ -423,7 +460,7 @@ export function createVcsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vcsRefreshStatus,
       execute: (input: { readonly cwd: string }) =>
         requestGuarded(WS_METHODS.vcsRefreshStatus, { cwd: input.cwd, localOnly: true }),
-      onSettled: invalidateRefsIfChanged,
+      ...refreshStatusChangedRefs,
     }),
     createWorktree: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:create-worktree",

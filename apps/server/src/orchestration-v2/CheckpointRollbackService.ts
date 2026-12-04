@@ -13,7 +13,6 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,6 +30,7 @@ import {
 import { makeCheckoutLeaseKeys } from "./checkoutLease.ts";
 import { makeManagedWorktreeRecreation } from "./managedWorktreeRecreation.ts";
 import { makeRecreateMissingWorktrees } from "./WorktreeSetService.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   restoreIsolationRefusal,
   isCheckpointRestoreIsolated,
@@ -193,7 +193,11 @@ export const layer: Layer.Layer<
     const recreateManagedWorktrees = yield* makeManagedWorktreeRecreation;
     const recreateMissing = makeRecreateMissingWorktrees({
       fileSystem,
-      git: gitWorkflow,
+      git: {
+        ...gitWorkflow,
+        createWorktree: (input) =>
+          gitWorkflow.createWorktree(input, { refreshIndexBeforeReturning: true }),
+      },
       getProjectRoot: (projectId) =>
         projects.get(projectId).pipe(
           Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
@@ -209,6 +213,30 @@ export const layer: Layer.Layer<
       readonly restoreFiles?: boolean;
       readonly requestId?: CommandId;
     }) {
+      // Keep leftovers until the provider opens successfully, including if it reconciles mid-rewind.
+      const setAside: Array<{ readonly worktreePath: string; readonly aside: string }> = [];
+      const finishSetAside = (restore: boolean) =>
+        Effect.forEach(
+          setAside.splice(0).reverse(),
+          ({ worktreePath, aside }) =>
+            (restore
+              ? fileSystem
+                  .remove(worktreePath, { recursive: true, force: true })
+                  .pipe(Effect.andThen(fileSystem.rename(path.join(aside, "folder"), worktreePath)))
+              : Effect.void
+            ).pipe(
+              Effect.andThen(fileSystem.remove(aside, { recursive: true, force: true })),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Edit from here left a worktree folder set aside", {
+                  worktreePath,
+                  setAside: path.join(aside, "folder"),
+                  cause,
+                }),
+              ),
+            ),
+          { discard: true },
+        );
+      yield* Effect.addFinalizer(() => finishSetAside(true));
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
       if (context.thread.deletedAt != null) return;
       const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
@@ -275,6 +303,16 @@ export const layer: Layer.Layer<
         });
       }
 
+      const expectedDriver = providerThread.nativeThreadRef?.driver ?? providerThread.driver;
+      const { providerSessionId } = providerThread;
+      const ensureProviderCanOpen = Effect.suspend(() =>
+        sessions.checkCompatible({
+          providerSessionId,
+          instanceId: context.thread.modelSelection.instanceId,
+          expectedDriver,
+        }),
+      );
+
       const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
       const rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget | undefined =
         runsToRollback.length === 0
@@ -333,6 +371,7 @@ export const layer: Layer.Layer<
           });
         }
         if (branch !== null) {
+          yield* ensureProviderCanOpen;
           // Cleanup can remove any of the folder's checkouts; the linked project folder has none.
           yield* taskFolders.restore({
             taskFolder,
@@ -341,11 +380,14 @@ export const layer: Layer.Layer<
             recreate: (checkout) =>
               gitWorkflow.pruneWorktrees({ cwd: checkout.repositoryPath }).pipe(
                 Effect.andThen(
-                  gitWorkflow.createWorktree({
-                    cwd: checkout.repositoryPath,
-                    refName: branch,
-                    path: checkout.worktreePath,
-                  }),
+                  gitWorkflow.createWorktree(
+                    {
+                      cwd: checkout.repositoryPath,
+                      refName: branch,
+                      path: checkout.worktreePath,
+                    },
+                    { refreshIndexBeforeReturning: true },
+                  ),
                 ),
               ),
           });
@@ -389,6 +431,13 @@ export const layer: Layer.Layer<
             }),
         );
         if (leftovers.length > 0) {
+          // Replacing an outer folder must not sweep an existing nested checkout aside with it.
+          const nestedCheckout = yield* Effect.findFirst(managedPaths, (location) =>
+            leftovers.some((outer) => location !== outer && isWithinRoot(path, location, outer))
+              ? fileSystem.exists(path.join(location, ".git"))
+              : Effect.succeed(false),
+          );
+          if (Option.isSome(nestedCheckout)) return yield* invalidTarget();
           const refusal = yield* restoreIsolationRefusal(
             context.thread,
             checkpointRestoreParts(scope, checkpoint),
@@ -408,42 +457,36 @@ export const layer: Layer.Layer<
               detail: fileRestoreRefusalMessage(refusal),
             });
         }
-        yield* Effect.acquireUseRelease(
-          Effect.succeed([] as Array<{ location: string; aside: string }>),
-          (saved) =>
-            Effect.gen(function* () {
-              for (const location of leftovers) {
-                const aside = yield* fileSystem.makeTempDirectory({
-                  directory: path.dirname(location),
-                  prefix: ".t3-replaced-",
-                });
-                yield* fileSystem.rename(location, path.join(aside, "folder"));
-                saved.push({ location, aside });
-              }
-              yield* recreateManagedWorktrees(context.thread, recreateMissing);
-            }),
-          (saved, exit) =>
+        const missing = yield* Effect.filter(managedPaths, (location) =>
+          fileSystem.exists(location).pipe(Effect.map((exists) => !exists)),
+        );
+        if (leftovers.length > 0 || missing.length > 0) {
+          yield* ensureProviderCanOpen;
+          yield* Effect.uninterruptible(
             Effect.forEach(
-              [...saved].reverse(),
-              ({ location, aside }) =>
-                (Exit.isSuccess(exit)
-                  ? Effect.void
-                  : fileSystem
-                      .remove(location, { recursive: true, force: true })
-                      .pipe(Effect.andThen(fileSystem.rename(path.join(aside, "folder"), location)))
-                ).pipe(
-                  Effect.andThen(fileSystem.remove(aside, { recursive: true, force: true })),
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Edit from here left a worktree folder set aside", {
-                      worktreePath: location,
-                      setAside: path.join(aside, "folder"),
-                      cause,
-                    }),
-                  ),
-                ),
+              leftovers,
+              (worktreePath) =>
+                Effect.gen(function* () {
+                  const aside = yield* fileSystem.makeTempDirectory({
+                    directory: path.dirname(worktreePath),
+                    prefix: ".t3-replaced-",
+                  });
+                  yield* fileSystem
+                    .rename(worktreePath, path.join(aside, "folder"))
+                    .pipe(
+                      Effect.tapError(() =>
+                        fileSystem
+                          .remove(aside, { recursive: true, force: true })
+                          .pipe(Effect.ignore),
+                      ),
+                    );
+                  setAside.push({ worktreePath, aside });
+                }),
               { discard: true },
             ),
-        );
+          );
+          yield* recreateManagedWorktrees(context.thread, recreateMissing);
+        }
       }
       if (restoreFiles && taskFolder === null) {
         const refusal = yield* fileRestoreRefusal(context.thread, scope, checkpoint, {
@@ -558,6 +601,7 @@ export const layer: Layer.Layer<
           threadId: input.threadId,
           providerSessionId: providerThread.providerSessionId,
           modelSelection,
+          expectedDriver,
           runtimePolicy:
             folderAccess._tag === "Success"
               ? folderScope
@@ -581,6 +625,7 @@ export const layer: Layer.Layer<
                   providerThread.nativeMetadata.itemIdentityVersion,
               }),
         });
+        yield* finishSetAside(false);
         const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
         snapshot = yield* session.rollbackThread({
           providerThread,
@@ -591,6 +636,8 @@ export const layer: Layer.Layer<
               (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
           ),
         });
+      } else {
+        yield* finishSetAside(false);
       }
       const makeEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
         Effect.map(
@@ -744,7 +791,7 @@ export const layer: Layer.Layer<
         );
       }
       yield* threadCommands.withLock(input.threadId, eventSink.write({ events: stale }));
-    });
+    }, Effect.scoped);
 
     return CheckpointRollbackServiceV2.of({
       // The inner execute owns the rollback span; this wrapper selects the workspace lease.

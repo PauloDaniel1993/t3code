@@ -8,8 +8,14 @@ import {
   ApplicationProjectCreatedPayload,
   ApplicationProjectMetaUpdatedPayload,
 } from "./applicationEvent.ts";
-import { ProjectId } from "./baseSchemas.ts";
+import { CommandId, ProjectId, ThreadId } from "./baseSchemas.ts";
+import { VcsStatusInput } from "./git.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
+import {
+  TaskFolderRepository,
+  WorkspaceAddTaskFolderRepositoryInput,
+  WorkspaceListFoldersResult,
+} from "./workspaceFolders.ts";
 
 import {
   ProjectScript,
@@ -23,6 +29,7 @@ import {
   ProjectUpdatePayload,
   ProjectMutation,
   ProjectMutationError,
+  ProjectTrackedFolders,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectSearchEntriesInput,
@@ -161,9 +168,25 @@ describe("scoped file inputs", () => {
 });
 
 describe("project RPC errors", () => {
+  it("accepts deeply nested file paths longer than 512 characters", () => {
+    const relativePath = ["a".repeat(200), "b".repeat(200), "c".repeat(110), "demo.txt"].join("/");
+    expect(relativePath).toHaveLength(521);
+    const cwd = "/workspace";
+    expect(decodeReadFileInput({ cwd, relativePath })).toEqual({
+      cwd,
+      relativePath,
+    });
+    expect(decodeWriteFileInput({ cwd, relativePath, contents: "edited" })).toEqual({
+      cwd,
+      relativePath,
+      contents: "edited",
+    });
+  });
+
   it("keeps whitespace in file paths across the wire", () => {
     const roundTrip = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S["Type"]) =>
       Schema.decodeUnknownSync(schema)(Schema.encodeSync(schema)(value));
+    const storedRepositories = Schema.fromJsonString(Schema.Array(TaskFolderRepository));
 
     for (const relativePath of [" ", " report.txt", "report.txt\t"]) {
       const cwd = "/workspace";
@@ -193,6 +216,28 @@ describe("project RPC errors", () => {
           path,
         );
       }
+      const folderPath = resolvedPath;
+      const folder = { path: folderPath, name: "deps" };
+      expect(roundTrip(ProjectTrackedFolders, [folder])).toEqual([folder]);
+      const listing = { folders: [{ ...folder, state: "plain" as const }] };
+      expect(roundTrip(WorkspaceListFoldersResult, listing)).toEqual(listing);
+      const addRepository = { threadId: ThreadId.make("thread-1"), repositoryPath: folderPath };
+      expect(roundTrip(WorkspaceAddTaskFolderRepositoryInput, addRepository)).toEqual(
+        addRepository,
+      );
+      const repositories = [
+        { repositoryPath: folderPath, worktreePath: `/task/${relativePath}`, name: folder.name },
+      ];
+      expect(roundTrip(storedRepositories, repositories)).toEqual(repositories);
+      const status = { cwd: repositories[0]!.worktreePath };
+      expect(roundTrip(VcsStatusInput, status)).toEqual(status);
+      const untrack = {
+        type: "project.update" as const,
+        commandId: CommandId.make("untrack-folder"),
+        projectId: ProjectId.make("project-1"),
+        untrackFolders: [folderPath],
+      };
+      expect(roundTrip(ProjectMutation, untrack)).toEqual(untrack);
       for (const FileError of [ProjectReadFileError, ProjectWriteFileError]) {
         const error = new FileError({
           cwd,

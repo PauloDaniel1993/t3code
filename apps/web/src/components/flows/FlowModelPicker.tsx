@@ -48,7 +48,7 @@ function EnvironmentModelPicker({
   if (!instanceId)
     return (
       <Choice
-        label={gt("Provider")}
+        label={gt`Provider`}
         value=""
         values={["", ...entries.map((entry) => entry.instanceId)]}
         onChange={(id) => {

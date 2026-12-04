@@ -1,5 +1,5 @@
 // oxlint-disable-next-line t3code/require-disposable-render -- This headless task-state harness inspects renderer nodes without a DOM.
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { create as createRenderer, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -16,6 +16,18 @@ import * as DateTime from "effect/DateTime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { makeThreadFixture } from "../test-fixtures";
 import { useUiStateStore } from "../uiStateStore";
+
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const sourceGT = await (await import("gt-react/testing")).getGT();
+  return {
+    ...gt,
+    useGT: () => sourceGT,
+    useMessages: () => gt.mFallback,
+    T: ({ children }: { children: ReactNode }) => children,
+    Var: ({ children }: { children: ReactNode }) => children,
+  };
+});
 
 const hooks = vi.hoisted(() => ({
   projection:

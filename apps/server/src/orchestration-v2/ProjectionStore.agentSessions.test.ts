@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   EventId,
@@ -14,7 +15,10 @@ import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
-const sqlLayer = ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory));
+const sqlLayer = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provide(SqlitePersistence.layerMemory),
+);
 
 it.effect.each([{ name: "SQL", layer: sqlLayer }])(
   "$name: discovers frozen worktrees across archive states and preserves native ownership",

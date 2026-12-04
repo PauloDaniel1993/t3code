@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import { ThreadId } from "@t3tools/contracts";
 import * as Layer from "effect/Layer";
@@ -13,6 +14,7 @@ import { LegacyV1ThreadImporter, layer as importerLayer } from "./LegacyV1Thread
 import { layer as repairLayer } from "./ForkTaskLinkRepair.ts";
 
 const stores = Layer.mergeAll(eventStoreLayer, projectionLayer, projectLayer).pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 const sink = sinkLayer.pipe(Layer.provide(stores));

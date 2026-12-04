@@ -6,11 +6,11 @@ import { Map as MapIcon } from "lucide-react";
  * here so `RightPanelTabs` only registers the entries instead of owning the copy.
  */
 export const MAP_SURFACE = {
-  title: msg("Map", { $context: "noun, wayfinder map" }),
+  title: msg({ context: "noun, wayfinder map" })`Map`,
   icon: MapIcon,
   /** Entry in the empty-state launcher. */
   emptyState: {
-    label: msg("Map", { $context: "noun, wayfinder map" }),
+    label: msg({ context: "noun, wayfinder map" })`Map`,
     description: msg("See this project's tickets and blockers as a star map."),
     icon: MapIcon,
     // Device owns M, so the map takes S (for star map).
@@ -19,7 +19,7 @@ export const MAP_SURFACE = {
   },
   /** Entry in the add-surface menu. */
   menu: {
-    label: msg("Map", { $context: "noun, wayfinder map" }),
+    label: msg({ context: "noun, wayfinder map" })`Map`,
     icon: MapIcon,
     shortcut: "S",
     disabledReason: msg("Maps are only available when a project is open."),

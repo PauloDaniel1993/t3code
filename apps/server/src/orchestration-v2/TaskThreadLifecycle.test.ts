@@ -241,7 +241,7 @@ it.effect(
           ),
         ),
       );
-    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    }).pipe(Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest))),
 );
 
 it.effect(
@@ -500,10 +500,9 @@ it.effect(
       const deletionOrder = deleted.storedEvents
         .filter((stored) => stored.event.type === "thread.deleted")
         .map((stored) => stored.event.threadId);
-      assert.deepEqual(new Set(deletionOrder.slice(0, -1)), new Set([...ids, nestedId]));
+      assert.deepEqual(new Set(deletionOrder.slice(0, -1)), new Set([...ids, nativeId, nestedId]));
       assert.isBelow(deletionOrder.indexOf(nestedId), deletionOrder.indexOf(ids[0]!));
       assert.strictEqual(deletionOrder.at(-1), parentId);
-      for (const id of [...ids, nestedId]) assert.isNull(yield* store.getThreadShell(id));
-      assert.isNotNull(yield* store.getThreadShell(nativeId));
+      for (const id of [...ids, nativeId, nestedId]) assert.isNull(yield* store.getThreadShell(id));
     }).pipe(Effect.provide(TestLayer)),
 );

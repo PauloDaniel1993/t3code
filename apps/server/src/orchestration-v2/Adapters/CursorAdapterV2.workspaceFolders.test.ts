@@ -91,7 +91,6 @@ describe("Cursor workspace folders", () => {
               makeCursorAgentOptions({
                 platform,
                 threadId: ThreadId.make("cursor-workspace-policy"),
-                mcpSession: undefined,
                 modelSelection,
                 runtimePolicy: { ...runtimePolicy, additionalDirectories },
               });
@@ -197,7 +196,7 @@ describe("Cursor workspace folders", () => {
       });
       const firstEvents = yield* cursorWorkspaceTurnEvents(runtime);
       assert.deepEqual(
-        firstEvents.find((event) => event.type === "provider_session.updated")?.providerSession
+        firstEvents.findLast((event) => event.type === "provider_session.updated")?.providerSession
           .additionalDirectories,
         fixture.additionalDirectories,
       );
@@ -222,8 +221,8 @@ describe("Cursor workspace folders", () => {
       yield* runtime.startTurn(yield* turn(5, cleared));
       const clearedEvents = yield* cursorWorkspaceTurnEvents(runtime);
       assert.deepEqual(
-        clearedEvents.find((event) => event.type === "provider_session.updated")?.providerSession
-          .additionalDirectories,
+        clearedEvents.findLast((event) => event.type === "provider_session.updated")
+          ?.providerSession.additionalDirectories,
         [],
       );
 

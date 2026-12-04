@@ -8,6 +8,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "@t3tools/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import { imageMimeType } from "@t3tools/shared/image";
 import {
@@ -108,7 +109,7 @@ async function uploadPromptImage(input: {
     return { path: await input.importUploaded(uploaded.attachmentId) };
   } catch (error) {
     if (signal.aborted) return null;
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: thrownErrorMessage(error, m) ?? String(error) };
   } finally {
     // The cycle cleans up on interruption. A returned id belongs to this job through import.
     if (attachmentId !== null)
@@ -133,7 +134,7 @@ export function FlowPrompt(props: Props) {
   ) : (
     <Textarea
       size="sm"
-      aria-label={gt("Prompt", { $context: "noun, instruction sent to the agent" })}
+      aria-label={gt({ context: "noun, instruction sent to the agent" })`Prompt`}
       value={props.prompt}
       onChange={(event) => props.onPrompt(event.target.value)}
     />
@@ -230,7 +231,7 @@ function ImagePrompt({
         else
           toastManager.add({
             type: "error",
-            title: m(msg("Could not attach {name}", { name: source.name })),
+            title: m(msg`Could not attach ${{ name: source.name }}`),
             description: outcome.error,
           });
       }
@@ -252,7 +253,7 @@ function ImagePrompt({
     <>
       <Textarea
         size="sm"
-        aria-label={gt("Prompt", { $context: "noun, instruction sent to the agent" })}
+        aria-label={gt({ context: "noun, instruction sent to the agent" })`Prompt`}
         value={prompt}
         onChange={(event) => onPrompt(event.target.value)}
         onPaste={(event) => {
@@ -282,7 +283,7 @@ function ImagePrompt({
               <button
                 type="button"
                 className="h-full w-full cursor-zoom-in"
-                aria-label={gt("Preview {name}", { name: image.name })}
+                aria-label={gt`Preview ${{ name: image.name }}`}
                 disabled={!image.src}
                 onClick={() =>
                   setPreview(
@@ -307,7 +308,7 @@ function ImagePrompt({
                 <Button
                   variant="media-close"
                   size="icon-xs"
-                  aria-label={gt("Remove {name}", { name: image.name })}
+                  aria-label={gt`Remove ${{ name: image.name }}`}
                   disabled={!canImport}
                   onClick={() => {
                     if (image.uploading) {

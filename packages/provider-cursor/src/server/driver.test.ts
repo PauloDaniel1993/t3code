@@ -216,7 +216,7 @@ it.layer(layerTest)("CursorDriver", (it) => {
       const sentModels: Array<AgentOptions["model"]> = [];
       const instance = yield* CursorDriver.create({
         instanceId,
-        displayName: "Cursor",
+        displayName: "Grok Build",
         enabled: true,
         environment: [{ name: "CURSOR_API_KEY", value: "catalog-window-key", sensitive: true }],
         config: CursorDriver.defaultConfig(),
@@ -387,12 +387,12 @@ it.layer(layerTest)("CursorDriver", (it) => {
         beforeCatalog: {
           model: { id: "claude-opus-5-5", params: [{ id: "context", value: "1m" }] },
           window: 1_000_000,
-          allowance: DEFAULT_HANDOFF_TOKEN_CAP,
+          allowance: 64_000,
         },
         catalogDefault: {
           model: { id: "claude-opus-5-5", params: [{ id: "context", value: "1m" }] },
           window: 1_000_000,
-          allowance: DEFAULT_HANDOFF_TOKEN_CAP,
+          allowance: 64_000,
         },
         explicitWindow: {
           model: { id: "claude-opus-5-5", params: [{ id: "context", value: "500k" }] },

@@ -47,7 +47,7 @@ export function validateNewThreadTaskDraft(
   }
   if (draft.title.trim().length > TASK_TITLE_MAX_LENGTH) {
     return resolve(
-      msg("The task title must be at most {limit} characters.", { limit: TASK_TITLE_MAX_LENGTH }),
+      msg`The task title must be at most ${{ limit: TASK_TITLE_MAX_LENGTH }} characters.`,
     );
   }
   return null;

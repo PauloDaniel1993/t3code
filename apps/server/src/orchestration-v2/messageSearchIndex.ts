@@ -56,8 +56,11 @@ const readableText = (row: string) =>
   `COALESCE(${row}.search_text, ${messageSearchJsonFieldSql(`${row}.payload_json`, "text")})`;
 
 // A file mention stores `__init__.py` as `[\_\_init\_\_.py](...)`; the index
-// holds the label as it reads, so search can find the name as typed.
-const LINK_LABEL = /(!?\[)([^\]\n]*)(\]\([^)\s]*\))/g;
+// holds the label as it reads, so search can find the name as typed. As CommonMark allows, a label
+// may hold balanced brackets, an address balanced or escaped parentheses, or spaces inside <...>
+// (as file citations and image embeds write it), and either address may carry a "title".
+export const MARKDOWN_LINK =
+  /(!?\[)((?:[^[\]\n]|\[[^[\]\n]*\])*)(\]\((?:<(?:\\.|[^<>\\\n])*>|(?:\\\S|[^()\s\\]|\([^()\s]*\))*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\((?:\\.|[^()\\\n])*\)))?[ \t]*\))/g;
 
 /**
  * What search_text holds for a message: its text as it reads, a quote's
@@ -66,7 +69,7 @@ const LINK_LABEL = /(!?\[)([^\]\n]*)(\]\([^)\s]*\))/g;
  */
 export const readableSearchText = (text: string) => {
   const readable = assistantCitationsToPlainText(text).replace(
-    LINK_LABEL,
+    MARKDOWN_LINK,
     (link, _open: string, label: string) => {
       const decoded = label.replace(
         /\\([\\*_~&])|&#9(1|3);/g,
@@ -137,6 +140,7 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
         AND (
           old.streaming IS NOT new.streaming
           OR old.role IS NOT new.role
+          OR NOT (json_valid(old.payload_json) AND json_valid(new.payload_json))
           OR ${text("old")} IS NOT ${text("new")}
           OR ${sql.literal(messageSearchJsonFieldSql("old.payload_json", "createdBy"))}
             IS NOT ${sql.literal(messageSearchJsonFieldSql("new.payload_json", "createdBy"))}

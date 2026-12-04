@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { owningFolder } from "@t3tools/shared/workspaceFolders";
-import { T, useGT } from "gt-react-native";
+import { part, plural, T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
@@ -61,31 +61,28 @@ function FolderRow(props: {
       : null,
   );
   const branch = status.data?.isRepo
-    ? (status.data.refName ?? gt("Detached HEAD"))
+    ? (status.data.refName ?? gt`Detached HEAD`)
     : status.data || status.error
-      ? gt("Repository status unavailable")
-      : gt("Loading branch…");
+      ? gt`Repository status unavailable`
+      : gt`Loading branch…`;
   const subtitle = row.unavailable
-    ? gt("{reason} · skipped", { reason: row.reason })
+    ? gt`${{ reason: row.reason }} · skipped`
     : row.isGit
-      ? gt("{branch} · {checkout}", {
-          branch,
-          checkout: row.isWorktree ? gt("Worktree") : gt("Current checkout"),
-        })
-      : gt("Shared · not checkpointed");
+      ? gt`${{ branch }} · ${{ checkout: row.isWorktree ? gt`Worktree` : gt`Current checkout` }}`
+      : gt`Shared · not checkpointed`;
   return (
     <View className="ml-4 border-l border-border pl-3 py-2">
       <View className="flex-row items-center gap-2">
         <Pressable
           className="min-h-11 flex-1 justify-center"
           accessibilityRole="button"
-          accessibilityLabel={gt("{folder}, show path", { folder: row.folder.name })}
+          accessibilityLabel={gt`${{ folder: row.folder.name }}, show path`}
           accessibilityState={{ expanded: pathVisible }}
           onPress={() => setPathVisible(!pathVisible)}
         >
           <Text className="font-t3-medium">
             {row.folder.name}
-            {row.isPrimary ? gt(" · Primary") : ""}
+            {row.isPrimary ? gt` · Primary` : ""}
           </Text>
           <Text
             className={
@@ -98,15 +95,15 @@ function FolderRow(props: {
         <Menu
           title={row.folder.name}
           actions={[
-            { id: "copy", title: gt("Copy path") },
+            { id: "copy", title: gt`Copy path` },
             {
               id: "changes",
-              title: gt("Show changes for this folder"),
+              title: gt`Show changes for this folder`,
               attributes: { disabled: !row.isGit || !target.threadId },
             },
             {
               id: "terminal",
-              title: gt("Open terminal here"),
+              title: gt`Open terminal here`,
               attributes: { disabled: row.effectivePath === null || !props.onTerminal },
             },
           ]}
@@ -124,7 +121,7 @@ function FolderRow(props: {
           }}
         >
           <View
-            accessibilityLabel={gt("Actions for {folder}", { folder: row.folder.name })}
+            accessibilityLabel={gt`Actions for ${{ folder: row.folder.name }}`}
             className="size-11 items-center justify-center"
           >
             <SymbolView name="ellipsis" size={18} tintColorClassName="accent-icon" />
@@ -212,14 +209,17 @@ export function ThreadWorkspaceFolders(props: {
           <ListSection>
             <ListRow
               icon="folder"
-              label={gt("{checkout} · {count, plural, one {{count} repo} other {{count} repos}}", {
-                checkout: thread.worktreePath ? gt("Worktree") : gt("Current checkout"),
-                count: repoCount,
-              })}
+              label={gt`${{ checkout: thread.worktreePath ? gt`Worktree` : gt`Current checkout` }} · ${plural(
+                { count: repoCount },
+                {
+                  one: part`${{ count: repoCount }} repo`,
+                  other: part`${{ count: repoCount }} repos`,
+                },
+              )}`}
               description={
                 !rows[0]?.isGit
-                  ? gt("The primary folder is not a Git repository; worktree mode is unavailable.")
-                  : gt("Branches and workspace mode")
+                  ? gt`The primary folder is not a Git repository; worktree mode is unavailable.`
+                  : gt`Branches and workspace mode`
               }
               disabled={!rows[0]?.isGit}
               onPress={() => navigation.navigate("GitBranches", props.target)}
@@ -232,7 +232,7 @@ export function ThreadWorkspaceFolders(props: {
             <T>Workspace folders</T>
           </Text>
           <Text className="text-sm text-foreground-muted">
-            {gt("{count} folders · primary folder starts the thread", { count: rows.length })}
+            {gt`${{ count: rows.length }} folders · primary folder starts the thread`}
           </Text>
         </>
       )}
@@ -251,8 +251,8 @@ export function ThreadWorkspaceFolders(props: {
             >
               <Text className="font-t3-medium">
                 {git
-                  ? gt("Git repositories · {count}", { count: group.length })
-                  : gt("Other folders · {count}", { count: group.length })}
+                  ? gt`Git repositories · ${{ count: group.length }}`
+                  : gt`Other folders · ${{ count: group.length }}`}
               </Text>
               <SymbolView
                 name={expanded ? "chevron.up" : "chevron.down"}
@@ -332,7 +332,7 @@ function DraftWorkspaceFolders(props: {
         <T>Workspace folders</T>
       </Text>
       <Text className="py-2 text-sm text-foreground-muted">
-        {gt("{count} folders · primary folder starts the thread", { count: rows.length })}
+        {gt`${{ count: rows.length }} folders · primary folder starts the thread`}
       </Text>
       {([true, false] as const).map((git) => {
         const group = rows.filter((row) => row.isGit === git);
@@ -350,8 +350,8 @@ function DraftWorkspaceFolders(props: {
               <Text className="font-t3-medium">
                 {expanded ? "⌃" : "⌄"}{" "}
                 {git
-                  ? gt("Git repositories · {count}", { count: group.length })
-                  : gt("Other folders · {count}", { count: group.length })}
+                  ? gt`Git repositories · ${{ count: group.length }}`
+                  : gt`Other folders · ${{ count: group.length }}`}
               </Text>
             </Pressable>
             {expanded
@@ -387,7 +387,7 @@ export function ThreadWorkspaceFoldersSheet({
   const navigation = useNavigation();
   return (
     <SheetPane>
-      <SheetHeader title={gt("Workspace folders")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={gt`Workspace folders`} onClose={() => navigation.goBack()} />
       <ScreenContent>
         <NativeScrollView
           contentInsetAdjustmentBehavior="automatic"

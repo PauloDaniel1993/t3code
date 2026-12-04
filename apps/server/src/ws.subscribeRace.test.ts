@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -35,7 +36,10 @@ const applicationEvents = OrchestrationEventStore.layer.pipe(
 const stores = Layer.mergeAll(
   applicationEvents,
   eventStoreLayer.pipe(Layer.provideMerge(applicationEvents)),
-  projectionStoreLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+  projectionStoreLayer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ),
 );
 const TestLayer = eventSinkLayer.pipe(Layer.provideMerge(stores));
 

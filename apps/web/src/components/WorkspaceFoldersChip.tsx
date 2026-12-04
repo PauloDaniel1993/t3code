@@ -86,7 +86,7 @@ export function WorkspaceFoldersChip(props: WorkspaceFoldersChipProps) {
           render={
             <button
               type="button"
-              aria-label={gt("Workspace folders ({count})", { count })}
+              aria-label={gt`Workspace folders (${{ count }})`}
               className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
           }

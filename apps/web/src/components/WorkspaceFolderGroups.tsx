@@ -47,22 +47,21 @@ function WorkspaceFolderRowView({
   });
   const subline = row.unavailable
     ? row.isPrimary
-      ? gt("{reason} · blocks this thread", { reason: String(row.reason) })
-      : gt("{reason} · skipped", { reason: String(row.reason) })
+      ? gt`${{ reason: String(row.reason) }} · blocks this thread`
+      : gt`${{ reason: String(row.reason) }} · skipped`
     : row.isGit
-      ? gt("{branch} · {checkout}", {
+      ? gt`${{
           branch:
             status.data?.refName ??
             (status.error
-              ? gt("Status unavailable")
+              ? gt`Status unavailable`
               : status.data
-                ? gt("Detached HEAD")
-                : gt("Loading branch…")),
-          checkout: row.isWorktree ? gt("Worktree") : gt("Current checkout"),
-        })
+                ? gt`Detached HEAD`
+                : gt`Loading branch…`),
+        }} · ${{ checkout: row.isWorktree ? gt`Worktree` : gt`Current checkout` }}`
       : !row.vcsKnown
-        ? gt("Folder status not available")
-        : gt("Shared · not checkpointed");
+        ? gt`Folder status not available`
+        : gt`Shared · not checkpointed`;
   return (
     <div className="ml-3 flex min-w-0 items-center gap-2 border-l border-border/60 py-1.5 pl-3">
       <Tooltip>
@@ -92,7 +91,7 @@ function WorkspaceFolderRowView({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={gt("Actions for {folder}", { folder: row.folder.name })}
+              aria-label={gt`Actions for ${{ folder: row.folder.name }}`}
             />
           }
         >
@@ -115,7 +114,7 @@ function WorkspaceFolderRowView({
           )}
           <MenuItem onClick={() => copyToClipboard(row.path, undefined)}>
             <CopyIcon className="size-4" />
-            {isCopied ? gt("Path copied") : gt("Copy path")}
+            {isCopied ? gt`Path copied` : gt`Copy path`}
           </MenuItem>
           <MenuItem
             disabled={!row.isGit || !props.onShowChanges}
@@ -160,9 +159,7 @@ function WorkspaceFolderGroup({
       >
         <ChevronRightIcon className={cn("size-3", open && "rotate-90")} />
         {isGit ? <GitBranchIcon className="size-3" /> : <FolderIcon className="size-3" />}
-        {isGit
-          ? gt("Git repositories · {count}", { count })
-          : gt("Other folders · {count}", { count })}
+        {isGit ? gt`Git repositories · ${{ count }}` : gt`Other folders · ${{ count }}`}
       </button>
       {open
         ? rows.map((row) => <WorkspaceFolderRowView key={row.label} row={row} {...props} />)

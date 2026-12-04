@@ -37,13 +37,13 @@ export function starMapTicketStatusText(
 ): string {
   switch (node.status) {
     case "open":
-      return resolve(msg("open", { $context: "ticket status" }));
+      return resolve(msg({ context: "ticket status" })`open`);
     case "claimed":
       return node.claimedBy !== null
-        ? resolve(msg("claimed by {name}", { name: node.claimedBy }))
-        : resolve(msg("claimed", { $context: "ticket status" }));
+        ? resolve(msg`claimed by ${{ name: node.claimedBy }}`)
+        : resolve(msg({ context: "ticket status" })`claimed`);
     case "resolved":
-      return resolve(msg("resolved", { $context: "ticket status" }));
+      return resolve(msg({ context: "ticket status" })`resolved`);
     case "out_of_scope":
       return resolve(msg("out of scope"));
   }
@@ -111,7 +111,7 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
               {node.ordinal}. {node.label}
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {node.isFrontier ? gt("{status} · frontier", { status }) : status}
+              {node.isFrontier ? gt`${{ status }} · frontier` : status}
             </p>
           </div>
           {props.threadRef !== null ? (
@@ -120,7 +120,7 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
                 type="button"
                 onClick={openAsFile}
                 className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                aria-label={gt("Open {path} as a file", { path: node.relativePath })}
+                aria-label={gt`Open ${{ path: node.relativePath }} as a file`}
               >
                 <FileText className="size-3.5" aria-hidden />
                 <T>Open as file</T>
@@ -142,7 +142,7 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
                           ? "hover:bg-accent/60 hover:text-foreground"
                           : "cursor-not-allowed opacity-50",
                       )}
-                      aria-label={gt("Open {label} as a task", { label: node.label })}
+                      aria-label={gt`Open ${{ label: node.label }} as a task`}
                     >
                       <ListTodo className="size-3.5" aria-hidden />
                       <T>Open as task</T>
@@ -173,11 +173,7 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
                     <button
                       type="button"
                       onClick={() => props.onSelectTicket(blocker.id)}
-                      aria-label={gt("Go to ticket {ordinal}. {label}, {status}", {
-                        ordinal: blocker.ordinal,
-                        label: blocker.label,
-                        status: starMapTicketStatusText(blocker, messages),
-                      })}
+                      aria-label={gt`Go to ticket ${{ ordinal: blocker.ordinal }}. ${{ label: blocker.label }}, ${{ status: starMapTicketStatusText(blocker, messages) }}`}
                       className={cn(
                         "max-w-full truncate rounded-full border border-border/60 px-2 py-0.5 text-xs",
                         blocker.status === "resolved" || blocker.status === "out_of_scope"
@@ -217,7 +213,7 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
           </>
         ) : (
           <p className="px-4 py-3 text-xs text-muted-foreground">
-            {fileQuery.isPending ? gt("Loading ticket…") : gt("No ticket content.")}
+            {fileQuery.isPending ? gt`Loading ticket…` : gt`No ticket content.`}
           </p>
         )}
       </div>

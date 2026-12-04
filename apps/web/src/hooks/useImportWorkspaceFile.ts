@@ -22,8 +22,8 @@ export function workspaceFileErrorMessage(error: unknown): string {
     if (diagnostic.line === undefined) return diagnostic.message;
     const { message, line, column } = diagnostic;
     return column === undefined
-      ? m(msg("{message} (line {line})", { message, line }))
-      : m(msg("{message} (line {line}, column {column})", { message, line, column }));
+      ? m(msg`${{ message }} (line ${{ line }})`)
+      : m(msg`${{ message }} (line ${{ line }}, column ${{ column }})`);
   }
   return error instanceof Error ? error.message : m(msg("Could not use the workspace file."));
 }
@@ -67,9 +67,7 @@ export function useImportWorkspaceFile() {
       toastManager.add({
         type: "info",
         title: m(
-          msg("This folder is also used by {projects}", {
-            projects: overlapping.projects.map((candidate) => candidate.title).join(", "),
-          }),
+          msg`This folder is also used by ${{ projects: overlapping.projects.map((candidate) => candidate.title).join(", ") }}`,
         ),
         description: overlapping.path,
       });

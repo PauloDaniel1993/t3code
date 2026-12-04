@@ -112,7 +112,7 @@ export function NewThreadTaskDialog(props: {
     !isProviderInstancePickerReady(selectedEntry) ||
     !selectedModel ||
     selectedModel.isUnavailable
-      ? gt("Choose an available provider instance and model.")
+      ? gt`Choose an available provider instance and model.`
       : null);
 
   async function submit() {
@@ -177,7 +177,7 @@ export function NewThreadTaskDialog(props: {
                 <Input
                   value={draft.title}
                   maxLength={TASK_TITLE_MAX_LENGTH}
-                  placeholder={deriveTaskTitle(draft) || gt("Taken from the task prompt")}
+                  placeholder={deriveTaskTitle(draft) || gt`Taken from the task prompt`}
                   onChange={(event) =>
                     setDraft((current) => ({ ...current, title: event.target.value }))
                   }
@@ -194,9 +194,7 @@ export function NewThreadTaskDialog(props: {
                   autoFocus
                   value={draft.prompt}
                   aria-invalid={draftProblem !== null && draft.prompt.length > 0}
-                  placeholder={gt(
-                    "Inventory every provider handler and report the ones without tests.",
-                  )}
+                  placeholder={gt`Inventory every provider handler and report the ones without tests.`}
                   onChange={(event) =>
                     setDraft((current) => ({ ...current, prompt: event.target.value }))
                   }
@@ -294,7 +292,7 @@ export function NewThreadTaskDialog(props: {
             <T>Cancel</T>
           </Button>
           <Button type="submit" form={formId} disabled={problem !== null || submitting}>
-            {submitting ? gt("Requesting…") : gt("Request task")}
+            {submitting ? gt`Requesting…` : gt`Request task`}
           </Button>
         </DialogFooter>
       </DialogPopup>

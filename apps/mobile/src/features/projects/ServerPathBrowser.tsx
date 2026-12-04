@@ -77,13 +77,11 @@ export function ServerPathBrowser(props: {
   return (
     <>
       <SectionTitle>
-        {props.includeWorkspaceFiles
-          ? gt("Browse folders and workspace files")
-          : gt("Browse folders")}
+        {props.includeWorkspaceFiles ? gt`Browse folders and workspace files` : gt`Browse folders`}
       </SectionTitle>
       {!fileAccess.canReadFiles && !fileAccess.isPending ? (
         <ErrorBanner
-          message={fileAccess.error ?? gt("This connection cannot browse host folders.")}
+          message={fileAccess.error ?? gt`This connection cannot browse host folders.`}
         />
       ) : null}
       {browseState.error ? <ErrorBanner message={browseState.error} /> : null}

@@ -76,8 +76,8 @@ export function workspaceFileErrorMessage(error: unknown): string {
     const { message, line, column } = diagnostic;
     if (line === undefined) return message;
     return column === undefined
-      ? m(msg("{message} (line {line})"), { message, line })
-      : m(msg("{message} (line {line}, column {column})"), { message, line, column });
+      ? m(msg`${{ message }} (line ${{ line }})`)
+      : m(msg`${{ message }} (line ${{ line }}, column ${{ column }})`);
   }
   return error instanceof Error ? error.message : m(msg("Could not use the workspace file."));
 }

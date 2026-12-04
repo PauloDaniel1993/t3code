@@ -9,6 +9,7 @@ import * as ComposerTrigger from "@t3tools/shared/composerTrigger";
 import * as FreshSession from "./freshSessionArms";
 import * as ComposerSendLogic from "./composerSend.logic";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
+import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { ProviderInteractionMode } from "@t3tools/contracts";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import * as Model from "@t3tools/shared/model";
@@ -110,6 +111,7 @@ export function createSendHarness(
   const resetCursorState = vi.fn<(...args: unknown[]) => void>();
   const setThreadError = vi.fn<(...args: unknown[]) => void>();
   const base = {
+    input: { workspaceMissing: false },
     ...DraftStore,
     ...ComposerLogic,
     ...ContextReferences,
@@ -142,6 +144,7 @@ export function createSendHarness(
     prepareTurnAttachments,
     resolveMultipleModelTargets,
     restoreComposerDraft,
+    encodeComposerContextFragment,
     readPendingEnvironmentChange: () => null,
     readEnvironmentPresentation: (id: ScopedThreadRef["environmentId"]) => ({
       serverConfig: (
@@ -190,7 +193,7 @@ export function createSendHarness(
     },
     activeProjectDefaultModelSelection: null,
     activeProjectIsScratch: false,
-    isGitRepo: true,
+    knownIsGitRepo: true,
     readWorktreeBaseBranch: () => undefined,
     activeThreadBranch: "main",
     activeThreadKey: routeThreadKey,

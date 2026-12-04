@@ -1,4 +1,4 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { plural, part, msg, T, useGT, useMessages } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useParams } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -105,7 +105,7 @@ export interface StarMapPanelProps {
 
 function ticketStatusText(node: WayfinderNode, resolve: MessageResolver): string {
   const status = starMapTicketStatusText(node, resolve);
-  return node.isFrontier ? resolve(msg("{status} · frontier", { status })) : status;
+  return node.isFrontier ? resolve(msg`${{ status }} · frontier`) : status;
 }
 
 /** Blockers that still block: resolved or ruled-out blockers no longer hold a ticket back. */
@@ -128,13 +128,9 @@ function ticketAriaLabel(
   const status = ticketStatusText(node, resolve);
   return blockers.length > 0
     ? resolve(
-        msg("{label}, {status}, blocked by {blockers}", {
-          label: node.label,
-          status,
-          blockers: blockers.map((blocker) => blocker.label).join(", "),
-        }),
+        msg`${{ label: node.label }}, ${{ status }}, blocked by ${{ blockers: blockers.map((blocker) => blocker.label).join(", ") }}`,
       )
-    : resolve(msg("{label}, {status}", { label: node.label, status }));
+    : resolve(msg`${{ label: node.label }}, ${{ status }}`);
 }
 
 function LintList(props: { lints: ReadonlyArray<WayfinderLint> }) {
@@ -213,14 +209,14 @@ function TicketList(props: {
   }, [props.selectedTicketId]);
 
   return (
-    <ul aria-label={gt("Tickets")} className="space-y-0.5 p-2" ref={listRef}>
+    <ul aria-label={gt`Tickets`} className="space-y-0.5 p-2" ref={listRef}>
       {ordered.map((node) => {
         const selected = node.id === props.selectedTicketId;
         return (
           <li key={node.id} className="flex items-center gap-1">
             <Checkbox
-              aria-label={gt("Start {label} as a task", { label: node.label })}
-              title={node.isFrontier ? gt("Start as a task") : gt("Only ready tickets can start")}
+              aria-label={gt`Start ${{ label: node.label }} as a task`}
+              title={node.isFrontier ? gt`Start as a task` : gt`Only ready tickets can start`}
               disabled={!node.isFrontier}
               checked={node.isFrontier && props.checkedTicketIds.has(node.id)}
               onCheckedChange={() => props.onToggleChecked(node.id)}
@@ -371,7 +367,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [isStartingTasks, setIsStartingTasks] = useState(false);
   const startInFlightRef = useRef(false);
-  const startUnavailable = taskUnavailable ?? (thread === null ? gt("Open a thread first.") : null);
+  const startUnavailable = taskUnavailable ?? (thread === null ? gt`Open a thread first.` : null);
   // The thread's agent creates the tasks: it reads the map for each ticket's
   // complexity tier and the model that tier runs on, which the client cannot.
   const startTicketsAsTasks = async (tickets: ReadonlyArray<StarMapGraphNode>) => {
@@ -427,10 +423,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
           toastManager.add({
             type: "success",
             title: m(
-              msg(
-                "Sent {count, plural, one {{count} ticket} other {{count} tickets}} to this thread",
-                { count: tickets.length },
-              ),
+              msg`Sent ${plural({ count: tickets.length }, { one: part`${{ count: tickets.length }} ticket`, other: part`${{ count: tickets.length }} tickets` })} to this thread`,
             ),
             description: m(
               msg("Its agent starts one task per ticket and picks each model by complexity."),
@@ -672,20 +665,14 @@ export default function StarMapPanel(props: StarMapPanelProps) {
     dispatch({ type: "escape" });
   };
 
-  let headerTitle = gt("Maps", { $context: "noun, wayfinder maps" });
+  let headerTitle = gt({ context: "noun, wayfinder maps" })`Maps`;
   let headerMeta: string | null =
     snapshot !== null
-      ? gt("{count, plural, one {{count} map} other {{count} maps}}", {
-          count: snapshot.maps.length,
-        })
+      ? gt`${plural({ count: snapshot.maps.length }, { one: part`${{ count: snapshot.maps.length }} map`, other: part`${{ count: snapshot.maps.length }} maps` })}`
       : null;
   if (state.level !== "maps" && selectedMap !== null) {
     headerTitle = selectedMap.title;
-    headerMeta = gt("{frontier} frontier · {open} open · {resolved} resolved", {
-      frontier: selectedMap.counts.frontier,
-      open: selectedMap.counts.open,
-      resolved: selectedMap.counts.resolved,
-    });
+    headerMeta = gt`${{ frontier: selectedMap.counts.frontier }} frontier · ${{ open: selectedMap.counts.open }} open · ${{ resolved: selectedMap.counts.resolved }} resolved`;
   }
   if (state.level === "ticket" && selectedNode !== null) {
     headerTitle = selectedNode.label;
@@ -750,14 +737,14 @@ export default function StarMapPanel(props: StarMapPanelProps) {
         {(
           [
             {
-              label: gt("Start {count} selected", { count: checkedTickets.length }),
+              label: gt`Start ${{ count: checkedTickets.length }} selected`,
               tickets: checkedTickets,
-              hint: gt("Start the selected tickets as tasks in parallel"),
+              hint: gt`Start the selected tickets as tasks in parallel`,
             },
             {
-              label: gt("Start all ready ({count})", { count: readyTickets.length }),
+              label: gt`Start all ready (${{ count: readyTickets.length }})`,
               tickets: readyTickets,
-              hint: gt("Start every ready ticket as a task in parallel"),
+              hint: gt`Start every ready ticket as a task in parallel`,
             },
           ] as const
         ).map((action, index) => {
@@ -766,9 +753,9 @@ export default function StarMapPanel(props: StarMapPanelProps) {
           const reason =
             startUnavailable ??
             (action.tickets.length === 0
-              ? gt("No ready tickets to start.")
+              ? gt`No ready tickets to start.`
               : isStartingTasks
-                ? gt("Sending the tickets…")
+                ? gt`Sending the tickets…`
                 : action.hint);
           const reasonId = `${startReasonId}-${index}`;
           return (
@@ -835,13 +822,8 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                       />
                       <span className="truncate">
                         {checkedTickets.length > 0
-                          ? gt(
-                              "{count, plural, one {{count} ticket} other {{count} tickets}} · {selected} selected",
-                              { count: graph.nodes.length, selected: checkedTickets.length },
-                            )
-                          : gt("{count, plural, one {{count} ticket} other {{count} tickets}}", {
-                              count: graph.nodes.length,
-                            })}
+                          ? gt`${plural({ count: graph.nodes.length }, { one: part`${{ count: graph.nodes.length }} ticket`, other: part`${{ count: graph.nodes.length }} tickets` })} · ${{ selected: checkedTickets.length }} selected`
+                          : gt`${plural({ count: graph.nodes.length }, { one: part`${{ count: graph.nodes.length }} ticket`, other: part`${{ count: graph.nodes.length }} tickets` })}`}
                       </span>
                     </button>
                     {startActions}
@@ -870,10 +852,8 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                               type="button"
                               aria-label={
                                 showAllLinks
-                                  ? gt("Show dependency backbone")
-                                  : gt("Show all dependency links, {count} hidden", {
-                                      count: hiddenLinkCount,
-                                    })
+                                  ? gt`Show dependency backbone`
+                                  : gt`Show all dependency links, ${{ count: hiddenLinkCount }} hidden`
                               }
                               aria-pressed={showAllLinks}
                               onClick={() => setShowAllLinks((current) => !current)}
@@ -888,10 +868,8 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                         />
                         <TooltipPopup side="bottom">
                           {showAllLinks
-                            ? gt("Show dependency backbone")
-                            : gt("Show all dependency links ({count} hidden)", {
-                                count: hiddenLinkCount,
-                              })}
+                            ? gt`Show dependency backbone`
+                            : gt`Show all dependency links (${{ count: hiddenLinkCount }} hidden)`}
                         </TooltipPopup>
                       </Tooltip>
                     ) : null}
@@ -900,7 +878,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                         render={
                           <button
                             type="button"
-                            aria-label={gt("Reset map view")}
+                            aria-label={gt`Reset map view`}
                             onClick={() => rendererRef.current?.fitToContent()}
                             className="flex size-7 items-center justify-center rounded-md border border-border/60 bg-background/80 text-muted-foreground backdrop-blur-xs hover:text-foreground"
                           >
@@ -943,7 +921,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
   } else {
     body = (
       <ul
-        aria-label={gt("Maps", { $context: "noun, wayfinder maps" })}
+        aria-label={gt({ context: "noun, wayfinder maps" })`Maps`}
         className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2"
       >
         {snapshot.maps.map((map) => {
@@ -955,27 +933,15 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                 data-wayfinder-map-complete={complete ? "" : undefined}
                 aria-label={
                   complete
-                    ? gt("{title}, {total} tickets, {frontier} frontier, done", {
-                        title: map.title,
-                        total: map.counts.total,
-                        frontier: map.counts.frontier,
-                      })
-                    : gt("{title}, {total} tickets, {frontier} frontier", {
-                        title: map.title,
-                        total: map.counts.total,
-                        frontier: map.counts.frontier,
-                      })
+                    ? gt`${{ title: map.title }}, ${{ total: map.counts.total }} tickets, ${{ frontier: map.counts.frontier }} frontier, done`
+                    : gt`${{ title: map.title }}, ${{ total: map.counts.total }} tickets, ${{ frontier: map.counts.frontier }} frontier`
                 }
                 onClick={() => dispatch({ type: "selectMap", mapId: map.id })}
                 className="flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-accent/60"
               >
                 <span className="text-sm font-medium text-foreground">{map.title}</span>
                 <span className="text-xs text-muted-foreground">
-                  {gt("{total} tickets · {frontier} frontier · {resolved} resolved", {
-                    total: map.counts.total,
-                    frontier: map.counts.frontier,
-                    resolved: map.counts.resolved,
-                  })}
+                  {gt`${{ total: map.counts.total }} tickets · ${{ frontier: map.counts.frontier }} frontier · ${{ resolved: map.counts.resolved }} resolved`}
                 </span>
                 {complete ? (
                   <span className="mt-1.5 flex w-full items-center gap-1 border-t border-border/60 pt-1.5 text-xs font-medium text-success">
@@ -1005,7 +971,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
         {state.level !== "maps" ? (
           <button
             type="button"
-            aria-label={state.level === "ticket" ? gt("Back to map") : gt("Back to maps")}
+            aria-label={state.level === "ticket" ? gt`Back to map` : gt`Back to maps`}
             onClick={() => dispatch({ type: "back" })}
             className="flex h-6 shrink-0 items-center gap-0.5 rounded-md pl-0.5 pr-1.5 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground"
           >
@@ -1024,7 +990,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
             render={
               <button
                 type="button"
-                aria-label={isReloading ? gt("Reloading map") : gt("Reload map")}
+                aria-label={isReloading ? gt`Reloading map` : gt`Reload map`}
                 disabled={isReloading}
                 onClick={handleReloadMap}
                 className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
@@ -1034,13 +1000,13 @@ export default function StarMapPanel(props: StarMapPanelProps) {
             }
           />
           <TooltipPopup side="bottom">
-            {isReloading ? gt("Reloading map") : gt("Reload map")}
+            {isReloading ? gt`Reloading map` : gt`Reload map`}
           </TooltipPopup>
         </Tooltip>
         {state.level === "map" && selectedMap !== null ? (
           <div
             role="group"
-            aria-label={gt("Star map view")}
+            aria-label={gt`Star map view`}
             className="flex shrink-0 items-center gap-0.5 rounded-md border border-border/60 p-0.5"
           >
             {(["map", "list"] as const).map((option) => (
@@ -1057,8 +1023,8 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                 )}
               >
                 {option === "map"
-                  ? gt("map", { $context: "noun, wayfinder map view" })
-                  : gt("list", { $context: "noun, ticket list view" })}
+                  ? gt({ context: "noun, wayfinder map view" })`map`
+                  : gt({ context: "noun, ticket list view" })`list`}
               </button>
             ))}
           </div>
@@ -1075,7 +1041,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
           </p>
           <button
             type="button"
-            aria-label={gt("Dismiss notification")}
+            aria-label={gt`Dismiss notification`}
             onClick={() => dispatch({ type: "dismissNotice" })}
             className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground"
           >
@@ -1087,9 +1053,7 @@ export default function StarMapPanel(props: StarMapPanelProps) {
         <details className="shrink-0 border-b border-border/60 px-3 py-2">
           <summary className="cursor-pointer select-none text-xs text-muted-foreground">
             <TriangleAlert className="mr-1 inline size-3.5" aria-hidden />
-            {gt("{count, plural, one {{count} map warning} other {{count} map warnings}}", {
-              count: visibleLints.length,
-            })}
+            {gt`${plural({ count: visibleLints.length }, { one: part`${{ count: visibleLints.length }} map warning`, other: part`${{ count: visibleLints.length }} map warnings` })}`}
           </summary>
           <div className="mt-1">
             <LintList lints={visibleLints} />

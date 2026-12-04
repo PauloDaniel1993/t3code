@@ -30,7 +30,7 @@ export function WorkspaceFileImportDialog(props: {
   return (
     <WorkspaceFilePickerDialog
       {...props}
-      title={gt("Import workspace file")}
+      title={gt`Import workspace file`}
       onSelect={async (path) => {
         let projectId: ProjectId;
         if (linkExisting) {
@@ -62,9 +62,7 @@ export function WorkspaceFileImportDialog(props: {
       {plainProjects.length ? (
         <div className="space-y-2">
           <Button size="sm" variant="link" onClick={() => setLinkExisting(!linkExisting)}>
-            {linkExisting
-              ? gt("Import as a new project instead")
-              : gt("Link existing project instead")}
+            {linkExisting ? gt`Import as a new project instead` : gt`Link existing project instead`}
           </Button>
           {linkExisting ? (
             <>
@@ -82,11 +80,11 @@ export function WorkspaceFileImportDialog(props: {
                   )
                 }
               >
-                <SelectTrigger size="sm" aria-label={gt("Existing project to link")}>
+                <SelectTrigger size="sm" aria-label={gt`Existing project to link`}>
                   <SelectValue>
                     {() =>
                       plainProjects.find((project) => project.id === linkProjectId)?.title ??
-                      gt("Choose a project")
+                      gt`Choose a project`
                     }
                   </SelectValue>
                 </SelectTrigger>

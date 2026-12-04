@@ -8,8 +8,9 @@ import {
   OrchestratorMcpProviderCapability,
   OrchestratorMcpScheduleTaskInput,
   OrchestratorMcpScheduledTask,
-  OrchestratorMcpUpdateScheduledTaskInput,
+  OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadWaitResult,
+  OrchestratorMcpUpdateScheduledTaskInput,
 } from "./orchestratorMcp.ts";
 
 const decodeProviderCapability = Schema.decodeSync(OrchestratorMcpProviderCapability);
@@ -114,6 +115,28 @@ describe("orchestrator MCP contracts", () => {
         diagnostic: { ...diagnostic, code: "future-diagnostic" },
       }).diagnostic,
     ).toBeUndefined();
+  });
+
+  it("preserves Unicode whitespace in thread import branch names", () => {
+    const schema = Schema.Struct({
+      branch: OrchestratorMcpThreadImportInput.fields.branch,
+      bundle: OrchestratorMcpThreadImportInput.fields.bundle,
+    });
+    const request = {
+      branch: "\u00a0topic\u00a0",
+      bundle: {
+        attachmentId: "bundle",
+        branch: "\u00a0topic\u00a0",
+        tip: "a".repeat(40),
+        snapshot: "b".repeat(40),
+      },
+    };
+    expect(Schema.encodeSync(schema)(request)).toEqual(request);
+    expect(Schema.decodeSync(schema)(request)).toEqual(request);
+
+    const unicodeWhitespaceOnly = { branch: "\u00a0" };
+    expect(Schema.encodeSync(schema)(unicodeWhitespaceOnly)).toEqual(unicodeWhitespaceOnly);
+    expect(Schema.decodeSync(schema)(unicodeWhitespaceOnly)).toEqual(unicodeWhitespaceOnly);
   });
 
   it("decodes cross-provider delegated task requests and durable results", () => {

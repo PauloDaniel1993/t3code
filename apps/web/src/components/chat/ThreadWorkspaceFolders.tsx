@@ -95,7 +95,7 @@ function WorkspaceFileRecovery({
   return (
     <div className="mx-2 my-2 rounded-lg border border-warning/30 p-2 text-2xs">
       <p className="font-medium text-warning">
-        {gt("Workspace file {state}", { state: project.workspaceFileStatus?.state ?? "" })}
+        {gt`Workspace file ${{ state: project.workspaceFileStatus?.state ?? "" }}`}
       </p>
       <p className="mt-1 text-muted-foreground">
         {project.workspaceFileStatus?.diagnostics[0]?.message}
@@ -125,7 +125,7 @@ function WorkspaceFileRecovery({
           }}
         >
           <Input
-            aria-label={gt("Workspace file path on this environment")}
+            aria-label={gt`Workspace file path on this environment`}
             value={path}
             disabled={busy}
             onChange={(event) => setPath(event.target.value)}

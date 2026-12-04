@@ -91,12 +91,12 @@ export function ProjectWorkspaceFileSettings({
       <SettingsSection
         title={
           project.environmentLabel
-            ? gt("Workspace · {environment}", { environment: project.environmentLabel })
-            : gt("Workspace")
+            ? gt`Workspace · ${{ environment: project.environmentLabel }}`
+            : gt`Workspace`
         }
       >
         <SettingsRow
-          title={linked ? gt("Workspace file") : gt("Workspace folder")}
+          title={linked ? gt`Workspace file` : gt`Workspace folder`}
           description={project.workspaceFile ?? project.workspaceRoot}
           control={
             <div className="flex flex-wrap gap-2">
@@ -146,14 +146,14 @@ export function ProjectWorkspaceFileSettings({
           <div className="space-y-3 px-4 pb-4 text-sm">
             <p role="status">
               {!enabled
-                ? gt("Workspace-file support is disabled on this environment.")
+                ? gt`Workspace-file support is disabled on this environment.`
                 : status
                   ? status.state === "ok"
-                    ? gt("Up to date")
-                    : gt("Workspace file {state}", { state: status.state })
-                  : gt("Checking workspace file…")}
+                    ? gt`Up to date`
+                    : gt`Workspace file ${{ state: status.state }}`
+                  : gt`Checking workspace file…`}
               {status?.liveDetection === false
-                ? gt(" · Live detection unavailable. Refresh to check for changes.")
+                ? gt` · Live detection unavailable. Refresh to check for changes.`
                 : ""}
             </p>
             {status?.diagnostics.map((diagnostic) => (
@@ -189,35 +189,31 @@ export function ProjectWorkspaceFileSettings({
                   <li key={folder.path ?? folder.uri}>
                     <span className="font-medium">
                       {folder.name}
-                      {index === 0 ? gt(" · Primary") : ""}
+                      {index === 0 ? gt` · Primary` : ""}
                     </span>
                     <p className="break-all text-xs text-muted-foreground">
                       {folder.path ?? folder.uri}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {!enabled
-                        ? gt("Availability checks are disabled")
+                        ? gt`Availability checks are disabled`
                         : folder.uri
-                          ? gt("Remote ({description}), not available here", {
-                              description: folder.remoteDescription ?? gt("remote folder"),
-                            })
+                          ? gt`Remote (${{ description: folder.remoteDescription ?? gt`remote folder` }}), not available here`
                           : folder.availability === "unavailable"
                             ? index === 0
-                              ? gt("Primary folder unavailable")
+                              ? gt`Primary folder unavailable`
                               : folder.unavailableReason === "missing"
-                                ? gt("Missing on disk")
+                                ? gt`Missing on disk`
                                 : folder.unavailableReason === "not-directory"
-                                  ? gt("Not a folder on disk")
-                                  : gt("Unavailable")
+                                  ? gt`Not a folder on disk`
+                                  : gt`Unavailable`
                             : folder.availability === "available"
-                              ? gt("Available")
-                              : gt("Checking availability…")}
+                              ? gt`Available`
+                              : gt`Checking availability…`}
                     </p>
                     {others.length ? (
                       <p className="text-xs text-muted-foreground">
-                        {gt("This folder is also used by {projects}", {
-                          projects: others.map((other) => other.title).join(", "),
-                        })}
+                        {gt`This folder is also used by ${{ projects: others.map((other) => other.title).join(", ") }}`}
                       </p>
                     ) : null}
                   </li>
@@ -237,7 +233,7 @@ export function ProjectWorkspaceFileSettings({
           environmentId={project.environmentId}
           initialPath={project.workspaceFile ?? ensureBrowseDirectoryPath(project.workspaceRoot)}
           cwd={project.workspaceRoot}
-          title={linked ? gt("Relink workspace file") : gt("Link workspace file")}
+          title={linked ? gt`Relink workspace file` : gt`Link workspace file`}
           onOpenChange={setPickerOpen}
           onSelect={changeLink}
         />

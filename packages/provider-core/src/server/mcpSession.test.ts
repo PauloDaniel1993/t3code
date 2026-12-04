@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  T3_CODE_ORCHESTRATION_SECTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
 import { withAgentDeviceEnvironment } from "./mcpSession.ts";
@@ -51,10 +51,26 @@ describe("MCP-enabled provider instructions", () => {
     expect(prompt).toContain("pending request tools answer questions only");
     expect(prompt).toContain("later completions from that turn no longer wake it");
     expect(t3OrchestrationSystemPrompt(false, false)).toBeUndefined();
-    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
-      expect(Buffer.byteLength(section, "utf8")).toBeLessThan(4_000);
-    }
   });
+
+  it.each([true, false])(
+    "fits the instruction budget with native agents available: %s",
+    (native) => {
+      const sections = t3CodeOrchestrationSections(native);
+      for (const section of sections) {
+        expect(Buffer.byteLength(section, "utf8")).toBeLessThan(4_000);
+      }
+
+      const instructions = sections.join("\n\n");
+      if (native) {
+        expect(instructions).toContain("Use native agents when explicitly requested");
+        expect(instructions).toContain("`spawn_agent`");
+      } else {
+        expect(instructions).toContain("Use T3 tasks for all delegation");
+        expect(instructions).not.toContain("`spawn_agent`");
+      }
+    },
+  );
 
   it("delivers task routing to ACP sessions without rewriting native slash commands", () => {
     const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;

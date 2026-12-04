@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 export type { VcsBranchStatus };
 export type RunWorkspaceActionInput = VcsRunWorkspaceActionInput & {
@@ -148,7 +148,7 @@ export function workspaceBranchState(
 
 export function workspaceActionOutcomeText(
   result: VcsRunWorkspaceActionResult["results"][number],
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ) {
   switch (result.outcome._tag) {
     case "completed":
@@ -156,10 +156,8 @@ export function workspaceActionOutcomeText(
     case "failed":
       return result.outcome.message;
     case "drifted":
-      return resolve(msg("Paused: switch back to {branch}"), {
-        branch: result.outcome.expectedBranch,
-      });
+      return resolve(msg`Paused: switch back to ${{ branch: result.outcome.expectedBranch }}`);
     case "unavailable":
-      return resolve(msg("Unavailable: {reason}"), { reason: result.outcome.reason });
+      return resolve(msg`Unavailable: ${{ reason: result.outcome.reason }}`);
   }
 }

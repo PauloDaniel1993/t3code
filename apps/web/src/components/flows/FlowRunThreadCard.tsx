@@ -162,7 +162,7 @@ function FlowRunResult({
   const finals = flowResultStepRuns(snapshot);
   if (finals.length === 0) return null;
   return (
-    <section aria-label={gt("Flow run result")} className="flex flex-col gap-3">
+    <section aria-label={gt`Flow run result`} className="flex flex-col gap-3">
       <h3 className="text-xs font-medium text-muted-foreground">
         <T>Result</T>
       </h3>
@@ -235,7 +235,7 @@ export function FlowRunThreadCard({
   if (!page)
     return (
       <section
-        aria-label={gt("Flow run")}
+        aria-label={gt`Flow run`}
         className="max-h-80 shrink-0 overflow-auto border-b border-border p-3"
       >
         <div className="flex items-center justify-between gap-2">
@@ -255,7 +255,7 @@ export function FlowRunThreadCard({
   const startedAt = Date.parse(summary.startedAt ?? summary.createdAt);
   return (
     <section
-      aria-label={gt("Flow run")}
+      aria-label={gt`Flow run`}
       className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-6 px-4 py-6"
     >
       <header className="flex items-start justify-between gap-3">
@@ -263,11 +263,8 @@ export function FlowRunThreadCard({
           <h2 className="truncate text-base font-semibold">{summary.flowTitle}</h2>
           <p className="text-xs text-muted-foreground">
             {summary.finishedAt
-              ? gt("Flow run {runNumber} · took {duration}", {
-                  runNumber: summary.runNumber,
-                  duration: formatDuration(Date.parse(summary.finishedAt) - startedAt),
-                })
-              : gt("Flow run {runNumber}", { runNumber: summary.runNumber })}
+              ? gt`Flow run ${{ runNumber: summary.runNumber }} · took ${{ duration: formatDuration(Date.parse(summary.finishedAt) - startedAt) }}`
+              : gt`Flow run ${{ runNumber: summary.runNumber }}`}
           </p>
           <FlowRunActions environmentId={threadRef.environmentId} summary={summary} />
         </div>
@@ -276,7 +273,7 @@ export function FlowRunThreadCard({
         </Button>
       </header>
       <FlowRunResult environmentId={threadRef.environmentId} snapshot={snapshot} />
-      <section aria-label={gt("Step runs")} className="flex flex-col gap-3">
+      <section aria-label={gt`Step runs`} className="flex flex-col gap-3">
         <h3 className="text-xs font-medium text-muted-foreground">
           <T>Steps</T>
         </h3>

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Context from "effect/Context";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -159,6 +160,7 @@ const dependencies = Layer.mergeAll(
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-workspace-file-" })),
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(NodeServices.layer),
 );
 

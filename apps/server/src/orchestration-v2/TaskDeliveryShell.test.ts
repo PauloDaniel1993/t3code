@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -24,7 +25,10 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { layer, ProjectionStoreV2, threadShellFromProjection } from "./ProjectionStore.ts";
 import { taskDeliveryFromSubagents, withTaskDeliveryWatermarks } from "./TaskDeliveryShell.ts";
 
-const TestLayer = layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+const TestLayer = layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+);
 const now = DateTime.makeUnsafe("2026-09-29T00:00:00Z");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const threadId = ThreadId.make("parent");
@@ -241,7 +245,10 @@ it.effect(
     const persistence = SqlitePersistence.layerFromPath(
       NodePath.join(tempDir, "statev2.sqlite"),
     ).pipe(Layer.provide(NodeServices.layer));
-    const testLayer = layer.pipe(Layer.provideMerge(persistence));
+    const testLayer = layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provideMerge(persistence),
+    );
     return Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const store = yield* ProjectionStoreV2;

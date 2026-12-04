@@ -65,6 +65,8 @@ import {
   layerWithOptions as workerLayer,
 } from "./EffectWorker.ts";
 
+import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
+
 const configLayer = ServerConfiguration.layerTest(process.cwd(), {
   prefix: "t3-attachment-protections-",
 });
@@ -102,6 +104,7 @@ const testLayer = Layer.mergeAll(
   configLayer,
   WorkspacePaths.layer,
   WorkspacePreviewRevisions.layer,
+  Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
   Layer.mock(ProjectFaviconResolver)({ resolvePath: () => Effect.die("unused favicon") }),
   Layer.mock(NativeAppIconResolver)({ resolve: () => Effect.die("unused icon") }),
   AssetSigner.layer.pipe(

@@ -1,7 +1,7 @@
 import { isProviderNativeSubagentThread, type OrchestrationV2Subagent } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import { arrayElementsEqual } from "./entities.ts";
@@ -266,10 +266,7 @@ export function resolveSidebarTaskState(
   }
 }
 
-export function sidebarTaskStatusWord(
-  state: SidebarTaskState,
-  resolve: MFunctionType = mFallback,
-): string {
+export function sidebarTaskStatusWord(state: SidebarTaskState, resolve: M = mFallback): string {
   return state === "queued" || state === "running"
     ? resolve(msg("Running"))
     : state === "finished"
@@ -321,7 +318,7 @@ export function formatSidebarTaskStatus(
   thread: Thread,
   task: OrchestrationV2Subagent | undefined,
   nowMs: number,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   const state = resolveSidebarTaskState(thread, task);
   const elapsed = formatSidebarTaskElapsed(thread, task, nowMs);
@@ -332,10 +329,10 @@ export function formatSidebarTaskStatus(
         ? resolve(msg("Working"))
         : sidebarTaskStatusWord(state, resolve);
   if (elapsed === "") return label;
-  if (state === "finished") return resolve(msg("Done in {elapsed}", { elapsed }));
-  if (state === "failed") return resolve(msg("Failed after {elapsed}", { elapsed }));
-  if (state === "cancelled") return resolve(msg("Cancelled after {elapsed}", { elapsed }));
-  return resolve(msg("{label} · {elapsed}", { label, elapsed }));
+  if (state === "finished") return resolve(msg`Done in ${{ elapsed }}`);
+  if (state === "failed") return resolve(msg`Failed after ${{ elapsed }}`);
+  if (state === "cancelled") return resolve(msg`Cancelled after ${{ elapsed }}`);
+  return resolve(msg`${{ label }} · ${{ elapsed }}`);
 }
 
 export function sidebarTaskCountLabel(tasks: number, agents: number): string {

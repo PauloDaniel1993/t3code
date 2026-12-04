@@ -30,7 +30,7 @@ export function WorkspaceFoldersChip(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Workspace folders, {count}", { count })}
+      accessibilityLabel={gt`Workspace folders, ${{ count }}`}
       hitSlop={10}
       className="flex-row items-center gap-1 px-2"
       onPress={(event) => {
@@ -104,10 +104,7 @@ function ActiveWorkspaceBranchHint(props: {
         }
       >
         {hint.drifted
-          ? gt("· {drifted}/{total} drifted", {
-              drifted: hint.total - hint.agreed,
-              total: hint.total,
-            })
+          ? gt`· ${{ drifted: hint.total - hint.agreed }}/${{ total: hint.total }} drifted`
           : `· ${hint.agreed}/${hint.total}`}
       </Text>
     </View>

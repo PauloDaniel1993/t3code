@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EventId,
   MessageId,
@@ -30,6 +31,7 @@ import { v2Projection } from "../../../../packages/client-runtime/src/state/orch
 import { createQuestionHistoryProjector } from "../../../../packages/client-runtime/src/state/threadRequests.ts";
 
 const stores = Layer.merge(eventStoreLayer, projectionLayer).pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provide(SqlitePersistence.layerMemory),
 );
 const testLayer = Layer.merge(

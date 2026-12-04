@@ -17,7 +17,7 @@ import {
   workspaceActionOutcomeText,
 } from "@t3tools/client-runtime/state/vcs";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { T, Var, msg, useGT, useMessages } from "gt-react";
+import { plural, part, T, Var, msg, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, GitBranchIcon, FileDiffIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useOpenLink } from "../../browser/useOpenLink";
@@ -146,13 +146,13 @@ export function WorkspaceVersionControl(props: {
     ) - changed.length;
   const stateMessage =
     props.thread === null
-      ? gt("Start the thread to run workspace actions.")
+      ? gt`Start the thread to run workspace actions.`
       : !ready
-        ? gt("Waiting for repository status.")
+        ? gt`Waiting for repository status.`
         : branch.drifted > 0
-          ? gt("Batch actions paused. Switch drifted repositories back to their expected branches.")
+          ? gt`Batch actions paused. Switch drifted repositories back to their expected branches.`
           : available.some((value) => !value)
-            ? gt("Unavailable repositories are excluded from batch actions.")
+            ? gt`Unavailable repositories are excluded from batch actions.`
             : null;
   const run = async (action: VcsWorkspaceAction) => {
     if (actionDisabled || !appAtomRegistry.get(actionPermissionAtom)) return;
@@ -237,20 +237,19 @@ export function WorkspaceVersionControl(props: {
         <ThreadDetailsControl
           disabled={!canSwitchBranch || busy || !thread.worktrees?.length}
           onClick={() => setBranchOpen(true)}
-          aria-label={gt("Switch shared branch")}
+          aria-label={gt`Switch shared branch`}
         >
           <GitBranchIcon className="size-3.5" />
           <span className="min-w-0 flex-1 truncate text-left">
             {checkouts.length === 0
-              ? gt("No Git repositories")
-              : gt("{branch} · {count, plural, one {{count} repo} other {{count} repos}}", {
+              ? gt`No Git repositories`
+              : gt`${{
                   branch: ready
                     ? members.length > 0
                       ? branch.branch
-                      : gt("No available Git repositories")
-                    : gt("Loading branches…"),
-                  count: checkouts.length,
-                })}
+                      : gt`No available Git repositories`
+                    : gt`Loading branches…`,
+                }} · ${plural({ count: checkouts.length }, { one: part`${{ count: checkouts.length }} repo`, other: part`${{ count: checkouts.length }} repos` })}`}
           </span>
           <ChevronDownIcon className="size-3" />
         </ThreadDetailsControl>
@@ -262,13 +261,7 @@ export function WorkspaceVersionControl(props: {
         >
           <FileDiffIcon className="size-3.5" />
           <span className="flex-1 text-left">
-            {gt(
-              "{files} files changed across {repos, plural, one {{repos} repo} other {{repos} repos}}",
-              {
-                files: changed.length,
-                repos: changedRepos,
-              },
-            )}
+            {gt`${{ files: changed.length }} files changed across ${plural({ repos: changedRepos }, { one: part`${{ repos: changedRepos }} repo`, other: part`${{ repos: changedRepos }} repos` })}`}
           </span>
           <span className="font-mono text-2xs">
             <span className="text-success">+{totals.insertions}</span>{" "}
@@ -278,19 +271,14 @@ export function WorkspaceVersionControl(props: {
       ) : null}
       {showChanges && outsideChanges > 0 ? (
         <p className="px-2 py-1 text-2xs text-muted-foreground">
-          {gt(
-            "+{count} changed {count, plural, one {file} other {files}} outside available workspace folders. Commit all includes these files.",
-            {
-              count: outsideChanges,
-            },
-          )}
+          {gt`+${{ count: outsideChanges }} changed ${plural({ count: outsideChanges }, { one: "file", other: "files" })} outside available workspace folders. Commit all includes these files.`}
         </p>
       ) : null}
       {showChanges && changesOpen ? (
         <div className="px-3 py-2 text-2xs">
           {changed.length === 0 ? (
             <p className="text-muted-foreground">
-              {ready ? gt("No working tree changes.") : gt("Loading changes…")}
+              {ready ? gt`No working tree changes.` : gt`Loading changes…`}
             </p>
           ) : (
             changed.map((file) => (
@@ -378,7 +366,7 @@ export function WorkspaceVersionControl(props: {
         </div>
       ) : null}
       {results.length ? (
-        <ul className="px-2 py-1 text-2xs" aria-label={gt("Workspace action results")}>
+        <ul className="px-2 py-1 text-2xs" aria-label={gt`Workspace action results`}>
           {results.map((result) => (
             <li
               key={result.repositoryRoot}
@@ -433,24 +421,20 @@ export function WorkspaceVersionControl(props: {
                     )}
                   >
                     {!available[index]
-                      ? gt("Unavailable · excluded from actions")
+                      ? gt`Unavailable · excluded from actions`
                       : status
                         ? [
-                            ...(showBranch ? [status.refName ?? gt("Detached HEAD")] : []),
+                            ...(showBranch ? [status.refName ?? gt`Detached HEAD`] : []),
                             ...(showChanges
-                              ? [
-                                  gt("{files} files changed", {
-                                    files: status.workingTree.files.length,
-                                  }),
-                                ]
+                              ? [gt`${{ files: status.workingTree.files.length }} files changed`]
                               : []),
                             ...(showBranch && drifted
-                              ? [gt("Drifted", { $context: "repository branch status" })]
+                              ? [gt({ context: "repository branch status" })`Drifted`]
                               : []),
                           ].join(" · ")
                         : statuses[index]?.error
-                          ? gt("Status unavailable")
-                          : gt("Loading status…")}
+                          ? gt`Status unavailable`
+                          : gt`Loading status…`}
                   </p>
                 ) : null}
                 {(showActions || showChanges) && available[index] && props.thread ? (
@@ -501,10 +485,10 @@ export function WorkspaceVersionControl(props: {
             {row.folder.name} ·{" "}
             <Badge variant={row.unavailable ? "warning" : "secondary"} size="sm">
               {row.unavailable
-                ? gt("Unavailable")
-                : gt("Shared", { $context: "adjective, workspace folder shared with the project" })}
+                ? gt`Unavailable`
+                : gt({ context: "adjective, workspace folder shared with the project" })`Shared`}
             </Badge>{" "}
-            {row.unavailable ? row.reason : gt("· not checkpointed")}
+            {row.unavailable ? row.reason : gt`· not checkpointed`}
           </p>
         ))}
       <Dialog
@@ -517,28 +501,24 @@ export function WorkspaceVersionControl(props: {
           <DialogHeader>
             <DialogTitle>
               {pendingAction === "commit"
-                ? gt("Commit all")
+                ? gt`Commit all`
                 : pendingAction === "push"
-                  ? gt("Push all")
-                  : gt("Create PRs")}
+                  ? gt`Push all`
+                  : gt`Create PRs`}
             </DialogTitle>
             <DialogDescription>
               {pendingAction === "commit"
-                ? gt(
-                    "Use one commit message for every repository. Each repository commits independently.",
-                  )
+                ? gt`Use one commit message for every repository. Each repository commits independently.`
                 : pendingAction === "push"
-                  ? gt("Push each available repository on its own branch.")
-                  : gt(
-                      "Open existing pull requests and create missing ones. Each repository runs independently.",
-                    )}
+                  ? gt`Push each available repository on its own branch.`
+                  : gt`Open existing pull requests and create missing ones. Each repository runs independently.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             {pendingAction === "commit" ? (
               <Textarea
-                aria-label={gt("Commit message")}
-                placeholder={gt("Commit message")}
+                aria-label={gt`Commit message`}
+                placeholder={gt`Commit message`}
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
                 disabled={busy}
@@ -555,9 +535,7 @@ export function WorkspaceVersionControl(props: {
                 if (pendingAction) void run(pendingAction);
               }}
             >
-              {busy
-                ? gt("Running…")
-                : gt("Continue", { $context: "verb, proceed with the action" })}
+              {busy ? gt`Running…` : gt({ context: "verb, proceed with the action" })`Continue`}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -581,7 +559,7 @@ export function WorkspaceVersionControl(props: {
           </DialogHeader>
           <DialogPanel>
             <Input
-              aria-label={gt("Find branch")}
+              aria-label={gt`Find branch`}
               value={branchQuery}
               onChange={(event) => setBranchQuery(event.target.value)}
             />
@@ -600,7 +578,7 @@ export function WorkspaceVersionControl(props: {
                     </Button>
                   </div>
                 ))}
-              {branches.isPending ? <p className="text-xs">{gt("Loading branches…")}</p> : null}
+              {branches.isPending ? <p className="text-xs">{gt`Loading branches…`}</p> : null}
               {branches.error ? <p className="text-xs text-destructive">{branches.error}</p> : null}
               {branches.data?.nextCursor != null ? (
                 <Button variant="ghost" size="sm" onClick={branches.loadNext}>

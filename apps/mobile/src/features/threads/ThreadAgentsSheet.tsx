@@ -17,7 +17,7 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
-import { T, useGT, useMessages } from "gt-react-native";
+import { T, useGT, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,7 +34,11 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeAgentOutcomeSummary } from "./NativeAgentOutcomeSummary";
 import { useNativeAgentRollup } from "./use-native-agent-rollup";
 import { deriveThreadAgentsSheetSections } from "./threadAgentsSheetSections";
-import { subagentThreadTarget, type SubagentThreadTarget } from "./threadAgentsPresentation";
+import {
+  orderAgentsSheetRows,
+  subagentThreadTarget,
+  type SubagentThreadTarget,
+} from "./threadAgentsPresentation";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -127,7 +131,7 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
           <T>No agents in this turn.</T>
         </Text>
       ) : (
-        subagents.map((subagent) => {
+        orderAgentsSheetRows(subagents).map((subagent) => {
           const group = workflowGroups.get(subagent.id);
           return group === undefined ? (
             <View key={subagent.id} className="border-b border-border">
@@ -168,10 +172,13 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
       ) : null}
       {hiddenHistoryCount > 0 ? (
         <Text className="pt-3 text-xs text-foreground-muted">
-          {gt(
-            "{count, plural, one {{count} older inactive agent remains in the transcript.} other {{count} older inactive agents remain in the transcript.}}",
+          {gt`${plural(
             { count: hiddenHistoryCount },
-          )}
+            {
+              one: part`${{ count: hiddenHistoryCount }} older inactive agent remains in the transcript.`,
+              other: part`${{ count: hiddenHistoryCount }} older inactive agents remain in the transcript.`,
+            },
+          )}`}
         </Text>
       ) : null}
     </ScrollView>
@@ -179,7 +186,7 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt("Agents")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={gt`Agents`} onClose={() => navigation.goBack()} />
       <ScreenContent>{content}</ScreenContent>
     </View>
   );
@@ -188,7 +195,7 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
 function NativeAgentTurn(props: {
   readonly group: NativeAgentRollupGroup;
   readonly environmentId: EnvironmentId;
-  readonly onOpen: (child: { environmentId: EnvironmentId; threadId: ThreadId }) => void;
+  readonly onOpen: (child: SubagentThreadTarget, title: string | null) => void;
 }) {
   const [override, setOverride] = useState<boolean | null>(null);
   const expanded = override ?? props.group.expandedByDefault;
@@ -258,7 +265,7 @@ function AgentRow(props: {
       <View
         accessible
         className="min-w-0 flex-1"
-        accessibilityHint={gt("Provider-managed agent. Its work appears in the transcript.")}
+        accessibilityHint={gt`Provider-managed agent. Its work appears in the transcript.`}
       >
         {row}
       </View>
@@ -267,10 +274,8 @@ function AgentRow(props: {
         accessibilityRole="link"
         accessibilityHint={
           target.linked === undefined
-            ? gt("Opens this agent's thread")
-            : gt("Opens a read-only view of this agent's thread on {label}", {
-                label: target.linked.label,
-              })
+            ? gt`Opens this agent's thread`
+            : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
         }
         onPress={() => props.onOpen(target, subagent.title)}
         className="min-w-0 flex-1 active:opacity-70"

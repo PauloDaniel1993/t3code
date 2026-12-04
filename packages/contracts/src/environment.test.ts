@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ProjectId } from "./baseSchemas.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { ExecutionEnvironmentDescriptor, RepositoryIdentityLocator } from "./environment.ts";
 import {
   EnvironmentAuthInvalidError,
   EnvironmentInternalError,
@@ -13,6 +13,8 @@ import {
 } from "./environmentHttp.ts";
 
 const decodeDescriptor = Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor);
+const encodeLocator = Schema.encodeUnknownSync(RepositoryIdentityLocator);
+const decodeLocator = Schema.decodeUnknownSync(RepositoryIdentityLocator);
 
 const descriptor = {
   environmentId: "environment-1",
@@ -158,5 +160,13 @@ describe("environment HTTP errors", () => {
     errors.forEach((error, index) => {
       expect(error.message).toContain(details[index]);
     });
+  });
+});
+
+describe("RepositoryIdentityLocator", () => {
+  it.each(["\u00a0", "contrib\u00a0"])("keeps Git remote name %j intact", (remoteName) => {
+    const locator = { source: "git-remote", remoteName, remoteUrl: "https://github.com/a/b.git" };
+    expect(encodeLocator(locator)).toEqual(locator);
+    expect(decodeLocator(locator)).toEqual(locator);
   });
 });

@@ -17,6 +17,7 @@ import {
   type ProviderDriverKind,
   type ProviderInteractionMode,
   type ProviderInstanceId,
+  type ThreadToolOverrides,
   ProjectId,
   type RunId,
   type RuntimeMode,
@@ -72,7 +73,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import type * as Orchestrator from "./Orchestrator.ts";
+import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -125,6 +126,7 @@ export interface ThreadLaunchInput {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
+  readonly toolOverrides?: ThreadToolOverrides;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
@@ -282,6 +284,21 @@ export class ThreadLaunchService extends Context.Service<
     >;
     /** True only when the project's folder is known not to be a Git repository. */
     readonly isNonGitProject: (projectId: ProjectId) => Effect.Effect<boolean>;
+    /**
+     * The repositories a worktree child gets in a project with several: those of the task folder
+     * at `parentWorktreePath`, else the default choice. Fails when that leaves none of them.
+     */
+    readonly childWorktreeRepositories: (input: {
+      readonly projectId: ProjectId;
+      readonly parentWorktreePath: string | null;
+    }) => Effect.Effect<ReadonlyArray<{ readonly path: string }> | undefined, TaskFolderError>;
+    /**
+     * A person's worktree request runs in the folder when the project is a plain folder with no
+     * repository to check out; agents keep the not-a-repository error from `checkWorktreeBase`.
+     */
+    readonly resolveClientWorkspaceStrategy: (
+      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy">,
+    ) => Effect.Effect<ThreadLaunchWorkspaceStrategy>;
     readonly retryPreparation: (
       input: ThreadLaunchPreparationInput,
     ) => Effect.Effect<
@@ -457,7 +474,7 @@ const make = Effect.gen(function* () {
     plan: TaskFolders.TaskFolderPlan | null,
   ) =>
     // Built-in layouts preserve relative paths. A project command may check out a different set.
-    plan === null || plan.usesProjectLayout
+    plan === null || plan.laysOutFolder
       ? Effect.void
       : runtimePolicy
           .requireWorkspaceFolderAccess({
@@ -1093,13 +1110,18 @@ const make = Effect.gen(function* () {
       // A preparation retry keeps the recorded set and its in-flight branch rename.
       // Root launches are bound at creation; late preparation must not undo a handoff.
       if (reused === undefined && input.workspaceStrategy.type !== "root") {
+        const recordedBranch =
+          branch ??
+          (worktreePath === null || boundSet !== null
+            ? null
+            : yield* git.currentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null)));
         yield* Effect.gen(function* () {
           if (boundSet === null) {
             yield* threads.dispatch({
               type: "thread.metadata.update",
               commandId: CommandId.make(`${input.commandId}:workspace`),
               threadId,
-              branch,
+              branch: recordedBranch,
               worktreePath,
             });
           } else {
@@ -1552,18 +1574,18 @@ const make = Effect.gen(function* () {
       return next;
     });
 
+  const holdPreparationWorkspace = (input: PreparationInput, threadId: ThreadId) =>
+    input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined
+      ? setupTracker.holdWorkspace(threadId)
+      : Effect.succeed(Effect.void);
+
   const runPreparation = Effect.fn("ThreadLaunchService.runPreparation")(function* (
     input: PreparationInput,
     threadId: ThreadId,
     runId: RunId | null,
+    releaseWorkspace: Effect.Effect<void>,
   ) {
-    const prepare = Effect.acquireUseRelease(
-      input.workspaceStrategy.type === "worktree"
-        ? setupTracker.holdWorkspace(threadId)
-        : Effect.succeed(Effect.void),
-      (release) => prepareInBackground(input, threadId, runId, release),
-      (release) => release,
-    );
+    const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
     if (
       runId === null ||
       (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined)
@@ -1600,7 +1622,9 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     runId: RunId | null,
   ) {
-    yield* runPreparation(input, threadId, runId).pipe(
+    // Hold before forking, so a message sent once the launch returns sees the pending worktree.
+    const releaseWorkspace = yield* holdPreparationWorkspace(input, threadId);
+    yield* runPreparation(input, threadId, runId, releaseWorkspace).pipe(
       Effect.onError((cause) =>
         failPreparedRun(
           input,
@@ -1610,7 +1634,7 @@ const make = Effect.gen(function* () {
         ),
       ),
       Effect.ignoreCause,
-      Effect.ensuring(releasePreparation(input.commandId)),
+      Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(input.commandId))),
       Effect.forkIn(preparationScope),
     );
   });
@@ -1852,6 +1876,9 @@ const make = Effect.gen(function* () {
                 worktreePath: initialWorktreePath,
                 ...(workspaceFolders === undefined ? {} : { workspaceFolders }),
                 ...(reused === undefined ? {} : { worktrees: reused.worktrees }),
+                ...(input.toolOverrides === undefined
+                  ? {}
+                  : { toolOverrides: input.toolOverrides }),
                 ...(input.importedNativeThread === undefined
                   ? {}
                   : { importedNativeThread: input.importedNativeThread }),
@@ -1953,22 +1980,26 @@ const make = Effect.gen(function* () {
               return yield* releasePreparation(input.commandId);
             }
             const boundWorktreePath = current?.thread.worktreePath ?? null;
-            // A retry prepares the worktree the accepted launch asked for, not the
+            // A retry prepares the workspace the accepted launch asked for, not the
             // retry's own strategy, whose defaults may resolve differently.
             const accepted = current?.runs.find((run) => run.id === runId)?.workspacePreparation;
+            const retryStrategy =
+              Option.isSome(launchReceipt) && accepted?.type === "root"
+                ? accepted
+                : workspaceStrategy;
             const preparationStrategy: ThreadLaunchWorkspaceStrategy =
               Option.isSome(launchReceipt) &&
               (accepted?.type === "worktree" || accepted?.type === "existing_worktree")
                 ? accepted
                 : Option.isSome(launchReceipt) &&
-                    workspaceStrategy.type === "root" &&
+                    retryStrategy.type === "root" &&
                     boundWorktreePath !== null
                   ? {
                       type: "existing_worktree",
                       worktreePath: boundWorktreePath,
-                      branch: workspaceStrategy.branch,
+                      branch: retryStrategy.branch,
                     }
-                  : workspaceStrategy;
+                  : retryStrategy;
             // The thread's link decides, as it does when preparation is retried: a request
             // that reuses a thread names none.
             const { linkOrigin: _requestLinkOrigin, ...preparationInput } = input;
@@ -2004,10 +2035,11 @@ const make = Effect.gen(function* () {
                 : { taskFolderPlan }),
             };
             if (input.awaitPreparation === true) {
-              yield* runPreparation(preparation, threadId, runId).pipe(
-                Effect.interruptible,
-                Effect.ensuring(releasePreparation(input.commandId)),
-              );
+              yield* Effect.acquireUseRelease(
+                holdPreparationWorkspace(preparation, threadId),
+                (release) => runPreparation(preparation, threadId, runId, release),
+                (release) => release,
+              ).pipe(Effect.interruptible, Effect.ensuring(releasePreparation(input.commandId)));
             } else {
               yield* schedulePreparation(preparation, threadId, runId);
             }
@@ -2064,15 +2096,31 @@ const make = Effect.gen(function* () {
   const retryPreparation: ThreadLaunchService["Service"]["retryPreparation"] = Effect.fn(
     "ThreadLaunchService.retryPreparation",
   )(function* (input) {
-    const dispatched = yield* threads.dispatch({
-      type: "prepared-run.retry",
-      commandId: input.commandId,
-      threadId: input.threadId,
-      runId: input.runId,
-    });
-    yield* prepareRun(input);
-    return dispatched;
-  });
+    const retry = yield* setupTracker.trackWorkspaceRetry(input.threadId);
+    const { runs } = yield* threads
+      .getThreadRecords(input.threadId, ["runs"], { runIds: [input.runId] })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new Orchestrator.OrchestratorProjectionError({ threadId: input.threadId, cause }),
+        ),
+      );
+    // The interrupted preparation can still be removing its checkout.
+    if (runs[0]?.status === "interrupted")
+      yield* Effect.raceFirst(setupTracker.awaitWorkspaceRelease(input.threadId), retry.awaitStop);
+    return yield* Effect.gen(function* () {
+      const dispatched = yield* threads
+        .dispatch({
+          type: "prepared-run.retry",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          runId: input.runId,
+        })
+        .pipe(Effect.provideService(WorktreeSetupTracker.WorkspaceRetryStopped, retry.isStopped));
+      yield* prepareRun(input);
+      return dispatched;
+    }).pipe(Effect.uninterruptible);
+  }, Effect.scoped);
 
   const scheduleRunPreparation = Effect.fn("ThreadLaunchService.scheduleRunPreparation")(function* (
     input: ThreadLaunchPreparationInput,
@@ -2121,10 +2169,38 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const resolveClientWorkspaceStrategy: ThreadLaunchService["Service"]["resolveClientWorkspaceStrategy"] =
+    Effect.fn("ThreadLaunchService.resolveClientWorkspaceStrategy")(function* (input) {
+      const strategy = input.workspaceStrategy;
+      if (strategy.type !== "worktree" || (strategy.repositories ?? []).length > 0) return strategy;
+      if (!(yield* isNonGitProject(input.projectId))) return strategy;
+      const taskPlan = yield* taskFolders
+        .plan({ projectId: input.projectId })
+        .pipe(Effect.orElseSucceed(() => undefined));
+      return taskPlan === null ? { type: "root" } : strategy;
+    });
+
+  const childWorktreeRepositories: ThreadLaunchService["Service"]["childWorktreeRepositories"] =
+    Effect.fn("ThreadLaunchService.childWorktreeRepositories")(function* (input) {
+      const parentFolder =
+        input.parentWorktreePath === null
+          ? null
+          : yield* taskFolders.find(input.parentWorktreePath);
+      const repositories = parentFolder?.repositories.map((repository) => ({
+        path: repository.repositoryPath,
+      }));
+      yield* TaskFolders.requireSomeRepository(
+        yield* taskFolders.plan({ projectId: input.projectId, repositories }),
+      );
+      return repositories;
+    });
+
   return ThreadLaunchService.of({
     launch,
     checkWorktreeBase,
     isNonGitProject,
+    childWorktreeRepositories,
+    resolveClientWorkspaceStrategy,
     retryPreparation,
     prepareRun,
   });

@@ -86,32 +86,30 @@ export function ProjectWorkspaceFileSettings(props: {
       <View className="flex-row flex-wrap gap-2">
         {linked ? (
           <Button
-            label={gt("Refresh")}
+            label={gt`Refresh`}
             disabled={busy || !enabled}
             onPress={() => void changeLink(project.workspaceFile!)}
           />
         ) : null}
         {enabled ? (
           <Button
-            label={linked ? gt("Relink…") : gt("Link workspace file…")}
+            label={linked ? gt`Relink…` : gt`Link workspace file…`}
             disabled={busy}
             onPress={startPicker}
           />
         ) : null}
         {linked ? (
           <Button
-            label={gt("Unlink workspace file")}
+            label={gt`Unlink workspace file`}
             disabled={busy}
             tone="text"
             onPress={() =>
               Alert.alert(
-                gt("Unlink workspace file?"),
-                gt(
-                  "Future threads use only the primary folder. Existing threads keep their folders, and conversation history is kept.",
-                ),
+                gt`Unlink workspace file?`,
+                gt`Future threads use only the primary folder. Existing threads keep their folders, and conversation history is kept.`,
                 [
-                  { text: gt("Cancel"), style: "cancel" },
-                  { text: gt("Unlink"), onPress: () => void changeLink(null) },
+                  { text: gt`Cancel`, style: "cancel" },
+                  { text: gt`Unlink`, onPress: () => void changeLink(null) },
                 ],
               )
             }
@@ -126,10 +124,10 @@ export function ProjectWorkspaceFileSettings(props: {
       {picking && enabled ? (
         <View className="gap-3">
           <Text className="text-sm text-foreground-muted">
-            {gt("Workspace file path on {environment}", { environment: environment.label })}
+            {gt`Workspace file path on ${{ environment: environment.label }}`}
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Workspace file path on environment")}
+            accessibilityLabel={gt`Workspace file path on environment`}
             value={path}
             editable={!busy}
             onChangeText={setPath}
@@ -155,12 +153,12 @@ export function ProjectWorkspaceFileSettings(props: {
           />
           <View className="flex-row gap-2">
             <Button
-              label={linked ? gt("Relink workspace file") : gt("Link workspace file")}
+              label={linked ? gt`Relink workspace file` : gt`Link workspace file`}
               disabled={busy || !path.trim()}
               onPress={choosePath}
             />
             <Button
-              label={gt("Cancel")}
+              label={gt`Cancel`}
               disabled={busy}
               tone="text"
               onPress={() => setPicking(false)}

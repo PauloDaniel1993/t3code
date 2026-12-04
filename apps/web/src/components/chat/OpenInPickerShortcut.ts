@@ -71,6 +71,7 @@ export function useOpenFavoriteEditorShortcut({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
   useEffect(() => {
     if (!enabled || remote.mode === "remote-unavailable") return;
+    let active = true;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (
         event.repeat ||
@@ -83,7 +84,7 @@ export function useOpenFavoriteEditorShortcut({
       event.preventDefault();
       const label = editorLabelForPlatform(preferredEditor, navigator.platform);
       void resolveTarget(openInCwd, preferredEditor).then((target) => {
-        if (target === null) return;
+        if (!active || target === null) return;
         if (remote.mode === "remote-links") {
           const url = buildRemoteOpenUrl({
             editor: preferredEditor,
@@ -92,19 +93,22 @@ export function useOpenFavoriteEditorShortcut({
           });
           if (url === undefined) return;
           return openRemoteEditorUrl(url).then((opened) => {
-            if (opened) announce(m(msg("Opened in {editor}", { editor: label })));
+            if (opened) announce(m(msg`Opened in ${{ editor: label }}`));
           });
         }
         return openInEditorMutation({
           environmentId,
           input: { cwd: target, editor: preferredEditor },
         }).then((result) => {
-          if (result._tag === "Success") announce(m(msg("Opened in {editor}", { editor: label })));
+          if (result._tag === "Success") announce(m(msg`Opened in ${{ editor: label }}`));
         });
       });
     };
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", handler);
+    };
   }, [
     enabled,
     environmentId,

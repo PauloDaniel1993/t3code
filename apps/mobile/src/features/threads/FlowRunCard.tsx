@@ -59,10 +59,10 @@ export function FlowRunStatusChip({
   return summary ? (
     <Text
       className="rounded bg-secondary px-2 text-xs text-foreground"
-      accessibilityLabel={gt("Flow run {status}", { status: summary.status.replaceAll("_", " ") })}
+      accessibilityLabel={gt`Flow run ${{ status: summary.status.replaceAll("_", " ") }}`}
     >
       {summary.status === "waiting_approval"
-        ? gt("Needs approval")
+        ? gt`Needs approval`
         : summary.status.replaceAll("_", " ")}
     </Text>
   ) : null;
@@ -88,7 +88,7 @@ export function FlowRunCard({ threadRef }: { threadRef: ScopedThreadRef }) {
   if (!lookup.data) return null;
   if (!detail.data)
     return (
-      <Text className="p-3 text-foreground-muted">{detail.error ?? gt("Loading flow run…")}</Text>
+      <Text className="p-3 text-foreground-muted">{detail.error ?? gt`Loading flow run…`}</Text>
     );
   const snapshot = detail.data;
   if (lookup.data.role === "step_thread")
@@ -103,10 +103,7 @@ export function FlowRunCard({ threadRef }: { threadRef: ScopedThreadRef }) {
         }
       >
         <Text className="p-3 text-primary-text">
-          {gt("Part of {title} · run {number}", {
-            title: snapshot.summary.flowTitle,
-            number: snapshot.summary.runNumber,
-          })}
+          {gt`Part of ${{ title: snapshot.summary.flowTitle }} · run ${{ number: snapshot.summary.runNumber }}`}
         </Text>
       </Pressable>
     );
@@ -135,15 +132,15 @@ function FlowRunDetails({
   return (
     <View className="m-3 gap-2 rounded-xl border border-border-subtle bg-secondary p-3">
       <Text className="font-t3-medium text-foreground">
-        {gt("{title} · Flow run {number}", { title: summary.flowTitle, number: summary.runNumber })}
+        {gt`${{ title: summary.flowTitle }} · Flow run ${{ number: summary.runNumber }}`}
       </Text>
       <Text className="text-sm text-foreground-muted">{summary.status.replaceAll("_", " ")}</Text>
       <Text className="text-xs text-foreground-muted">
-        {gt("Started: {time}", { time: summary.startedAt ?? gt("Not started") })}
+        {gt`Started: ${{ time: summary.startedAt ?? gt`Not started` }}`}
         {"\n"}
-        {gt("Finished: {time}", { time: summary.finishedAt ?? gt("Not finished") })}
+        {gt`Finished: ${{ time: summary.finishedAt ?? gt`Not finished` }}`}
         {"\n"}
-        {gt("Base ref: {ref}", { ref: snapshot.baseRef ?? gt("Unavailable") })}
+        {gt`Base ref: ${{ ref: snapshot.baseRef ?? gt`Unavailable` }}`}
       </Text>
       {summary.error ? (
         <Text className="text-danger-foreground">{summary.error.message}</Text>
@@ -156,7 +153,7 @@ function FlowRunDetails({
       {(summary.status === "cancelled" && summary.startedAt !== null) ||
       ["starting", "running", "waiting_approval"].includes(summary.status) ? (
         <Button
-          label={summary.status === "cancelled" ? gt("Resume") : gt("Stop")}
+          label={summary.status === "cancelled" ? gt`Resume` : gt`Stop`}
           disabled={busy || !(summary.status === "cancelled" ? canResume : canStop)}
           onPress={async () => {
             setBusy(true);
@@ -251,9 +248,7 @@ function FlowStepRow({
           {label ? ` · ${label}` : ""}
         </Text>
         <Text className="text-xs text-foreground-muted">
-          {gt("{status} · attempt {attempt} · {duration}", {
-            status: step.status.replaceAll("_", " "),
-            attempt: step.attempt,
+          {gt`${{ status: step.status.replaceAll("_", " ") }} · attempt ${{ attempt: step.attempt }} · ${{
             duration: step.startedAt
               ? formatDuration(
                   Math.max(
@@ -262,8 +257,8 @@ function FlowStepRow({
                       Date.parse(step.startedAt),
                   ),
                 )
-              : gt("Not started"),
-          })}
+              : gt`Not started`,
+          }}`}
         </Text>
       </Pressable>
       {step.error ? <Text className="text-danger-foreground">{step.error.message}</Text> : null}
@@ -271,7 +266,7 @@ function FlowStepRow({
       ["failed", "interrupted"].includes(step.status) &&
       ["failed", "running"].includes(snapshot.summary.status) ? (
         <Button
-          label={gt("Retry")}
+          label={gt`Retry`}
           disabled={busy || !canRetry}
           onPress={async () => {
             setBusy(true);
@@ -287,8 +282,8 @@ function FlowStepRow({
         <>
           <Text className="text-foreground">{approval.prompt}</Text>
           <TextInput
-            accessibilityLabel={gt("Approval comment (optional)")}
-            placeholder={gt("Comment (optional)")}
+            accessibilityLabel={gt`Approval comment (optional)`}
+            placeholder={gt`Comment (optional)`}
             className="rounded border border-border-subtle p-2 text-foreground"
             value={comment}
             onChangeText={setComment}
@@ -297,12 +292,12 @@ function FlowStepRow({
           />
           <View className="flex-row flex-wrap gap-2">
             <Button
-              label={gt("Approve")}
+              label={gt`Approve`}
               disabled={busy || !canAnswer}
               onPress={() => void answerApproval("approve")}
             />
             <Button
-              label={gt("Reject")}
+              label={gt`Reject`}
               tone="danger"
               disabled={busy || !canAnswer}
               onPress={() => void answerApproval("reject")}

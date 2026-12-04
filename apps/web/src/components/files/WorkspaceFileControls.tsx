@@ -18,9 +18,9 @@ export function WorkspaceFolderPicker(props: {
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="ghost" size="xs" aria-label={gt("Search workspace folder")} />}
+        render={<Button variant="ghost" size="xs" aria-label={gt`Search workspace folder`} />}
       >
-        {selected?.label ?? gt("All folders")}
+        {selected?.label ?? gt`All folders`}
       </MenuTrigger>
       <MenuPopup>
         <MenuRadioGroup

@@ -1,4 +1,4 @@
-import { T, msg, useGT, useMessages } from "gt-react";
+import { T, msg, useGT, useMessages, type Msg } from "gt-react";
 import { FlowPrompt } from "./FlowPrompt";
 import { X } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
@@ -73,15 +73,15 @@ function Field({
   );
 }
 
-const optionLabels: Record<string, string> = {
+const optionLabels: Record<string, string | Msg> = {
   inherit: msg("Inherit flow default"),
   override: msg("Override model"),
   "full-access": msg("Full access"),
   "approval-required": msg("Approval required"),
   "auto-accept-edits": msg("Auto-accept edits"),
-  auto: msg("Auto", { $context: "automatic runtime mode" }),
-  default: msg("Default", { $context: "interaction mode" }),
-  plan: msg("Plan", { $context: "planning interaction mode" }),
+  auto: msg({ context: "automatic runtime mode" })`Auto`,
+  default: msg({ context: "interaction mode" })`Default`,
+  plan: msg({ context: "planning interaction mode" })`Plan`,
   new: msg("New thread"),
   continue: msg("Continue previous step's thread"),
   sameAs: msg("Same thread as step…"),
@@ -93,11 +93,11 @@ const optionLabels: Record<string, string> = {
   gte: msg("at least"),
   contains: msg("contains"),
   isEmpty: msg("is empty"),
-  string: msg("Text", { $context: "input data type" }),
+  string: msg({ context: "input data type" })`Text`,
   number: msg("Number"),
   boolean: msg("Yes/No"),
   "string[]": msg("List of text"),
-  enum: msg("Choice", { $context: "enumerated input data type" }),
+  enum: msg({ context: "enumerated input data type" })`Choice`,
   true: msg("Yes"),
   false: msg("No"),
   worktree: msg("Fresh worktree per run"),
@@ -105,7 +105,7 @@ const optionLabels: Record<string, string> = {
   fail: msg("Stop on failure"),
   all: msg("All conditions"),
   any: msg("Any condition"),
-  not: msg("Not", { $context: "logical negation" }),
+  not: msg({ context: "logical negation" })`Not`,
   comparison: msg("Comparison"),
   success: msg("Success"),
   failure: msg("Failure"),
@@ -312,7 +312,7 @@ export function ConditionForm({
       ) : !comparison ? (
         <>
           <span className="text-2xs font-medium text-muted-foreground">
-            {"all" in value ? gt("All conditions") : gt("Any condition")}
+            {"all" in value ? gt`All conditions` : gt`Any condition`}
           </span>
           {("all" in value ? value.all : value.any).map((condition, index, conditions) => (
             <div key={index} className="border-l border-border/60 pl-2">
@@ -352,7 +352,7 @@ export function ConditionForm({
       ) : (
         <>
           <TextField
-            label={gt("Reference", { $context: "noun, a flow reference" })}
+            label={gt({ context: "noun, a flow reference" })`Reference`}
             fieldPath="ref"
             mono
             value={value.ref}
@@ -360,7 +360,7 @@ export function ConditionForm({
           />
           <div className="grid grid-cols-[9rem_minmax(0,1fr)_9rem] items-end gap-2">
             <Choice
-              label={gt("Operator")}
+              label={gt`Operator`}
               value={value.op}
               values={["eq", "neq", "lt", "lte", "gt", "gte", "contains", "isEmpty"]}
               onChange={(op) => {
@@ -380,12 +380,12 @@ export function ConditionForm({
             {"value" in value && (
               <>
                 <ValueField
-                  label={gt("Value", { $context: "noun, the value used in the condition" })}
+                  label={gt({ context: "noun, the value used in the condition" })`Value`}
                   value={value.value}
                   onChange={(next) => onChange({ ...value, value: next })}
                 />
                 <Choice
-                  label={gt("Type", { $context: "noun, the data type" })}
+                  label={gt({ context: "noun, the data type" })`Type`}
                   value={valueType(value.value)}
                   values={valueTypes}
                   onChange={(type) => onChange({ ...value, value: emptyValue(type) })}
@@ -442,12 +442,12 @@ function OutputFieldsForm({
         return (
           <div key={index} className="grid grid-cols-[minmax(0,1fr)_9rem_24px] items-end gap-2">
             <TextField
-              label={gt("Output name")}
+              label={gt`Output name`}
               value={field.name}
               onChange={(name) => update({ ...field, name })}
             />
             <Choice
-              label={gt("Output type")}
+              label={gt`Output type`}
               value={field.type}
               values={[...valueTypes, "enum"]}
               onChange={(type) => {
@@ -464,7 +464,7 @@ function OutputFieldsForm({
             <Button
               variant="ghost-destructive"
               size="icon-xs"
-              aria-label={gt("Remove output")}
+              aria-label={gt`Remove output`}
               onClick={() => onChange(fields.filter((_, i) => i !== index))}
             >
               <X />
@@ -472,7 +472,7 @@ function OutputFieldsForm({
             {field.type === "enum" && (
               <div className="col-span-full">
                 <TextField
-                  label={gt("Enum values (one per line)")}
+                  label={gt`Enum values (one per line)`}
                   multiline
                   value={field.values.join("\n")}
                   onChange={(next) => update({ ...field, values: next.split("\n") })}
@@ -518,12 +518,12 @@ export function InputFieldsForm({
             className="grid grid-cols-[minmax(0,1fr)_9rem_auto_24px] items-end gap-2"
           >
             <TextField
-              label={gt("Input name")}
+              label={gt`Input name`}
               value={field.name}
               onChange={(name) => update({ ...field, name })}
             />
             <Choice
-              label={gt("Input type")}
+              label={gt`Input type`}
               value={field.type}
               values={valueTypes}
               onChange={(type) => {
@@ -539,7 +539,7 @@ export function InputFieldsForm({
               }}
             />
             <Choice
-              label={gt("Required")}
+              label={gt`Required`}
               value={String(field.required ?? false)}
               values={["true", "false"]}
               onChange={(next) => update({ ...field, required: next === "true" })}
@@ -547,7 +547,7 @@ export function InputFieldsForm({
             <Button
               variant="ghost-destructive"
               size="icon-xs"
-              aria-label={gt("Remove input")}
+              aria-label={gt`Remove input`}
               onClick={() => onChange(fields.filter((_, i) => i !== index))}
             >
               <X />
@@ -559,12 +559,12 @@ export function InputFieldsForm({
               <CollapsiblePanel>
                 <div className="flex flex-col gap-2 py-2">
                   <TextField
-                    label={gt("Input description")}
+                    label={gt`Input description`}
                     value={field.description ?? ""}
                     onChange={(description) => update({ ...field, description })}
                   />
                   <Choice
-                    label={gt("Has default")}
+                    label={gt`Has default`}
                     value={String(field.default !== undefined)}
                     values={["true", "false"]}
                     onChange={(next) => {
@@ -582,7 +582,7 @@ export function InputFieldsForm({
                   />
                   {field.default !== undefined && (
                     <ValueField
-                      label={gt("Default value")}
+                      label={gt`Default value`}
                       value={field.default}
                       onChange={(value) => update(inputWithDefault(field, value))}
                     />
@@ -622,7 +622,7 @@ export function ModelFields({
         <T>Agent defaults</T>
       </FlowSection>
       <Choice
-        label={gt("Override model")}
+        label={gt`Override model`}
         value={String(!!value)}
         values={["true", "false"]}
         onChange={(next) =>
@@ -660,7 +660,7 @@ export function AgentModes({
   return (
     <>
       <Choice
-        label={gt("Runtime mode")}
+        label={gt`Runtime mode`}
         value={value.runtimeMode ?? "inherit"}
         values={["inherit", ...RuntimeMode.literals]}
         onChange={(mode) =>
@@ -677,7 +677,7 @@ export function AgentModes({
         }
       />
       <Choice
-        label={gt("Interaction mode")}
+        label={gt`Interaction mode`}
         value={value.interactionMode ?? "inherit"}
         values={["inherit", "default", "plan"]}
         onChange={(mode) =>
@@ -716,10 +716,10 @@ export function StepForm({
   return (
     <FieldErrors value={errors}>
       <div className="flex flex-col gap-3">
-        <Field label={gt("Step id")} fieldPath="id" error={idError}>
+        <Field label={gt`Step id`} fieldPath="id" error={idError}>
           <Input
             size="compact"
-            aria-label={gt("Step id")}
+            aria-label={gt`Step id`}
             value={id}
             onChange={(event) => setId(event.target.value)}
             onBlur={commitId}
@@ -734,7 +734,7 @@ export function StepForm({
         {step.kind === "agent" && (
           <>
             <Field
-              label={gt("Prompt", { $context: "noun, instruction sent to the agent" })}
+              label={gt({ context: "noun, instruction sent to the agent" })`Prompt`}
               fieldPath="prompt"
             >
               <FlowPrompt
@@ -753,7 +753,7 @@ export function StepForm({
             <ModelFields value={step.model} onChange={(model) => onChange({ ...step, model })} />
             <AgentModes value={step} onChange={(modes) => onChange({ ...step, ...modes })} />
             <Choice
-              label={gt("Thread", { $context: "noun, conversation thread" })}
+              label={gt({ context: "noun, conversation thread" })`Thread`}
               value={typeof step.thread === "object" ? "sameAs" : (step.thread ?? "new")}
               values={["new", "continue", "sameAs"]}
               onChange={(thread) =>
@@ -770,7 +770,7 @@ export function StepForm({
             />
             {typeof step.thread === "object" && (
               <TextField
-                label={gt("Share thread with")}
+                label={gt`Share thread with`}
                 fieldPath="thread.sameAs"
                 value={step.thread.sameAs}
                 onChange={(sameAs) => onChange({ ...step, thread: { sameAs } })}
@@ -785,7 +785,7 @@ export function StepForm({
         {step.kind === "command" && (
           <>
             <TextField
-              label={gt("Command", { $context: "noun, shell command" })}
+              label={gt({ context: "noun, shell command" })`Command`}
               fieldPath="command"
               multiline
               value={step.command}
@@ -803,7 +803,7 @@ export function StepForm({
                 className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_24px] items-end gap-2"
               >
                 <TextField
-                  label={gt("Environment variable")}
+                  label={gt`Environment variable`}
                   mono
                   value={name}
                   onChange={(next) => {
@@ -820,14 +820,14 @@ export function StepForm({
                   }}
                 />
                 <TextField
-                  label={gt("Environment value {name}", { name })}
+                  label={gt`Environment value ${{ name }}`}
                   value={value}
                   onChange={(next) => onChange({ ...step, env: { ...step.env, [name]: next } })}
                 />
                 <Button
                   size="icon-xs"
                   variant="ghost-destructive"
-                  aria-label={gt("Remove environment variable")}
+                  aria-label={gt`Remove environment variable`}
                   onClick={() => {
                     const env = { ...step.env };
                     delete env[name];
@@ -850,15 +850,15 @@ export function StepForm({
               <T>Add environment variable</T>
             </Button>
             <TextField
-              label={gt("Working directory")}
+              label={gt`Working directory`}
               fieldPath="cwd"
               value={step.cwd ?? ""}
               onChange={(cwd) => onChange({ ...step, cwd: cwd || undefined })}
             />
             <TextField
-              label={gt("Timeout", { $context: "noun, time limit" })}
+              label={gt({ context: "noun, time limit" })`Timeout`}
               fieldPath="timeoutMs"
-              hint={gt("ms · default 10 min")}
+              hint={gt`ms · default 10 min`}
               value={step.timeoutMs === undefined ? "" : String(step.timeoutMs)}
               onChange={(value) =>
                 onChange({ ...step, timeoutMs: value === "" ? undefined : Number(value) })
@@ -868,7 +868,7 @@ export function StepForm({
         )}
         {step.kind === "approval" && (
           <TextField
-            label={gt("Approval prompt")}
+            label={gt`Approval prompt`}
             fieldPath="prompt"
             multiline
             value={step.prompt}
@@ -878,7 +878,7 @@ export function StepForm({
         {step.kind === "loop" && (
           <>
             <NumberField
-              label={gt("Maximum iterations")}
+              label={gt`Maximum iterations`}
               fieldPath="maxIterations"
               value={step.maxIterations}
               onChange={(maxIterations) => onChange({ ...step, maxIterations })}
@@ -889,26 +889,26 @@ export function StepForm({
         {step.kind === "map" && (
           <>
             <TextField
-              label={gt("Iterate over")}
+              label={gt`Iterate over`}
               fieldPath="over"
               value={step.over}
               onChange={(over) => onChange({ ...step, over })}
             />
             <NumberField
-              label={gt("Concurrency")}
+              label={gt`Concurrency`}
               fieldPath="concurrency"
               value={step.concurrency ?? 1}
               onChange={(concurrency) => onChange({ ...step, concurrency })}
             />
             <NumberField
-              label={gt("Maximum items")}
+              label={gt`Maximum items`}
               fieldPath="maxItems"
               value={step.maxItems ?? 50}
               onChange={(maxItems) => onChange({ ...step, maxItems })}
             />
             <Choice
-              label={gt("On item failure")}
-              labels={{ fail: gt("Stop the flow"), continue: gt("Continue other items") }}
+              label={gt`On item failure`}
+              labels={{ fail: gt`Stop the flow`, continue: gt`Continue other items` }}
               value={step.onItemFailure ?? "fail"}
               values={["fail", "continue"]}
               onChange={(next) =>

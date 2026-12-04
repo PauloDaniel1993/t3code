@@ -178,7 +178,7 @@ function NativePeek({
     <div
       ref={frame}
       role="dialog"
-      aria-label={gt("Agent: {title}", { title: agent.title ?? gt("Agent") })}
+      aria-label={gt`Agent: ${{ title: agent.title ?? gt`Agent` }}`}
       style={position}
       onPointerEnter={keepSidebarTaskPeekOpen}
       onPointerLeave={leaveSidebarTaskPeek}
@@ -189,11 +189,11 @@ function NativePeek({
       className="fixed z-50 w-[22rem] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
     >
       <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-sm font-semibold">{agent.title ?? gt("Agent")}</h2>
+        <h2 className="flex-1 text-sm font-semibold">{agent.title ?? gt`Agent`}</h2>
         <Button
           size="xs"
           variant="ghost"
-          aria-label={gt("Close agent details")}
+          aria-label={gt`Close agent details`}
           onClick={closeSidebarTaskPeek}
         >
           ×
@@ -201,14 +201,14 @@ function NativePeek({
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         {agent.status === "completed"
-          ? gt("Done")
+          ? gt`Done`
           : agent.status === "cancelled" || agent.status === "interrupted"
-            ? gt("Cancelled")
+            ? gt`Cancelled`
             : agent.status === "failed"
-              ? gt("Failed")
+              ? gt`Failed`
               : agent.status === "idle"
-                ? gt("Idle")
-                : gt("Working")}
+                ? gt`Idle`
+                : gt`Working`}
         {elapsed === null ? "" : ` · ${formatDuration(elapsed)}`}
       </p>
       <p className="mt-2 text-xs text-muted-foreground">
@@ -324,7 +324,7 @@ function TaskPeek({
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
-        title: gt("Task action failed"),
+        title: gt`Task action failed`,
         description: String(squashAtomCommandFailure(result)),
       });
     }
@@ -361,7 +361,7 @@ function TaskPeek({
     <div
       ref={frame}
       role="dialog"
-      aria-label={gt("Task: {title}", { title: shell.title })}
+      aria-label={gt`Task: ${{ title: shell.title }}`}
       style={position}
       onPointerEnter={keepSidebarTaskPeekOpen}
       onPointerLeave={leaveSidebarTaskPeek}
@@ -379,7 +379,7 @@ function TaskPeek({
         <Button
           variant="ghost"
           size="xs"
-          aria-label={gt("Close task details")}
+          aria-label={gt`Close task details`}
           onClick={closeSidebarTaskPeek}
         >
           ×
@@ -390,10 +390,10 @@ function TaskPeek({
         <div className="mt-2 flex gap-2 text-xs text-muted-foreground">
           <span>
             {task.createdBy === "agent"
-              ? gt("✦ agent")
+              ? gt`✦ agent`
               : task.createdBy === "user"
-                ? gt("you")
-                : gt("system")}
+                ? gt`you`
+                : gt`system`}
           </span>
           <span>
             <T>prompt-only context</T>
@@ -411,12 +411,12 @@ function TaskPeek({
       {task?.completionDelivery ? (
         <p className="mt-3 text-xs text-muted-foreground">
           {sidebarTaskWasReturned(task)
-            ? gt("↩ Returned results to the parent thread")
+            ? gt`↩ Returned results to the parent thread`
             : task.completionDelivery.state === "disposed"
-              ? gt("Result delivery stopped")
+              ? gt`Result delivery stopped`
               : task.completionDelivery.state === "acknowledged"
-                ? gt("Result read by the parent agent")
-                : gt("Result delivery pending")}
+                ? gt`Result read by the parent agent`
+                : gt`Result delivery pending`}
         </p>
       ) : null}
       <div className="mt-3 flex gap-2">
@@ -481,7 +481,7 @@ function TaskPeek({
           }}
         >
           <textarea
-            aria-label={gt("Steer task")}
+            aria-label={gt`Steer task`}
             value={text}
             onChange={(event) => setText(event.target.value)}
             className="min-w-0 flex-1 rounded-md border border-input bg-background p-2 text-xs"
@@ -490,7 +490,7 @@ function TaskPeek({
             type="submit"
             size="xs"
             disabled={busy || text.trim() === ""}
-            aria-label={gt("Send task steering")}
+            aria-label={gt`Send task steering`}
           >
             <T>Send</T>
           </Button>

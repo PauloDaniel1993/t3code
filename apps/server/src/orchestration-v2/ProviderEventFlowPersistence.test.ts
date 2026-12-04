@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import {
@@ -33,6 +34,7 @@ import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 const driver = ProviderDriverKind.make("codex");
 
 const stores = Layer.merge(eventStoreLayer, projectionStoreLayer).pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provide(SqlitePersistence.layerMemory),
 );
 const sink = eventSinkLayer.pipe(

@@ -39,20 +39,20 @@ function ChangedFileRow(props: { readonly target: ScopedThreadRef; readonly file
       <Pressable
         className="min-h-12 justify-center"
         accessibilityRole="button"
-        accessibilityLabel={gt("Show diff for {path}", { path: file.displayPath })}
+        accessibilityLabel={gt`Show diff for ${{ path: file.displayPath }}`}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
       >
         <Text className="font-t3-medium">{file.displayPath}</Text>
         <Text className="text-xs text-foreground-muted">
           +{file.insertions} / −{file.deletions}
-          {file.folderLabel === null ? gt(" · Outside workspace folders") : ""}
+          {file.folderLabel === null ? gt` · Outside workspace folders` : ""}
         </Text>
       </Pressable>
       {expanded ? (
         <Text selectable className="text-xs font-t3-mono">
-          {patch.error ?? source?.diff ?? gt("Loading diff…")}
-          {source?.truncated ? gt("\nPreview exceeds the size limit.") : ""}
+          {patch.error ?? source?.diff ?? gt`Loading diff…`}
+          {source?.truncated ? gt`\nPreview exceeds the size limit.` : ""}
         </Text>
       ) : null}
     </View>
@@ -91,8 +91,8 @@ export function WorkspaceChangesSheet({
       <AppBar
         title={
           selectedFolder
-            ? gt("{folder} changes", { folder: selectedFolder.folder.name })
-            : gt("Workspace changes")
+            ? gt`${{ folder: selectedFolder.folder.name }} changes`
+            : gt`Workspace changes`
         }
         onBack={() => navigation.goBack()}
       />
@@ -117,14 +117,14 @@ export function WorkspaceChangesSheet({
           ListEmptyComponent={
             <Text className="p-4 text-foreground-muted">
               {!workspace.thread
-                ? gt("Loading workspace…")
+                ? gt`Loading workspace…`
                 : loading
-                  ? gt("Loading changes…")
+                  ? gt`Loading changes…`
                   : !summary.known
-                    ? gt("Repository status unavailable. Refresh Version Control and try again.")
+                    ? gt`Repository status unavailable. Refresh Version Control and try again.`
                     : selectedFolder?.unavailable
                       ? selectedFolder.reason
-                      : gt("No working tree changes")}
+                      : gt`No working tree changes`}
             </Text>
           }
         />

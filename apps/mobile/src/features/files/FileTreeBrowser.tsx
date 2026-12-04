@@ -95,7 +95,7 @@ const FileTreeRow = function FileTreeRow(props: {
       {node.kind === "directory" && props.expanded && props.loading ? (
         <AppActivityIndicator
           size="small"
-          accessibilityLabel={gt("Loading {name}", { name: node.name })}
+          accessibilityLabel={gt`Loading ${{ name: node.name }}`}
         />
       ) : null}
     </Pressable>
@@ -276,7 +276,7 @@ export function FileTreeBrowser(props: {
               </Text>
               <View className="mt-3">
                 <Button
-                  label={gt("Try again")}
+                  label={gt`Try again`}
                   tone="secondary"
                   onPress={props.onRefresh}
                   disabled={props.isPending}
@@ -288,14 +288,14 @@ export function FileTreeBrowser(props: {
           ) : (
             <>
               <Text className="text-sm font-t3-bold text-foreground">
-                {props.chooseFolder ? gt("Choose a workspace folder") : gt("No files found")}
+                {props.chooseFolder ? gt`Choose a workspace folder` : gt`No files found`}
               </Text>
               <Text className="mt-1 text-xs leading-normal text-foreground-muted">
                 {props.searchQuery.trim().length > 0
-                  ? gt("Try a different search.")
+                  ? gt`Try a different search.`
                   : props.chooseFolder
-                    ? gt("Select a folder to browse its files, or search across all folders.")
-                    : gt("The workspace is empty.")}
+                    ? gt`Select a folder to browse its files, or search across all folders.`
+                    : gt`The workspace is empty.`}
               </Text>
             </>
           )}

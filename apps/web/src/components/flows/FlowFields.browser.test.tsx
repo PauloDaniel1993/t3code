@@ -21,6 +21,7 @@ vi.mock(import("../../state/attachments"), async (original) => {
   const allowed = Atom.make(true);
   return {
     attachmentEnvironment: {
+      ...attachmentEnvironment,
       createUploadUrl: {
         ...attachmentEnvironment.createUploadUrl,
         permissionAtom: () => allowed,

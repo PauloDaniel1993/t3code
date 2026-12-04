@@ -4,6 +4,6 @@ import type { MessageResolver } from "~/i18n/messages";
 
 export function flowInputTypeHint(field: FlowInput, resolve: MessageResolver) {
   return field.required
-    ? resolve(msg("{type} · required"), { type: field.type })
-    : resolve(msg("{type} · optional"), { type: field.type });
+    ? resolve(msg`${{ type: field.type }} · required`)
+    : resolve(msg`${{ type: field.type }} · optional`);
 }

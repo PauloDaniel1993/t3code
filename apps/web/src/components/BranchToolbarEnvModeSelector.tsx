@@ -12,7 +12,7 @@ import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
-import { T, msg, useGT, useMessages } from "gt-react";
+import { T, msg, useGT, useMessages, plural, part, n } from "gt-react";
 import { m as resolveMessage } from "../i18n/messages";
 
 import {
@@ -73,20 +73,22 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   const m = useMessages();
   const workspacePath = displayMode === "panel" ? (activeWorktreePath ?? workspaceRoot) : null;
   const workspaceDisplayName = workspacePath ? fileBasename(workspacePath) : null;
-  const workspaceKind = activeWorktreePath ? gt("Worktree") : gt("Project folder");
+  const workspaceKind = activeWorktreePath ? gt`Worktree` : gt`Project folder`;
   const groupedLabel =
     repositoryCount === undefined
       ? undefined
       : worktreeDisabledReason &&
           !activeWorktreePath &&
           (effectiveEnvMode === "worktree" || forceNewWorktree)
-        ? gt("Worktree unavailable")
-        : gt("{workspace} · {count, plural, one {# repo} other {# repos}}", {
+        ? gt`Worktree unavailable`
+        : gt`${{
             workspace: activeWorktreePath
-              ? gt("Worktree")
+              ? gt`Worktree`
               : resolveEnvModeLabel(forceNewWorktree ? "worktree" : effectiveEnvMode, m),
-            count: repositoryCount,
-          });
+          }} · ${plural(
+            { count: repositoryCount },
+            { one: part`${n} repo`, other: part`${n} repos` },
+          )}`;
   const composerFloatingLayerProps = useComposerMenuProps();
   const shortcutLabel = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
@@ -190,7 +192,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         </ComposerContextLabel>
         {displayMode === "panel" && repositoryCount === undefined ? (
           <span className="shrink-0 text-3xs font-normal text-muted-foreground/70">
-            {forceNewWorktree ? gt("Worktree") : workspaceKind}
+            {forceNewWorktree ? gt`Worktree` : workspaceKind}
           </span>
         ) : null}
       </span>
@@ -202,7 +204,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         side={displayMode === "panel" ? "left" : "top"}
         label={
           forceNewWorktree
-            ? gt("Each model starts in its own worktree.")
+            ? gt`Each model starts in its own worktree.`
             : (workspacePath ??
               activeWorktreePath ??
               resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
@@ -231,7 +233,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             <ThreadDetailsControl
               part="select"
               render={<SelectPrimitive.Trigger />}
-              aria-label={gt("Workspace")}
+              aria-label={gt`Workspace`}
               onMouseDownCapture={stopContextMenuMouseDown}
               onContextMenu={handleWorkspaceContextMenu}
             />
@@ -239,7 +241,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             <ComposerSelectControl
               size="xs"
               className="min-w-0 shrink"
-              aria-label={gt("Workspace")}
+              aria-label={gt`Workspace`}
               data-composer-shortcut="composer.workspace"
               data-composer-context-control
               onMouseDownCapture={stopContextMenuMouseDown}
@@ -276,7 +278,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         </ComposerContextLabel>
         {displayMode === "panel" && repositoryCount === undefined ? (
           <span className="shrink-0 text-3xs font-normal text-muted-foreground/70">
-            {effectiveEnvMode === "worktree" && !activeWorktreePath ? gt("Create") : workspaceKind}
+            {effectiveEnvMode === "worktree" && !activeWorktreePath ? gt`Create` : workspaceKind}
           </span>
         ) : null}
       </SharedTooltipTrigger>

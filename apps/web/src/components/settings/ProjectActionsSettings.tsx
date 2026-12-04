@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
+import { scopedSettingsTargetMember } from "./scopedSettings";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { EnvironmentId, type T3ProjectFileScript } from "@t3tools/contracts";
 import {
@@ -42,7 +43,6 @@ export function ProjectActionsSettings() {
   const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
   const { environments } = useEnvironments();
-  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const representativeConfig = target
     ? environments.find((environment) => environment.environmentId === target.environmentId)
         ?.serverConfig
@@ -57,16 +57,13 @@ export function ProjectActionsSettings() {
   const [request, setRequest] = useState<
     (ProjectScriptEditorRequest & { folderScopeOwner: string | undefined }) | null
   >(null);
-  const memberById = new Map(
-    isProjectScope ? scope.members.map((member) => [member.id, member]) : [],
-  );
   const { saving, persist, submit } = useProjectScriptSettings(
     targets.flatMap((candidate) => {
       const environment = environments.find(
         (entry) => entry.environmentId === candidate.environmentId,
       );
       if (!environment?.serverConfig) return [];
-      const member = candidate.projectId ? memberById.get(candidate.projectId) : undefined;
+      const member = scopedSettingsTargetMember(scope, candidate);
       return [
         {
           environmentId: candidate.environmentId,
@@ -78,12 +75,12 @@ export function ProjectActionsSettings() {
     }),
   );
 
-  const representativeMember = target?.projectId ? memberById.get(target.projectId) : undefined;
+  const representativeMember = target ? scopedSettingsTargetMember(scope, target) : undefined;
   const folderScopeOwner = representativeMember
     ? `${representativeMember.environmentId}:${representativeMember.id}`
     : undefined;
   const canUseFolderScope =
-    isProjectScope &&
+    (scope.kind === "project" || scope.kind === "checkout") &&
     scope.environmentId !== null &&
     scope.members.length === 1 &&
     targets.length === 1;
@@ -138,31 +135,33 @@ export function ProjectActionsSettings() {
       autoOpenPreview: fileScript.previewUrl ? (fileScript.autoOpenPreview ?? false) : false,
       folderPath: importFolderPath ?? null,
     };
-    const result = await submit(null, payload);
+    let createdScriptId: string | undefined;
+    const result = await submit(null, payload, (id) => {
+      createdScriptId = id;
+    });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setRequest({
         scriptId: null,
         folderScopeOwner,
         initial: payload,
+        ...(createdScriptId ? { createdScriptId } : {}),
         error:
           error instanceof Error
             ? (thrownErrorMessage(error, m) ?? error.message)
-            : gt("Failed to import action."),
+            : gt`Failed to import action.`,
       });
     }
   };
 
   return (
-    <SettingsSection id="project-actions" title={gt("Actions")}>
+    <SettingsSection id="project-actions" title={gt`Actions`}>
       <SettingsRow
         serverScoped
         settingKeys={["defaultProjectScripts"]}
         mixed={mixed}
-        title={gt("Actions")}
-        description={gt(
-          "Commands that run in this project's checkout or its worktree, with optional shortcuts.",
-        )}
+        title={gt`Actions`}
+        description={gt`Commands that run in this project's checkout or its worktree, with optional shortcuts.`}
         onResetOverride={() => void persist(() => null)}
         control={
           <div className="flex flex-wrap items-center gap-1.5">
@@ -177,10 +176,10 @@ export function ProjectActionsSettings() {
                   )
                 }
               >
-                <SelectTrigger size="sm" aria-label={gt("Import actions from folder")}>
+                <SelectTrigger size="sm" aria-label={gt`Import actions from folder`}>
                   <SelectValue>
                     {selectedImportFolder?.label ??
-                      (importFolderPath ? gt("Unavailable folder") : gt("Primary folder"))}
+                      (importFolderPath ? gt`Unavailable folder` : gt`Primary folder`)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -266,10 +265,8 @@ export function ProjectActionsSettings() {
       />
       {mixed ? (
         <SettingsRow
-          title={gt("Different actions across checkouts")}
-          description={gt(
-            "Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.",
-          )}
+          title={gt`Different actions across checkouts`}
+          description={gt`Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.`}
         />
       ) : (
         <ProjectActionsList
@@ -284,10 +281,8 @@ export function ProjectActionsSettings() {
       )}
       {t3File.status === "invalid" ? (
         <SettingsRow
-          title={gt("t3.json is invalid")}
-          description={gt(
-            "A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.",
-          )}
+          title={gt`t3.json is invalid`}
+          description={gt`A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.`}
           className="text-warning"
         />
       ) : null}
@@ -298,16 +293,16 @@ export function ProjectActionsSettings() {
           request={request}
           scripts={scripts}
           folders={folders}
-          onSubmit={(id, input) => {
+          onSubmit={(id, input, onActionCreated, retryingCreation) => {
             if (
               input.folderPath &&
               (!canUseFolderScope || request?.folderScopeOwner !== folderScopeOwner)
             ) {
               return Promise.reject(
-                new Error("Choose one checkout before saving an action with a folder scope."),
+                new Error(gt`Choose one checkout before saving an action with a folder scope.`),
               );
             }
-            return submit(id, input);
+            return submit(id, input, onActionCreated, retryingCreation);
           }}
           onDelete={(id) =>
             void persist((current) => current.filter((script) => script.id !== id), id, null)

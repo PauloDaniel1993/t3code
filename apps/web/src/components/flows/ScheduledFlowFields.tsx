@@ -42,7 +42,7 @@ export function ScheduledFlowFields({
   };
   return (
     <div className="flex flex-col gap-3">
-      <Field label={gt("Flow", { $context: "noun, project automation" })}>
+      <Field label={gt({ context: "noun, project automation" })`Flow`}>
         <Select
           value={value?.flowId ?? ""}
           onValueChange={(id) => {
@@ -50,9 +50,9 @@ export function ScheduledFlowFields({
             if (entry?.validation.valid) onChange({ flowId: entry.flowId, inputs: {} });
           }}
         >
-          <SelectTrigger aria-label={gt("Flow", { $context: "noun, project automation" })}>
+          <SelectTrigger aria-label={gt({ context: "noun, project automation" })`Flow`}>
             <SelectValue>
-              {selected?.definition?.title ?? value?.flowId ?? gt("Select a flow")}
+              {selected?.definition?.title ?? value?.flowId ?? gt`Select a flow`}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -114,7 +114,7 @@ export function ScheduledFlowFields({
                   <CollapsiblePanel>
                     <Input
                       size="sm"
-                      aria-label={gt("{name} template", { name: field.name })}
+                      aria-label={gt`${{ name: field.name }} template`}
                       value={current}
                       placeholder={placeholder}
                       onChange={(event) => updateInput(field.name, event.target.value)}
@@ -152,7 +152,7 @@ export function ScheduledFlowFields({
           one item per line. Blank inputs use their defaults.
         </T>
       </p>
-      <Field label={gt("Base ref")} hint={gt("optional")} htmlFor="flow-base-ref">
+      <Field label={gt`Base ref`} hint={gt`optional`} htmlFor="flow-base-ref">
         <Input
           size="sm"
           id="flow-base-ref"

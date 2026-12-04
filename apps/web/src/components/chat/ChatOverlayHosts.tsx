@@ -293,8 +293,8 @@ export function RevertConfirmHost(props: {
                     {unrestoredFolders
                       .map(({ label, reason }) =>
                         reason === "not-checkpointed"
-                          ? gt("{label} (not checkpointed)", { label })
-                          : gt("{label} (unavailable then)", { label }),
+                          ? gt`${{ label }} (not checkpointed)`
+                          : gt`${{ label }} (unavailable then)`,
                       )
                       .join(", ")}
                   </Var>{" "}

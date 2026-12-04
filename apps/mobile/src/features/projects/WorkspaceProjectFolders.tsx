@@ -24,14 +24,14 @@ export function WorkspaceProjectFolders(props: {
       </Text>
       <Text accessibilityRole="text" className="text-sm text-foreground-muted">
         {!props.enabled
-          ? gt("Workspace-file support is disabled on this environment.")
+          ? gt`Workspace-file support is disabled on this environment.`
           : status
             ? status.state === "ok"
-              ? gt("Up to date")
-              : gt("Workspace file {state}", { state: status.state })
-            : gt("Checking workspace file…")}
+              ? gt`Up to date`
+              : gt`Workspace file ${{ state: status.state }}`
+            : gt`Checking workspace file…`}
         {status?.liveDetection === false
-          ? gt(" · Live detection unavailable. Refresh to check for changes.")
+          ? gt` · Live detection unavailable. Refresh to check for changes.`
           : ""}
       </Text>
       {status?.diagnostics.map((diagnostic) => (
@@ -55,35 +55,31 @@ export function WorkspaceProjectFolders(props: {
           <View key={folder.path ?? folder.uri} className="gap-1">
             <Text className="font-t3-medium">
               {folder.name}
-              {index === 0 ? gt(" · Primary") : ""}
+              {index === 0 ? gt` · Primary` : ""}
             </Text>
             <Text selectable className="text-sm text-foreground-muted">
               {folder.path ?? folder.uri}
             </Text>
             <Text className="text-sm text-foreground-muted">
               {!props.enabled
-                ? gt("Availability checks are disabled")
+                ? gt`Availability checks are disabled`
                 : folder.uri
-                  ? gt("Remote ({description}), not available here", {
-                      description: folder.remoteDescription ?? gt("remote folder"),
-                    })
+                  ? gt`Remote (${{ description: folder.remoteDescription ?? gt`remote folder` }}), not available here`
                   : folder.availability === "unavailable"
                     ? index === 0
-                      ? gt("Primary folder unavailable")
+                      ? gt`Primary folder unavailable`
                       : folder.unavailableReason === "missing"
-                        ? gt("Missing on disk")
+                        ? gt`Missing on disk`
                         : folder.unavailableReason === "not-directory"
-                          ? gt("Not a folder on disk")
-                          : gt("Unavailable")
+                          ? gt`Not a folder on disk`
+                          : gt`Unavailable`
                     : folder.availability === "available"
-                      ? gt("Available")
-                      : gt("Checking availability…")}
+                      ? gt`Available`
+                      : gt`Checking availability…`}
             </Text>
             {overlaps.length ? (
               <Text className="text-sm text-foreground-muted">
-                {gt("This folder is also used by {projects}", {
-                  projects: overlaps.map((project) => project.title).join(", "),
-                })}
+                {gt`This folder is also used by ${{ projects: overlaps.map((project) => project.title).join(", ") }}`}
               </Text>
             ) : null}
           </View>

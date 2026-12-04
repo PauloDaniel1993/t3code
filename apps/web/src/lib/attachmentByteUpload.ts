@@ -9,6 +9,7 @@ export function uploadBytes(input: {
   readonly mimeType: string;
   readonly signal: AbortSignal;
   readonly onProgress: (progress: number) => void;
+  readonly onTransportFailure?: () => void;
 }): Promise<void> {
   const xhr = new XMLHttpRequest();
   const abort = () => xhr.abort();
@@ -29,11 +30,17 @@ export function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(translatableError(msg("Upload rejected ({status})", { status: xhr.status })));
+        reject(translatableError(msg`Upload rejected (${{ status: xhr.status }})`));
       }
     });
-    xhr.addEventListener("error", () => reject(translatableError(msg("Upload failed"))));
-    xhr.addEventListener("timeout", () => reject(translatableError(msg("Upload timed out"))));
+    xhr.addEventListener("error", () => {
+      input.onTransportFailure?.();
+      reject(translatableError(msg("Upload failed")));
+    });
+    xhr.addEventListener("timeout", () => {
+      input.onTransportFailure?.();
+      reject(translatableError(msg("Upload timed out")));
+    });
     xhr.addEventListener("abort", () => reject(translatableError(msg("Upload cancelled"))));
     input.signal.addEventListener("abort", abort, { once: true });
     xhr.send(input.file);

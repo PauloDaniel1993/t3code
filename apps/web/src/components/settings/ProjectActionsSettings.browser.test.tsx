@@ -66,7 +66,7 @@ vi.mock("../projectScriptEditor", () => ({
       <button
         onClick={async () => {
           try {
-            await props.onSubmit(props.request!.scriptId, state.input!);
+            await props.onSubmit(props.request!.scriptId, state.input!, () => {}, false);
           } catch (error) {
             state.error = error instanceof Error ? error.message : String(error);
           }

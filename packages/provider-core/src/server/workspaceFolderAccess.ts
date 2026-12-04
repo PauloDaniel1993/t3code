@@ -18,6 +18,5 @@ export const WORKSPACE_FOLDER_ACCESS = {
   opencode: "unverified",
   // OpenCode 2 accepts directory rules; live folder verification is still pending.
   opencode2: "unverified",
-  grok: "unsupported",
   pi: "unverified",
 } as const satisfies Record<string, ProviderWorkspaceFolderAccess>;

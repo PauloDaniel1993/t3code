@@ -22,7 +22,6 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
-import { FONT_FAMILIES } from "../../lib/fontFamilies";
 import { resolveNativeMarkdownTypography } from "../../lib/appearancePreferences";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import {
@@ -46,7 +45,11 @@ import {
   type MarkdownImageRenderer,
   type NativeMarkdownTextStyle,
 } from "../../native/SelectableMarkdownText";
-import { fileRoutePathSegments, resolveWorkspaceFilePath } from "./filePath";
+import {
+  fileRoutePathSegments,
+  resolveMarkdownFileLinkPath,
+  resolveWorkspaceFilePath,
+} from "./filePath";
 import {
   workspaceMarkdownResource,
   workspaceRelativeMarkdownPath,
@@ -58,7 +61,7 @@ interface MarkdownPreviewStyles {
 }
 
 export function useMarkdownPreviewStyles(): MarkdownPreviewStyles {
-  const { appearance } = useAppearancePreferences();
+  const { appearance, fontFamilies, monoFontFamily } = useAppearancePreferences();
   const nativeMarkdownTypography = resolveNativeMarkdownTypography(appearance.baseFontSize);
   const theme = useUniwindTheme();
   const body = theme["--color-md-body"];
@@ -68,8 +71,8 @@ export function useMarkdownPreviewStyles(): MarkdownPreviewStyles {
   const codeBackground = theme["--color-md-code-bg"];
   const codeText = theme["--color-md-code-text"];
   const horizontalRule = theme["--color-md-hr"];
-  const regularFontFamily = FONT_FAMILIES.regular;
-  const boldFontFamily = FONT_FAMILIES.bold;
+  const regularFontFamily = fontFamilies.regular;
+  const boldFontFamily = fontFamilies.bold;
 
   return {
     nativeTextStyle: {
@@ -90,6 +93,7 @@ export function useMarkdownPreviewStyles(): MarkdownPreviewStyles {
       fontFamily: regularFontFamily,
       headingFontFamily: boldFontFamily,
       boldFontFamily,
+      monoFontFamily,
     },
   };
 }
@@ -147,11 +151,11 @@ export function FileMarkdownPreview(props: {
       (!props.captured && fileLink.kind === "file" && fileLink.line !== undefined)
     ) {
       const name =
-        preview?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt("Open file"));
+        preview?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt`Open file`);
       return (
         <Text
           accessibilityRole="link"
-          accessibilityLabel={gt("Open {name}", { name })}
+          accessibilityLabel={gt`Open ${{ name }}`}
           onPress={() => openMedia(image.href, true)}
           style={{ color: styles.nativeTextStyle.linkColor }}
         >
@@ -237,19 +241,23 @@ export function FileMarkdownPreview(props: {
     if (openMedia(href, imageEmbed)) return true;
     const fileLink = resolveMarkdownLinkPresentation(href);
     if (props.captured || fileLink.kind !== "file") return false;
-    const resource = workspaceMarkdownResource(
-      props.scope ?? null,
-      props.folders ?? [],
-      href,
-      props.relativePath,
-    );
-    if (props.scope && workspaceRelativeMarkdownPath(href) !== null && resource === null)
+    const homeRelative = fileLink.path.startsWith("~/") || fileLink.path.startsWith("~\\");
+    const resource = homeRelative
+      ? null
+      : workspaceMarkdownResource(
+          props.scope ?? null,
+          props.folders ?? [],
+          href,
+          props.relativePath,
+        );
+    if (!homeRelative && props.scope && workspaceRelativeMarkdownPath(href) !== null && !resource)
       return true;
+    const path =
+      resource?.path ?? resolveMarkdownFileLinkPath(props.cwd, markdownDirectory, fileLink.path);
+    if (path === null) return false;
     const params = {
       environmentId: String(props.environmentId),
-      path: fileRoutePathSegments(
-        resource?.path ?? resolveWorkspaceFilePath(markdownDirectory, fileLink.path),
-      ),
+      path: fileRoutePathSegments(path),
       ...(resource ? { folderPath: resource.scope.folderPath } : {}),
       ...(fileLink.line ? { line: String(fileLink.line) } : {}),
     };

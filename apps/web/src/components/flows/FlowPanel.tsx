@@ -150,7 +150,7 @@ function ProjectFlows({ environmentId, projectId, threadRef }: Parameters<typeof
               <SelectTrigger
                 variant="ghost"
                 size="xs"
-                aria-label={gt("Flow", { $context: "noun, project automation" })}
+                aria-label={gt({ context: "noun, project automation" })`Flow`}
                 className="max-w-full"
               >
                 <SelectValue>{entry.definition?.title ?? entry.flowId}</SelectValue>
@@ -179,7 +179,7 @@ function ProjectFlows({ environmentId, projectId, threadRef }: Parameters<typeof
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={gt("New flow")}
+                  aria-label={gt`New flow`}
                   disabled={!canSave}
                   onClick={() => setNewId("")}
                 />
@@ -212,7 +212,7 @@ function ProjectFlows({ environmentId, projectId, threadRef }: Parameters<typeof
               </DialogTitle>
             </DialogHeader>
             <DialogPanel>
-              <TextField label={gt("New flow id")} value={newId} onChange={setNewId} />
+              <TextField label={gt`New flow id`} value={newId} onChange={setNewId} />
             </DialogPanel>
             <DialogFooter>
               {" "}
@@ -292,12 +292,12 @@ function ProjectFlows({ environmentId, projectId, threadRef }: Parameters<typeof
               <Workflow />
             </EmptyMedia>
             <EmptyTitle>
-              {entry ? gt("Unable to edit this flow") : gt("Create your first flow")}
+              {entry ? gt`Unable to edit this flow` : gt`Create your first flow`}
             </EmptyTitle>
             <EmptyDescription>
               {entry
-                ? gt("Fix this flow file in the project to edit it.")
-                : gt("Connect agent, command and approval steps on the canvas.")}
+                ? gt`Fix this flow file in the project to edit it.`
+                : gt`Connect agent, command and approval steps on the canvas.`}
             </EmptyDescription>
             {!entry && (
               <EmptyContent>
@@ -540,7 +540,7 @@ function FlowEditor({
                 saveError && "text-destructive",
               )}
             >
-              {saving ? gt("Saving…") : saveError ? gt("Save failed") : gt("Unsaved")}
+              {saving ? gt`Saving…` : saveError ? gt`Save failed` : gt`Unsaved`}
             </span>
           )}
           {dirty && (
@@ -560,7 +560,7 @@ function FlowEditor({
                   <Button
                     size="xs"
                     variant="ghost"
-                    aria-label={gt("{count} problems", { count: problems.length })}
+                    aria-label={gt`${{ count: problems.length }} problems`}
                     onClick={() => {
                       const id = problems
                         .map((problem) => stepIdAtPath(draft, problem.path))
@@ -601,7 +601,7 @@ function FlowEditor({
           )}
           <Menu>
             <MenuTrigger
-              render={<Button size="icon-xs" variant="ghost" aria-label={gt("Flow actions")} />}
+              render={<Button size="icon-xs" variant="ghost" aria-label={gt`Flow actions`} />}
             >
               <MoreHorizontal />
             </MenuTrigger>
@@ -660,7 +660,7 @@ function FlowEditor({
             >
               <CalendarClock />
               {task.title}
-              {!task.enabled && <span className="text-muted-foreground">{gt(" · disabled")}</span>}
+              {!task.enabled && <span className="text-muted-foreground">{gt` · disabled`}</span>}
             </Badge>
           ))}
         </div>
@@ -768,12 +768,12 @@ function FlowEditor({
         <Alert variant="info" controlAlignment="center">
           <AlertTitle>
             <span>
-              {gt("Viewing run {runNumber}", {
+              {gt`Viewing run ${{
                 runNumber:
                   snapshot?.summary.runNumber ??
                   runs.find((run) => run.id === flowRunId)?.runNumber ??
                   "...",
-              })}
+              }}`}
             </span>
           </AlertTitle>
           <AlertDescription>
@@ -959,7 +959,7 @@ function FlowEditor({
         )}
         {(tab === "runs" ? stepRunId !== null && selectedRun : selection || selectedRun) && (
           <section
-            aria-label={gt("Flow inspector")}
+            aria-label={gt`Flow inspector`}
             className="absolute inset-x-0 bottom-0 z-10 max-h-[55%] overflow-auto scrollbar-gutter-both rounded-t-2xl border-t border-border bg-popover p-3 text-xs shadow-xl"
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -974,17 +974,17 @@ function FlowEditor({
               <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium">
                 {step && <FlowKindIcon kind={step.kind} />}
                 {flowRunId
-                  ? (selectedRun?.stepPath.at(-1) ?? gt("Step run"))
+                  ? (selectedRun?.stepPath.at(-1) ?? gt`Step run`)
                   : selection?.kind === "flow"
-                    ? gt("Flow settings")
+                    ? gt`Flow settings`
                     : step
                       ? step.id
-                      : gt("Edge", { $context: "noun, a connection between flow steps" })}
+                      : gt({ context: "noun, a connection between flow steps" })`Edge`}
               </h3>
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Close inspector")}
+                aria-label={gt`Close inspector`}
                 onClick={() => {
                   setSelection(null);
                   setStepRunId(null);
@@ -1065,7 +1065,7 @@ function FlowEditor({
                             on: values[0] === "failure" ? "failure" : undefined,
                           });
                       }}
-                      aria-label={gt("Follow on", { $context: "condition for following an edge" })}
+                      aria-label={gt({ context: "condition for following an edge" })`Follow on`}
                     >
                       <Toggle value="success">
                         <T context="edge followed upon step success">Success</T>
@@ -1110,12 +1110,12 @@ function FlowEditor({
                       <T context="general flow settings">General</T>
                     </FlowSection>
                     <TextField
-                      label={gt("Title", { $context: "noun, flow title" })}
+                      label={gt({ context: "noun, flow title" })`Title`}
                       value={draft.title}
                       onChange={(title) => change({ ...draft, title })}
                     />
                     <TextField
-                      label={gt("Description", { $context: "noun, flow description" })}
+                      label={gt({ context: "noun, flow description" })`Description`}
                       value={draft.description ?? ""}
                       multiline
                       onChange={(description) =>
@@ -1123,7 +1123,7 @@ function FlowEditor({
                       }
                     />
                     <Choice
-                      label={gt("Workspace", { $context: "noun, flow workspace" })}
+                      label={gt({ context: "noun, flow workspace" })`Workspace`}
                       value={draft.workspace ?? "worktree"}
                       values={["worktree", "root"]}
                       onChange={(workspace) =>
@@ -1196,7 +1196,7 @@ function FlowEditor({
               </DialogTitle>
             </DialogHeader>
             <DialogPanel>
-              <TextField label={gt("New flow id")} value={renameId} onChange={setRenameId} />
+              <TextField label={gt`New flow id`} value={renameId} onChange={setRenameId} />
             </DialogPanel>
             <DialogFooter>
               {" "}
@@ -1296,7 +1296,7 @@ function runDurationLabel(run: FlowRunSummary, resolve: ReturnType<typeof useMes
     run.startedAt && run.finishedAt
       ? formatDuration(Date.parse(run.finishedAt) - Date.parse(run.startedAt))
       : "";
-  return run.scheduledTaskId ? resolve(msg("{duration} · via schedule"), { duration }) : duration;
+  return run.scheduledTaskId ? resolve(msg`${{ duration }} · via schedule`) : duration;
 }
 
 function FlowStartForm({
@@ -1360,10 +1360,10 @@ function FlowStartForm({
         <div key={field.name}>
           {field.type === "boolean" ? (
             <Choice
-              label={field.required ? gt("{name} (required)", { name: field.name }) : field.name}
+              label={field.required ? gt`${{ name: field.name }} (required)` : field.name}
               value={values[field.name] ?? ""}
               values={["", "true", "false"]}
-              labels={{ "": gt("Not set"), true: gt("True"), false: gt("False") }}
+              labels={{ "": gt`Not set`, true: gt`True`, false: gt`False` }}
               onChange={(value) => setValues({ ...values, [field.name]: value })}
             />
           ) : (
@@ -1384,8 +1384,8 @@ function FlowStartForm({
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <TextField
-            label={gt("Base branch")}
-            hint={gt("optional", { $context: "input is not mandatory" })}
+            label={gt`Base branch`}
+            hint={gt({ context: "input is not mandatory" })`optional`}
             value={baseRef}
             onChange={setBaseRef}
           />
