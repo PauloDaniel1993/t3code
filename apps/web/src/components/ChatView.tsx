@@ -58,6 +58,8 @@ import {
   resolveDraftHeroState,
   resolveMissingThreadWorkspacePath,
   resolveThreadErrorBanner,
+  resolveWorkspaceRecoveryPresentation,
+  workspaceRecoveryFolderMode,
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
@@ -1238,13 +1240,6 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (serverLatestRun?.runId ?? null)
       : null;
-  const timelineThreadError =
-    limitRecoveryRun !== null &&
-    presentedThreadError.errorClass === "usage_limit" &&
-    presentedThreadError.message === serverRuntime?.lastError
-      ? null
-      : presentedThreadError.message;
-
   const [timelineAnchor, setTimelineAnchor] = useState<{
     readonly threadKey: string | null;
     readonly messageId: MessageId | null;
@@ -1355,15 +1350,19 @@ export default function ChatView(props: ChatViewProps) {
         })
       : null,
   );
+  const recoveryPresentation = resolveWorkspaceRecoveryPresentation({
+    thread: actionThread,
+    project: activeProject,
+    error: serverRuntime?.lastError,
+    errorCode: serverRuntime?.lastErrorCode,
+    recoveryCheckFailed: workspaceRecovery.error !== null,
+    recoveryDirectoryExists: workspaceRecovery.data?.entries[0]?.kind === "directory",
+  });
   const missingWorkspace =
-    isServerThread &&
-    missingPath !== null &&
-    // A failed check, such as on a connection without filesystem read, must not block sending.
-    workspaceRecovery.error === null &&
-    workspaceRecovery.data?.entries[0]?.kind !== "directory"
+    isServerThread && missingPath !== null && recoveryPresentation.showWarning
       ? {
           path: missingPath,
-          changeProject: !actionThread?.worktreePath && activeProject?.isScratch !== true,
+          folderMode: workspaceRecoveryFolderMode(actionThread, activeProject, missingPath),
           canMove:
             canMoveWorkspace &&
             canOperateThread &&
@@ -1372,6 +1371,13 @@ export default function ChatView(props: ChatViewProps) {
             threadCanStartHandoff(activeThreadShell.handoff),
         }
       : null;
+  const timelineThreadError =
+    (threadErrorIsServerRuntimeError && recoveryPresentation.suppressErrorBanner) ||
+    (limitRecoveryRun !== null &&
+      presentedThreadError.errorClass === "usage_limit" &&
+      presentedThreadError.message === serverRuntime?.lastError)
+      ? null
+      : presentedThreadError.message;
   const activeProjectSettings = resolveProjectSettings(
     settings,
     activeProject?.id ?? null,
@@ -3878,13 +3884,7 @@ export default function ChatView(props: ChatViewProps) {
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
               threadId={activeThread.id}
-              threadError={
-                missingWorkspace !== null &&
-                activeThreadRef !== null &&
-                threadErrorIsServerRuntimeError
-                  ? null
-                  : timelineThreadError
-              }
+              threadError={timelineThreadError}
               threadErrorClass={presentedThreadError.errorClass}
               threadErrorCode={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null

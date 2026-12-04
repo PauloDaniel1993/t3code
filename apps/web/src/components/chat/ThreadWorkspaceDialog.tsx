@@ -34,14 +34,14 @@ import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 export function MissingWorkspaceWarning({
   thread,
   path,
-  changeProject,
+  folderMode,
   canMove,
   checking,
   onCheck,
 }: {
   readonly thread: ScopedThreadRef;
   readonly path: string;
-  readonly changeProject: boolean;
+  readonly folderMode: "project-directory" | "directory" | null;
   readonly canMove: boolean;
   readonly checking: boolean;
   readonly onCheck: () => void;
@@ -59,17 +59,15 @@ export function MissingWorkspaceWarning({
           <div className="flex flex-wrap gap-1.5">
             {canMove ? (
               <>
-                <Button
-                  size="xs"
-                  onClick={() =>
-                    openThreadWorkspaceDialog(
-                      thread,
-                      changeProject ? "project-directory" : "directory",
-                    )
-                  }
-                >
-                  {changeProject ? <T>Change project folder</T> : <T>Choose folder</T>}
-                </Button>
+                {folderMode !== null ? (
+                  <Button size="xs" onClick={() => openThreadWorkspaceDialog(thread, folderMode)}>
+                    {folderMode === "project-directory" ? (
+                      <T>Change project folder</T>
+                    ) : (
+                      <T>Choose folder</T>
+                    )}
+                  </Button>
+                ) : null}
                 <Button
                   size="xs"
                   variant="outline"

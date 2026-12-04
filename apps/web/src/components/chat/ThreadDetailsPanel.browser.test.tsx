@@ -198,7 +198,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -300,6 +300,7 @@ function Panel({
   onMachines = false,
   withScripts = false,
   workspaceThread,
+  activeThreadRef = threadRef,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -312,6 +313,7 @@ function Panel({
   onMachines?: boolean;
   withScripts?: boolean;
   workspaceThread?: WorkspaceThread;
+  activeThreadRef?: ScopedThreadRef;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -333,11 +335,11 @@ function Panel({
       <ThreadDetailsPanel
         anchor={fixture.anchor}
         handle={fixture.handle}
-        environmentId={threadRef.environmentId}
-        threadId={threadRef.threadId}
+        environmentId={activeThreadRef.environmentId}
+        threadId={activeThreadRef.threadId}
         projectId={ProjectId.make("project")}
         {...(draftId ? { draftId } : {})}
-        composerDraftTarget={draftId ?? threadRef}
+        composerDraftTarget={draftId ?? activeThreadRef}
         worktreePath={
           worktreePath !== undefined
             ? worktreePath
@@ -535,6 +537,39 @@ it("blocks Push all and switching the shared branch while the other operation is
   await release.click();
   await expect.element(release).toBeDisabled();
   expect(pushButton).toHaveProperty("disabled", true);
+  switchBranch.resolve();
+  await expect.element(pushAll).toBeEnabled();
+});
+
+it("keeps concurrent workspace operations scoped to their threads in the same panel", async () => {
+  using fixture = setupVersionControl({});
+  const push = Promise.withResolvers<{ results: [] }>();
+  const switchBranch = Promise.withResolvers<void>();
+  state.runWorkspaceAction.mockReset().mockReturnValue(push.promise);
+  state.switchWorktreeSetBranch.mockReset().mockReturnValue(switchBranch.promise);
+  const otherThreadRef = { ...threadRef, threadId: ThreadId.make("other-thread") };
+  await using screen = await render(<Panel fixture={fixture} workspaceThread={workspaceThread} />);
+  const branch = page.getByRole("button", { name: "Switch shared branch" });
+  const pushAll = page.getByRole("button", { name: "Push all" });
+
+  await expect.element(branch).toBeEnabled();
+  const firstBranchButton = branch.element();
+  await pushAll.click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  expect(firstBranchButton).toHaveProperty("disabled", true);
+  await screen.rerender(
+    <Panel fixture={fixture} workspaceThread={workspaceThread} activeThreadRef={otherThreadRef} />,
+  );
+  const otherPushButton = pushAll.element();
+  expect(otherPushButton).toHaveProperty("disabled", false);
+  await branch.click();
+  const release = page.getByRole("button", { name: "release", exact: true });
+  await release.click();
+  await expect.element(release).toBeDisabled();
+
+  await act(() => push.resolve({ results: [] }));
+  await expect.element(release).toBeDisabled();
+  expect(otherPushButton).toHaveProperty("disabled", true);
   switchBranch.resolve();
   await expect.element(pushAll).toBeEnabled();
 });

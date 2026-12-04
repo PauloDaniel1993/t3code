@@ -19,7 +19,7 @@ import {
 import { ThreadWorkspaceFolders } from "./ThreadWorkspaceFolders";
 import { WorkspaceVersionControl, type WorkspaceOperation } from "./WorkspaceVersionControl";
 
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
@@ -137,12 +137,24 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
-  const [workspaceOperation, setWorkspaceOperation] = useState<WorkspaceOperation>(null);
+  const [workspaceOperations, setWorkspaceOperations] = useState<
+    ReadonlyMap<string, NonNullable<WorkspaceOperation>>
+  >(() => new Map());
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
+  const threadKey = scopedThreadKey(activeThreadRef);
+  const workspaceOperation = workspaceOperations.get(threadKey) ?? null;
+  const setWorkspaceOperation = (operation: WorkspaceOperation) => {
+    setWorkspaceOperations((current) => {
+      const next = new Map(current);
+      if (operation === null) next.delete(threadKey);
+      else next.set(threadKey, operation);
+      return next;
+    });
+  };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const serverConfig = useServerConfigs().get(props.environmentId);
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
@@ -327,7 +339,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <>
                 {workspaceVersionControlProject && visible.branch ? (
                   <WorkspaceVersionControl
-                    key={`${props.environmentId}:${props.threadId}`}
+                    key={threadKey}
                     environmentId={props.environmentId}
                     threadId={props.threadId}
                     project={workspaceVersionControlProject}
@@ -360,7 +372,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           git:
             workspaceVersionControlProject && showWorkspaceGit ? (
               <WorkspaceVersionControl
-                key={`${props.environmentId}:${props.threadId}`}
+                key={threadKey}
                 environmentId={props.environmentId}
                 threadId={props.threadId}
                 project={workspaceVersionControlProject}

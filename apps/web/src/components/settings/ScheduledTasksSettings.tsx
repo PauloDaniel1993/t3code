@@ -1739,6 +1739,7 @@ function ScheduledTaskEditorForm({
       task?.modelSelection ??
       createModelSelection(ProviderInstanceId.make("codex"), "default");
     const workspaceStrategy = scheduledTaskWorkspaceStrategy(
+      task,
       liveTask,
       selectedProjectId,
       flowMode || draft.workspaceMode === "root"

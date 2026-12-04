@@ -6,25 +6,28 @@ import {
 } from "@t3tools/contracts";
 
 type WorkspaceStrategy = OrchestrationV2ThreadLaunchWorkspaceStrategy;
+type TaskWorkspace = Pick<ScheduledTask, "projectId" | "workspaceStrategy">;
 
 export function scheduledTaskWorkspaceStrategy(
-  task: Pick<ScheduledTask, "projectId" | "workspaceStrategy"> | null,
+  originalTask: TaskWorkspace | null,
+  liveTask: TaskWorkspace | null,
   projectId: string,
   draft: WorkspaceStrategy,
   worktreeBaseRef: string,
 ): WorkspaceStrategy {
-  const saved = task?.workspaceStrategy;
+  const original = originalTask?.workspaceStrategy;
   if (
-    task?.projectId === projectId &&
-    saved?.type === draft.type &&
+    liveTask !== null &&
+    originalTask?.projectId === projectId &&
+    original?.type === draft.type &&
     (draft.type !== "worktree" ||
-      (saved.type === "worktree" &&
-        draft.baseRef === saved.baseRef &&
-        (draft.startFromOrigin ?? false) === (saved.startFromOrigin ?? false))) &&
+      (original.type === "worktree" &&
+        draft.baseRef === original.baseRef &&
+        (draft.startFromOrigin ?? false) === (original.startFromOrigin ?? false))) &&
     (draft.type !== "existing_worktree" ||
-      (saved.type === "existing_worktree" && draft.worktreePath === saved.worktreePath))
+      (original.type === "existing_worktree" && draft.worktreePath === original.worktreePath))
   )
-    return saved;
+    return liveTask.workspaceStrategy;
 
   if (draft.type === "worktree") return { ...draft, baseRef: worktreeBaseRef };
   if (draft.type === "existing_worktree")

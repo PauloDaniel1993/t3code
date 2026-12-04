@@ -930,6 +930,7 @@ function TaskForm({
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy: scheduledTaskWorkspaceStrategy(
         draft.task,
+        liveTask ?? draft.task,
         draft.projectId,
         draft.workspace === "root"
           ? { type: "root" }

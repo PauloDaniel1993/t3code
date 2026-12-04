@@ -35,16 +35,37 @@ it("keeps a saved branch and repository selection until the workspace changes", 
     },
   } satisfies Pick<ScheduledTask, "projectId" | "workspaceStrategy">;
   const draft = { type: "worktree", baseRef: "main", startFromOrigin: false } as const;
-  expect(scheduledTaskWorkspaceStrategy(saved, projectId, draft, "main")).toBe(
+  expect(scheduledTaskWorkspaceStrategy(saved, saved, projectId, draft, "main")).toBe(
     saved.workspaceStrategy,
   );
   expect(
-    scheduledTaskWorkspaceStrategy(saved, projectId, { ...draft, baseRef: "" }, "main"),
+    scheduledTaskWorkspaceStrategy(saved, saved, projectId, { ...draft, baseRef: "" }, "main"),
   ).toEqual(draft);
-  expect(scheduledTaskWorkspaceStrategy(saved, ProjectId.make("other"), draft, "main")).toEqual(
-    draft,
-  );
   expect(
-    scheduledTaskWorkspaceStrategy(saved, projectId, { ...draft, startFromOrigin: true }, "main"),
+    scheduledTaskWorkspaceStrategy(saved, saved, ProjectId.make("other"), draft, "main"),
+  ).toEqual(draft);
+  expect(
+    scheduledTaskWorkspaceStrategy(
+      saved,
+      saved,
+      projectId,
+      { ...draft, startFromOrigin: true },
+      "main",
+    ),
   ).toEqual({ ...draft, startFromOrigin: true });
+
+  const live = {
+    ...saved,
+    workspaceStrategy: {
+      ...saved.workspaceStrategy,
+      baseRef: "release",
+      branch: "scheduled/release",
+      repositories: [{ path: "/repos/main" }, { path: "/repos/docs" }],
+    },
+  };
+  expect(scheduledTaskWorkspaceStrategy(saved, live, projectId, draft, "main")).toBe(
+    live.workspaceStrategy,
+  );
+  const edited = { ...draft, baseRef: "release" };
+  expect(scheduledTaskWorkspaceStrategy(saved, live, projectId, edited, "release")).toEqual(edited);
 });

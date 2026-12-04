@@ -29,6 +29,8 @@ import {
   rememberCheckoutIsRepo,
   resolveMissingThreadWorkspacePath,
   resolveThreadErrorBanner,
+  resolveWorkspaceRecoveryPresentation,
+  workspaceRecoveryFolderMode,
 } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
@@ -47,6 +49,7 @@ import {
   EnvironmentId,
   MessageId,
   missingWorkspaceMessage,
+  WORKSPACE_MISSING_ERROR_CODE,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderInstanceId,
@@ -94,15 +97,18 @@ const projectId = ProjectId.make("project-1");
 const threadId = ThreadId.make("thread-1");
 const now = "2026-03-29T00:00:00.000Z";
 
+const frozenWorkspaceThread = {
+  worktreePath: null,
+  workspaceFolders: [
+    { path: "/original/primary", name: "Primary", label: "primary" },
+    { path: "/original/secondary", name: "Secondary", label: "secondary" },
+  ],
+};
+const relocatedProject = { workspaceRoot: "/current/primary" };
+
 it("offers workspace recovery only for the thread's frozen primary folder", () => {
-  const thread = {
-    worktreePath: null,
-    workspaceFolders: [
-      { path: "/original/primary", name: "Primary", label: "primary" },
-      { path: "/original/secondary", name: "Secondary", label: "secondary" },
-    ],
-  };
-  const project = { workspaceRoot: "/current/primary" };
+  const thread = frozenWorkspaceThread;
+  const project = relocatedProject;
   expect(
     resolveMissingThreadWorkspacePath(
       thread,
@@ -120,6 +126,111 @@ it("offers workspace recovery only for the thread's frozen primary folder", () =
   expect(
     resolveMissingThreadWorkspacePath(thread, project, missingWorkspaceMessage("/current/primary")),
   ).toBeNull();
+});
+
+describe("workspace error banner", () => {
+  const input = {
+    thread: frozenWorkspaceThread,
+    project: relocatedProject,
+    error: missingWorkspaceMessage("/original/primary"),
+    errorCode: WORKSPACE_MISSING_ERROR_CODE,
+    recoveryCheckFailed: false,
+    recoveryDirectoryExists: false,
+  };
+  it.each([
+    {
+      scenario: "while the primary folder is missing",
+      overrides: {},
+      suppressed: true,
+      showWarning: true,
+    },
+    {
+      scenario: "when the current secondary folder is missing",
+      overrides: { error: missingWorkspaceMessage("/original/secondary") },
+      suppressed: false,
+    },
+    {
+      scenario: "when a secondary folder's worktree is missing",
+      overrides: {
+        thread: {
+          ...frozenWorkspaceThread,
+          worktrees: [{ repositoryRoot: "/original/secondary", path: "/set/web", branch: "topic" }],
+        },
+        error: missingWorkspaceMessage("/set/web"),
+      },
+      suppressed: false,
+    },
+    {
+      scenario: "after the primary folder is restored",
+      overrides: { recoveryDirectoryExists: true },
+      suppressed: true,
+    },
+    {
+      scenario: "after the thread moves to another folder",
+      overrides: { thread: { worktreePath: "/new/primary" } },
+      suppressed: true,
+    },
+    {
+      scenario: "after continuing in a scratch directory",
+      overrides: {
+        thread: { worktreePath: "/scratch/thread" },
+        project: { workspaceRoot: "/scratch", isScratch: true },
+      },
+      suppressed: true,
+    },
+    {
+      scenario: "with no current project or workspace folders",
+      overrides: { thread: { worktreePath: null }, project: null },
+      suppressed: true,
+    },
+    {
+      scenario: "when the recovery check fails",
+      overrides: { recoveryCheckFailed: true },
+      suppressed: false,
+    },
+    {
+      scenario: "for an unrelated error",
+      overrides: { error: "Provider stopped", errorCode: null },
+      suppressed: false,
+    },
+    {
+      scenario: "for a workspace error with only the error code",
+      overrides: { error: "Directory unavailable" },
+      suppressed: true,
+    },
+  ])("has suppressed=$suppressed $scenario", ({ overrides, suppressed, showWarning }) => {
+    expect(resolveWorkspaceRecoveryPresentation({ ...input, ...overrides })).toEqual({
+      showWarning: showWarning ?? false,
+      suppressErrorBanner: suppressed,
+    });
+  });
+});
+
+it("offers only folder repairs supported by the thread's current project", () => {
+  const missingPath = "/original/primary";
+  const missingProject = { workspaceRoot: missingPath };
+  expect(workspaceRecoveryFolderMode(frozenWorkspaceThread, missingProject, missingPath)).toBe(
+    "project-directory",
+  );
+  expect(workspaceRecoveryFolderMode(frozenWorkspaceThread, relocatedProject, missingPath)).toBe(
+    "directory",
+  );
+  expect(
+    workspaceRecoveryFolderMode({ worktreePath: missingPath }, missingProject, missingPath),
+  ).toBe("directory");
+  expect(
+    workspaceRecoveryFolderMode(
+      { worktreePath: missingPath },
+      { ...missingProject, isScratch: true },
+      missingPath,
+    ),
+  ).toBe("directory");
+  const linkedProject = { ...missingProject, workspaceFile: "/original/linked.code-workspace" };
+  expect(workspaceRecoveryFolderMode(frozenWorkspaceThread, linkedProject, missingPath)).toBeNull();
+  expect(
+    workspaceRecoveryFolderMode({ worktreePath: missingPath }, linkedProject, missingPath),
+  ).toBeNull();
+  expect(workspaceRecoveryFolderMode(frozenWorkspaceThread, null, missingPath)).toBeNull();
 });
 
 function makeThread(overrides: Partial<Thread> = {}): Thread {

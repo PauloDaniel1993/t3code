@@ -63,10 +63,10 @@ describe("MCP-enabled provider instructions", () => {
       }
 
       const instructions = sections.join("\n\n");
-      expect(instructions).toContain(
-        "Background agent: `delegate_task`, never a background `Agent`.",
-      );
       if (native) {
+        expect(instructions).toContain(
+          "Background agent: `delegate_task`, never a background `Agent`.",
+        );
         expect(instructions).toContain(
           "For user-requested tasks or delegation without explicitly asking for agents, prefer T3 tasks",
         );
@@ -76,7 +76,9 @@ describe("MCP-enabled provider instructions", () => {
         expect(instructions).toContain(
           "Use `delegate_task` for subagents and all other delegation",
         );
+        expect(instructions).toContain('Set `isolation:"worktree"` for a separate checkout.');
         expect(instructions).not.toContain("`spawn_agent`");
+        expect(instructions).not.toContain("background `Agent`");
       }
     },
   );

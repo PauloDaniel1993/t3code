@@ -2,6 +2,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
+  snapshotFolderPath,
   threadPrimaryPath,
   type WorkspaceProject,
   type WorkspaceThread,
@@ -36,6 +37,7 @@ import {
   type EnvironmentId,
   isProviderDriverKind,
   missingWorkspacePath,
+  WORKSPACE_MISSING_ERROR_CODE,
   ProjectId,
   type MessageId,
   type ModelSelection,
@@ -1367,6 +1369,49 @@ export function resolveMissingThreadWorkspacePath(
   return missingPath !== undefined && missingPath === threadPrimaryPath(thread, project)
     ? missingPath
     : null;
+}
+
+export function resolveWorkspaceRecoveryPresentation(input: {
+  readonly thread: WorkspaceThread | null | undefined;
+  readonly project: WorkspaceProject | null | undefined;
+  readonly error: string | null | undefined;
+  readonly errorCode: string | null | undefined;
+  readonly recoveryCheckFailed: boolean;
+  readonly recoveryDirectoryExists: boolean;
+}): { showWarning: boolean; suppressErrorBanner: boolean } {
+  const missingPath = missingWorkspacePath(input.error);
+  const primaryMissing =
+    missingPath !== undefined && missingPath === threadPrimaryPath(input.thread, input.project);
+  const secondaryMissing =
+    missingPath !== undefined &&
+    !primaryMissing &&
+    input.thread?.workspaceFolders
+      ?.slice(1)
+      .some((folder) => snapshotFolderPath(folder, input.thread?.worktrees ?? []) === missingPath);
+  return {
+    showWarning: primaryMissing && !input.recoveryCheckFailed && !input.recoveryDirectoryExists,
+    suppressErrorBanner:
+      (missingPath !== undefined || input.errorCode === WORKSPACE_MISSING_ERROR_CODE) &&
+      !secondaryMissing &&
+      !input.recoveryCheckFailed,
+  };
+}
+
+export function workspaceRecoveryFolderMode(
+  thread: WorkspaceThread | null | undefined,
+  project:
+    | (WorkspaceProject & {
+        readonly isScratch?: boolean | undefined;
+        readonly workspaceFile?: string | null | undefined;
+      })
+    | null
+    | undefined,
+  missingPath: string,
+): "project-directory" | "directory" | null {
+  if (!project || project.workspaceFile != null) return null;
+  return !thread?.worktreePath && !project.isScratch && missingPath === project.workspaceRoot
+    ? "project-directory"
+    : "directory";
 }
 
 /** A local copy of the runtime's error shares the runtime's key, so one dismissal covers both. */
