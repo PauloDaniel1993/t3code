@@ -1,7 +1,7 @@
 import { translatableError } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react";
 
-const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 
 export function uploadBytes(input: {
   readonly url: string;
@@ -19,9 +19,13 @@ export function uploadBytes(input: {
       return;
     }
     xhr.open("POST", input.url, true);
-    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.timeout = UPLOAD_STALL_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", input.mimeType);
+    const startedAt = performance.now();
     xhr.upload.addEventListener("progress", (event) => {
+      // `timeout` counts from the start of the request. Moving it forward with each progress
+      // event lets a large file take as long as it needs and still ends one that stops moving.
+      xhr.timeout = Math.ceil(performance.now() - startedAt) + UPLOAD_STALL_TIMEOUT_MS;
       if (event.lengthComputable && event.total > 0) {
         input.onProgress(event.loaded / event.total);
       }

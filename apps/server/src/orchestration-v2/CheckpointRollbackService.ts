@@ -2,6 +2,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   type CommandId,
+  isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
   type OrchestrationV2DomainEvent,
   ProviderThreadId,
@@ -313,11 +314,16 @@ export const layer: Layer.Layer<
         }),
       );
 
-      const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
+      const intermediateBaseline = isIntermediateCheckpointBaseline(checkpoint);
+      const rewindHandoff = context.rewindHandoff;
+      if (intermediateBaseline && (restoreFiles || rewindHandoff?.delivery?.status !== "inline")) {
+        return yield* invalidTarget();
+      }
+      const targetOrdinal = checkpoint.appRunOrdinal ?? checkpoint.ordinalWithinScope;
       const rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget | undefined =
         runsToRollback.length === 0
           ? undefined
-          : targetOrdinal === 0
+          : targetOrdinal === 0 || intermediateBaseline
             ? { type: "thread_start", checkpointId: checkpoint.id, appRunOrdinal: 0 }
             : yield* Effect.gen(function* () {
                 const targetTurn =
@@ -627,15 +633,21 @@ export const layer: Layer.Layer<
         });
         yield* finishSetAside(false);
         const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
-        snapshot = yield* session.rollbackThread({
-          providerThread,
-          target: rollbackTarget,
-          providerThreadTurns: context.providerTurns.filter(
-            (turn) =>
-              turn.providerThreadId === providerThread.id &&
-              (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
-          ),
-        });
+        const providerThreadTurns = context.providerTurns.filter(
+          (turn) =>
+            turn.providerThreadId === providerThread.id &&
+            (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
+        );
+        // A first prompt stopped before the provider started has no native conversation to rewind.
+        const providerNeverStarted =
+          providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
+        if (!providerNeverStarted) {
+          snapshot = yield* session.rollbackThread({
+            providerThread,
+            target: rollbackTarget,
+            providerThreadTurns,
+          });
+        }
       } else {
         yield* finishSetAside(false);
       }
@@ -688,11 +700,53 @@ export const layer: Layer.Layer<
               occurredAt: rewoundAt,
               payload: {
                 ...snapshot.providerThread,
+                // Usage measured before the rewind counts discarded turns; the kept turns' reports remain.
+                contextUsage: null,
+                ...(intermediateBaseline
+                  ? { firstRunOrdinal: providerThread.firstRunOrdinal }
+                  : {}),
                 lastRunOrdinal: targetOrdinal === 0 ? null : targetOrdinal,
                 updatedAt: rewoundAt,
               },
             }),
           );
+          const handoffsToClear = [
+            ...(rewindHandoff === undefined ? [] : [rewindHandoff]),
+            ...(context.discardedInlineHandoffs ?? []).filter(
+              (candidate) => candidate.id !== rewindHandoff?.id,
+            ),
+          ];
+          for (const discarded of handoffsToClear) {
+            // Inline history was part of the discarded prompt, even if the native session kept its id.
+            const { delivery: _discarded, ...handoff } = discarded;
+            conversation.push(
+              yield* makeEvent({
+                type: "context-handoff.updated",
+                threadId: input.threadId,
+                providerInstanceId: providerThread.providerInstanceId,
+                occurredAt: rewoundAt,
+                payload: {
+                  ...handoff,
+                  toProviderThreadId: snapshot.providerThread.id,
+                  updatedAt: rewoundAt,
+                },
+              }),
+            );
+          }
+          // Every reader skips superseded plans, so the discarded turn's tasks and plan stop showing.
+          for (const plan of context.discardedPlans ?? []) {
+            conversation.push(
+              yield* makeEvent({
+                type: "plan.updated",
+                threadId: input.threadId,
+                ...(plan.runId === null ? {} : { runId: plan.runId }),
+                nodeId: plan.nodeId,
+                providerInstanceId: providerThread.providerInstanceId,
+                occurredAt: rewoundAt,
+                payload: { ...plan, status: "superseded" },
+              }),
+            );
+          }
           for (const run of runsToRollback) {
             const rootNode = context.rootNodes.find((candidate) => candidate.id === run.rootNodeId);
             conversation.push(

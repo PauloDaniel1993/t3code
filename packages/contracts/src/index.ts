@@ -1,4 +1,5 @@
 export * from "./baseSchemas.ts";
+export * from "./canonicalDigest.ts";
 export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
@@ -87,3 +88,4 @@ export * from "./flowDefinition.ts";
 export * from "./flowRun.ts";
 export * from "./flowRpc.ts";
 export * from "./flowMcp.ts";
+export * from "./readAloud.ts";

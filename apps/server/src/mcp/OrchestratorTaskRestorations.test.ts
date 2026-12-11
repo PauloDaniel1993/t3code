@@ -1087,14 +1087,14 @@ it.effect("bounds child reads for 120 tasks, filtered discovery, and complete pa
         .map((entry) => entry.id),
     );
     expect(running.nextCursor).toBeNull();
-    expect(reads).toHaveLength(21);
+    expect(reads).toHaveLength(11);
     expect(reads.filter((id) => id === parentId)).toHaveLength(1);
     for (const settled of tasks.slice(0, 110)) expect(reads).not.toContain(settled.childThreadId);
     reads.length = 0;
     const first = yield* service.listTasks(scope, {});
     expect(first.nextCursor).not.toBeNull();
     expect(first.tasks.length).toBeLessThan(120);
-    expect(reads).toHaveLength(1 + 2 * (first.tasks.length + 1));
+    expect(reads).toHaveLength(1 + first.tasks.length + 1);
 
     const seen = first.tasks.map((entry) => entry.taskId);
     let cursor = first.nextCursor;
@@ -1108,18 +1108,18 @@ it.effect("bounds child reads for 120 tasks, filtered discovery, and complete pa
       pages++;
     }
     expect(seen).toEqual(tasks.toReversed().map((entry) => entry.id));
-    expect(reads).toHaveLength(240 + 2 * (pages - 1) + pages);
+    expect(reads).toHaveLength(120 + (pages - 1) + pages);
     expect({
       firstPageTasks: first.tasks.length,
-      firstPageReads: 1 + 2 * (first.tasks.length + 1),
+      firstPageReads: 1 + first.tasks.length + 1,
       pages,
       totalReads: reads.length,
-    }).toEqual({ firstPageTasks: 23, firstPageReads: 49, pages: 6, totalReads: 256 });
+    }).toEqual({ firstPageTasks: 23, firstPageReads: 25, pages: 6, totalReads: 131 });
     expect(reads.filter((id) => id === parentId)).toHaveLength(pages);
     reads.length = 0;
     const limited = yield* service.listTasks(scope, { limit: 1 });
     expect(limited.tasks).toHaveLength(1);
-    expect(reads).toHaveLength(5);
+    expect(reads).toHaveLength(3);
   }).pipe(Effect.provide(makeLayer(records, { reads })));
 });
 

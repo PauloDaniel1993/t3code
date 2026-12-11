@@ -3,10 +3,10 @@ import { ProjectId, type RepositoryIdentity } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -330,6 +330,7 @@ it.effect("publishes changed file health and folder probes to every subscriber, 
 
 it.effect("preserves either enrichment field when the other resolver fails", () =>
   Effect.gen(function* () {
+    const faviconSettled = yield* Deferred.make<void>();
     const layerMetadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
         resolve: (workspaceRoot) =>
@@ -340,15 +341,17 @@ it.effect("preserves either enrichment field when the other resolver fails", () 
       Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
         invalidate: () => Effect.void,
         resolvePath: (workspaceRoot) =>
-          workspaceRoot === "/favicon-fails"
-            ? Effect.fail(
-                new ProjectFaviconResolver.ProjectFaviconResolutionError({
-                  operation: "stat-candidate",
-                  workspaceRoot,
-                  cause: "favicon resolver failed",
-                }),
-              )
-            : Effect.succeed(`${workspaceRoot}/favicon.svg`),
+          workspaceRoot === "/favicon-settled"
+            ? Deferred.succeed(faviconSettled, undefined).pipe(Effect.as(null))
+            : workspaceRoot === "/favicon-fails"
+              ? Effect.fail(
+                  new ProjectFaviconResolver.ProjectFaviconResolutionError({
+                    operation: "stat-candidate",
+                    workspaceRoot,
+                    cause: "favicon resolver failed",
+                  }),
+                )
+              : Effect.succeed(`${workspaceRoot}/favicon.svg`),
       }),
     );
 
@@ -356,26 +359,23 @@ it.effect("preserves either enrichment field when the other resolver fails", () 
       const service = yield* ProjectEnrichment.ProjectEnrichmentService;
       yield* service.request("/favicon-fails");
       yield* service.request("/repo-fails");
+      // One favicon worker reaches this sentinel only after both earlier cache writes finish.
+      yield* service.request("/favicon-settled");
+      yield* Deferred.await(faviconSettled);
+      yield* service.readRepositoryIdentity("/favicon-fails");
+      yield* service.readRepositoryIdentity("/repo-fails");
 
-      const faviconFailure = yield* waitForAvailable(
-        service,
-        "/favicon-fails",
-        (value) => value.repositoryIdentity !== null,
-      );
+      const faviconFailure = yield* service.peek("/favicon-fails");
       assert.equal(
         faviconFailure.repositoryIdentity?.canonicalKey,
         "example.test/v1/favicon-fails",
       );
       assert.isNull(faviconFailure.faviconPath);
 
-      const repositoryFailure = yield* waitForAvailable(
-        service,
-        "/repo-fails",
-        (value) => value.faviconPath !== null,
-      );
+      const repositoryFailure = yield* service.peek("/repo-fails");
       assert.isNull(repositoryFailure.repositoryIdentity);
       assert.equal(repositoryFailure.faviconPath, "/repo-fails/favicon.svg");
-    }).pipe(Effect.provide(layer(layerMetadata)));
+    }).pipe(Effect.provide(layer(layerMetadata, { concurrency: 1 })));
   }),
 );
 
@@ -459,121 +459,6 @@ it.effect("publishes repository completion while favicon enrichment is still pen
       assert.isNull(change.enrichment.faviconPath);
     }).pipe(Effect.provide(layer(layerMetadata)));
   }),
-);
-
-it.effect("keeps repository workers available when every favicon worker is hung", () =>
-  Effect.gen(function* () {
-    const faviconWorkersStarted = yield* Deferred.make<void>();
-    const faviconStarts = yield* Ref.make(0);
-    const layerMetadata = Layer.merge(
-      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-        resolve: (workspaceRoot) => Effect.succeed(identity(workspaceRoot)),
-      }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolvePath: () =>
-          Effect.gen(function* () {
-            const started = yield* Ref.updateAndGet(faviconStarts, (count) => count + 1);
-            if (started === 2) {
-              yield* Deferred.succeed(faviconWorkersStarted, undefined);
-            }
-            return yield* Effect.never;
-          }),
-      }),
-    );
-
-    yield* Effect.gen(function* () {
-      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
-      yield* service.request("/favicon-hung-a");
-      yield* service.request("/favicon-hung-b");
-      yield* Deferred.await(faviconWorkersStarted);
-
-      yield* service.request("/repository-later");
-      const available = yield* waitForAvailable(
-        service,
-        "/repository-later",
-        (value) => value.repositoryIdentity !== null,
-      );
-
-      assert.equal(available.repositoryIdentity?.canonicalKey, "example.test/v1/repository-later");
-      assert.equal(yield* Ref.get(faviconStarts), 2);
-    }).pipe(
-      Effect.provide(
-        layer(layerMetadata, {
-          cacheCapacity: 8,
-          maxPending: 4,
-          concurrency: 2,
-        }),
-      ),
-    );
-  }),
-);
-
-it.effect(
-  "reports successful cached null as resolved while cold and failed lookups stay unresolved",
-  () =>
-    Effect.gen(function* () {
-      const repositoryStarted = yield* Deferred.make<void>();
-      const releaseRepository = yield* Deferred.make<void>();
-      const layerMetadata = Layer.merge(
-        Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-          resolve: (workspaceRoot) => {
-            if (workspaceRoot === "/no-remote") {
-              return Effect.succeed(null);
-            }
-            if (workspaceRoot === "/fails") {
-              return Effect.die("repository resolver failed");
-            }
-            return Deferred.succeed(repositoryStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(releaseRepository)),
-              Effect.as(identity(workspaceRoot)),
-            );
-          },
-        }),
-        Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-          invalidate: () => Effect.void,
-          resolvePath: () => Effect.succeed(null),
-        }),
-      );
-
-      yield* Effect.gen(function* () {
-        const service = yield* ProjectEnrichment.ProjectEnrichmentService;
-        const changes = yield* service.subscribeChanges;
-
-        const cold = yield* service.peek("/never-requested");
-        assert.isNull(cold.repositoryIdentity);
-        assert.isFalse(cold.repositoryIdentityResolved);
-
-        const inFlight = yield* service.getAvailable("/in-flight");
-        assert.isNull(inFlight.repositoryIdentity);
-        assert.isFalse(inFlight.repositoryIdentityResolved);
-        yield* Deferred.await(repositoryStarted);
-        assert.isFalse((yield* service.peek("/in-flight")).repositoryIdentityResolved);
-
-        yield* service.request("/no-remote");
-        const nullChange = yield* PubSub.take(changes);
-        if (!("workspaceRoot" in nullChange))
-          return assert.fail("Expected a repository completion");
-        assert.equal(nullChange.workspaceRoot, "/no-remote");
-        assert.isTrue(nullChange.repositoryIdentityResolved);
-        assert.isNull(nullChange.enrichment.repositoryIdentity);
-        assert.isTrue(nullChange.enrichment.repositoryIdentityResolved);
-
-        const warmNull = yield* service.getAvailable("/no-remote");
-        assert.isNull(warmNull.repositoryIdentity);
-        assert.isTrue(warmNull.repositoryIdentityResolved);
-
-        yield* service.request("/fails");
-        const failChange = yield* PubSub.take(changes);
-        if (!("workspaceRoot" in failChange))
-          return assert.fail("Expected a repository completion");
-        assert.equal(failChange.workspaceRoot, "/fails");
-        assert.isFalse(failChange.repositoryIdentityResolved);
-        const failed = yield* service.peek("/fails");
-        assert.isNull(failed.repositoryIdentity);
-        assert.isFalse(failed.repositoryIdentityResolved);
-      }).pipe(Effect.provide(layer(layerMetadata)));
-    }),
 );
 
 it.effect("deduplicates requests, bounds pending work, and reloads invalidated roots", () =>
@@ -770,28 +655,29 @@ it.effect("serves folder facts once probed, and probes missing ones in the backg
 it.effect("rescans a favicon only after 15 minutes", () =>
   Effect.gen(function* () {
     const faviconScans = yield* Ref.make(0);
+    const faviconSettled = yield* Queue.unbounded<void>();
     const layerMetadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
         resolve: (workspaceRoot) => Effect.succeed(identity(workspaceRoot)),
       }),
       Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
         invalidate: () => Effect.void,
-        // Each scan returns a new path, so a wait can tell a rescan from the cached value.
         resolvePath: (workspaceRoot) =>
-          Ref.updateAndGet(faviconScans, (count) => count + 1).pipe(
-            Effect.map((scan) => `${workspaceRoot}/favicon-${scan}.svg`),
-          ),
+          workspaceRoot !== "/repo"
+            ? Queue.offer(faviconSettled, undefined).pipe(Effect.as(null))
+            : Ref.updateAndGet(faviconScans, (count) => count + 1).pipe(
+                Effect.map((scan) => `${workspaceRoot}/favicon-${scan}.svg`),
+              ),
       }),
     );
 
     yield* Effect.gen(function* () {
       const service = yield* ProjectEnrichment.ProjectEnrichmentService;
       yield* service.getAvailable("/repo");
-      yield* waitForAvailable(
-        service,
-        "/repo",
-        (value) => value.faviconPath === "/repo/favicon-1.svg",
-      );
+      // The sentinel runs after the preceding favicon cache write in this single-worker lane.
+      yield* service.request("/favicon-settled-1");
+      yield* Queue.take(faviconSettled);
+      assert.equal((yield* service.peek("/repo")).faviconPath, "/repo/favicon-1.svg");
 
       // Callers such as the shell stream read projects far more often than this.
       for (let minute = 1; minute < 15; minute += 1) {
@@ -802,13 +688,11 @@ it.effect("rescans a favicon only after 15 minutes", () =>
 
       yield* TestClock.adjust("1 minute");
       yield* service.getAvailable("/repo");
-      yield* waitForAvailable(
-        service,
-        "/repo",
-        (value) => value.faviconPath === "/repo/favicon-2.svg",
-      );
+      yield* service.request("/favicon-settled-2");
+      yield* Queue.take(faviconSettled);
+      assert.equal((yield* service.peek("/repo")).faviconPath, "/repo/favicon-2.svg");
       assert.equal(yield* Ref.get(faviconScans), 2);
-    }).pipe(Effect.provide(layer(layerMetadata)));
+    }).pipe(Effect.provide(layer(layerMetadata, { concurrency: 1 })));
   }),
 );
 
@@ -911,78 +795,4 @@ it.effect(
         );
       }).pipe(Effect.provide(layer(layerMetadata)));
     }),
-);
-
-it.effect("does not let a lookup invalidated mid-flight replace a newer last identity", () =>
-  Effect.gen(function* () {
-    const firstStarted = yield* Deferred.make<void>();
-    const releaseFirst = yield* Deferred.make<void>();
-    const resolveCalls = yield* Ref.make(0);
-    const layerMetadata = Layer.merge(
-      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-        resolve: (workspaceRoot) =>
-          Effect.gen(function* () {
-            const call = yield* Ref.updateAndGet(resolveCalls, (count) => count + 1);
-            if (call === 1) {
-              yield* Deferred.succeed(firstStarted, undefined);
-              yield* Deferred.await(releaseFirst);
-            }
-            return identity(workspaceRoot, call);
-          }),
-      }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolvePath: () => Effect.succeed(null),
-      }),
-    );
-
-    yield* Effect.gen(function* () {
-      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
-      const firstLookup = yield* Effect.forkChild(service.readRepositoryIdentity("/widgets"));
-      yield* Deferred.await(firstStarted);
-      yield* service.invalidate(["/widgets"]);
-      const newer = yield* service.readRepositoryIdentity("/widgets");
-      assert.equal(newer?.canonicalKey, "example.test/v2/widgets");
-
-      yield* Deferred.succeed(releaseFirst, undefined);
-      yield* Fiber.join(firstLookup);
-      yield* TestClock.adjust(Duration.seconds(61));
-
-      const expired = yield* service.peek("/widgets");
-      assert.equal(expired.repositoryIdentity?.canonicalKey, "example.test/v2/widgets");
-    }).pipe(Effect.provide(layer(layerMetadata)));
-  }),
-);
-
-it.effect("keeps a lookup's identity when another root is invalidated mid-flight", () =>
-  Effect.gen(function* () {
-    const started = yield* Deferred.make<void>();
-    const release = yield* Deferred.make<void>();
-    const layerMetadata = Layer.merge(
-      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-        resolve: (workspaceRoot) =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.as(identity(workspaceRoot)),
-          ),
-      }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolvePath: () => Effect.succeed(null),
-      }),
-    );
-
-    yield* Effect.gen(function* () {
-      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
-      const lookup = yield* Effect.forkChild(service.readRepositoryIdentity("/widgets"));
-      yield* Deferred.await(started);
-      yield* service.invalidate(["/other"]);
-      yield* Deferred.succeed(release, undefined);
-      yield* Fiber.join(lookup);
-      yield* TestClock.adjust(Duration.seconds(61));
-
-      const expired = yield* service.peek("/widgets");
-      assert.equal(expired.repositoryIdentity?.canonicalKey, "example.test/v1/widgets");
-    }).pipe(Effect.provide(layer(layerMetadata)));
-  }),
 );

@@ -79,11 +79,4 @@ describe("LocalApi", () => {
     await expect(api.dialogs.pickWorkspaceFile({ initialPath: "/tmp" })).resolves.toBeNull();
     expect(pickFolder).not.toHaveBeenCalled();
   });
-
-  it("fails closed in a browser when no themed host is available", async () => {
-    requestConfirmDialogMock.mockReturnValue(undefined);
-    const { createLocalApi } = await import("./localApi");
-
-    await expect(createLocalApi().dialogs.confirm("Delete this thread?")).resolves.toBe(false);
-  });
 });

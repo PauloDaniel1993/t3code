@@ -12,7 +12,6 @@ import * as Stream from "effect/Stream";
 import { buildWorkspaceFolderInventory } from "@t3tools/provider-core/server/workspaceFolderInventory";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import {
   makeClaudeWorkspaceFolderHarness,
@@ -303,7 +302,7 @@ describe("Claude workspace folders", () => {
     ).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("refuses scope replacement while background work is running without closing it", () =>
+  it.effect("defers scope replacement while background work is running without closing it", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const harness = yield* makeHarness();
@@ -322,25 +321,20 @@ describe("Claude workspace folders", () => {
         });
         yield* harness.finish(1);
         assert.isTrue(yield* harness.runtime.hasPendingBackgroundWork!);
-        const refused = yield* harness
-          .startTurn({
-            ordinal: 2,
-            runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
-              ...scope,
-              additionalDirectories: [],
-            }),
-          })
-          .pipe(Effect.flip);
-        assert.equal(
-          makeProviderFailure({ cause: refused, class: "provider_error" }).message,
-          new ClaudeAdapterV2.ClaudeBackgroundWorkBlocksQueryReplacementError().message,
-        );
+        yield* harness.startTurn({
+          ordinal: 2,
+          runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
+            ...scope,
+            additionalDirectories: [],
+          }),
+        });
         assert.lengthOf(harness.queries, 1);
         assert.isFalse(harness.queries[0]!.closed);
         assert.deepEqual(
           harness.runtime.providerSession.additionalDirectories,
           scope.additionalDirectories,
         );
+        yield* harness.finish(2);
       }),
     ).pipe(Effect.provide(testLayer)),
   );

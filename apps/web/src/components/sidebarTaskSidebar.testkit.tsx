@@ -141,6 +141,7 @@ export function setupTaskSidebar(
     pinThread: unexpectedAction,
     unpinThread: unexpectedAction,
     confirmAndUnpinThread: unexpectedAction,
+    requestThreadGroupUnpinConfirmation: unexpectedAction,
     reorderPinnedThread: unexpectedAction,
     reorderActiveThread: unexpectedAction,
     markThreadUnread: unexpectedAction,

@@ -84,21 +84,27 @@ const make = Effect.gen(function* () {
       );
     const refreshError = (cause: unknown) =>
       new RunFinalizationError({ ...input, operation: "refresh-workspace", cause });
-    const projection = yield* projections
-      .getCheckpointContext(input.threadId)
+    const refresh = yield* projections
+      .getCheckpointRefresh(input.threadId, input.runId)
       .pipe(Effect.mapError(refreshError));
-    const scope = projection.checkpointScopes.find((entry) => entry.id === input.scopeId);
+    const thread = yield* projections
+      .getThreadShell(input.threadId)
+      .pipe(Effect.mapError(refreshError));
+    const scope = refresh.scopes.find((entry) => entry.id === input.scopeId);
     const locations =
       scope === undefined
         ? []
-        : scope.parts === undefined
+        : (thread?.workspaceFolderCount ?? 0) < 2
           ? [scope.cwd]
-          : yield* Effect.gen(function* () {
-              const run = yield* projections.getRun(input.threadId, input.runId);
-              if (run === undefined) return [scope.cwd];
-              const thread = yield* projections.getThread(input.threadId);
-              return runFolderPaths(thread, run);
-            }).pipe(Effect.mapError(refreshError));
+          : yield* Effect.all([
+              projections.getThread(input.threadId),
+              projections.getRun(input.threadId, input.runId),
+            ]).pipe(
+              Effect.map(([workspaceThread, run]) =>
+                run === undefined ? [scope.cwd] : runFolderPaths(workspaceThread, run),
+              ),
+              Effect.mapError(refreshError),
+            );
 
     // Display refresh runs independently so a newer turn cannot block or cancel it.
     yield* Effect.forEach(
@@ -117,21 +123,11 @@ const make = Effect.gen(function* () {
         ),
       { discard: true },
     );
-    const thread = yield* projections
-      .getThreadShell(input.threadId)
-      .pipe(Effect.mapError(refreshError));
     const roots = (thread?.worktrees ?? []).flatMap((member) =>
       locations.some((cwd) => isPathWithin(member.path, cwd)) ? [member.path] : [],
     );
-    const repositoryScopeIds = new Set(
-      projection.checkpoints.flatMap((checkpoint) =>
-        checkpoint.runId === input.runId ? [checkpoint.scopeId] : [],
-      ),
-    );
-    const repositoryCwds = projection.checkpointScopes.flatMap((entry) =>
-      typeof entry.repositoryPath === "string" && repositoryScopeIds.has(entry.id)
-        ? [entry.cwd]
-        : [],
+    const repositoryCwds = refresh.scopes.flatMap((entry) =>
+      entry.hasCheckpointForRun ? [entry.cwd] : [],
     );
     const cwds: Array<string> = [];
     for (const cwd of [...repositoryCwds, ...roots]) {

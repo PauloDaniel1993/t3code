@@ -61,6 +61,7 @@ import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useFileDownload } from "./useFileDownload";
 import { useProjectPathSearch } from "~/state/queries";
+import type { FileTabMode } from "~/rightPanelStore";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -72,8 +73,8 @@ interface FileBrowserPanelProps {
   projectName: string;
   selectedPath: string | null;
   selectedPathRevealId: number;
-  onOpenFile: (relativePath: string, folderPath?: string) => void;
-  onOpenFilePreview?: (relativePath: string, folderPath?: string) => void;
+  onOpenFile: (relativePath: string, tabMode?: FileTabMode, folderPath?: string) => void;
+  onOpenFilePreview?: (relativePath: string, tabMode?: FileTabMode, folderPath?: string) => void;
   /** Host-folder entries use absolute paths. Avoid full traversal: disable expand-all and search only
    * loaded folders. */
   hostFolder?: boolean;
@@ -312,7 +313,7 @@ export default function FileBrowserPanel({
         }
         if (clicked === "open-preview") {
           if (folderPath === undefined) onOpenFilePreview?.(panelPath(relativePath));
-          else onOpenFilePreview?.(panelPath(relativePath), folderPath);
+          else onOpenFilePreview?.(panelPath(relativePath), undefined, folderPath);
           return;
         }
         if (clicked === "download") {
@@ -412,7 +413,7 @@ export default function FileBrowserPanel({
           treeModelRef.current?.isSearchOpen() ? current.searchFolders : current.folders,
         );
         if (current.workspace && pin === undefined) return;
-        current.onOpenFile(panelPath(selectedPath), pin);
+        current.onOpenFile(panelPath(selectedPath), "preview", pin);
       }
     },
     paths: [],
@@ -847,7 +848,7 @@ export default function FileBrowserPanel({
             );
             if (workspace && pin === undefined) return;
             treeSelectionPathRef.current = path;
-            onOpenFile(panelPath(path), pin);
+            onOpenFile(panelPath(path), event.detail >= 2 ? "kept" : "preview", pin);
           }}
           style={pierreTreeStyle(resolvedTheme)}
           onPointerOver={titleClippedPierreTreeRow}

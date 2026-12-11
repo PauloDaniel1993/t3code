@@ -8,7 +8,9 @@ import { openCode2SessionRules } from "./v2/adapter.ts";
 describe("toOpenCodePermissionReply", () => {
   it.each([
     ["accept", "once"],
-    ["acceptForSession", "always"],
+    // OpenCode 1.x keeps an "always" reply for every session of the project.
+    ["acceptForSession", "once"],
+    ["acceptAlways", "always"],
     ["decline", "reject"],
   ] as const)("maps %s to %s", (decision, reply) => {
     NodeAssert.equal(OpenCodeRuntime.toOpenCodePermissionReply(decision), reply);

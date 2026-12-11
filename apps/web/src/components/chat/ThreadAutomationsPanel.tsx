@@ -8,7 +8,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { CalendarClockIcon, PencilIcon, PlayIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -24,10 +24,7 @@ import {
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import {
-  ScheduledRelativeLabel,
-  ScheduledTaskEditorDialog,
-} from "../settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -41,6 +38,13 @@ import {
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "./threadDetailsPanelStyles";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+// Loaded on demand: the settings module is heavy and the chat path should not pull it in.
+const ScheduledTaskEditorDialog = lazy(() =>
+  import("../settings/ScheduledTasksSettings").then((module) => ({
+    default: module.ScheduledTaskEditorDialog,
+  })),
+);
 
 const STATUS_DOT_CLASS: Record<ScheduledTask["lastRunStatus"], string> = {
   never: "bg-muted-foreground/40",
@@ -201,12 +205,14 @@ export function ThreadAutomationsPanel(props: {
     >
       {editor && (
         <SettingsScopeProvider search={{ machine: props.environmentId }} onChange={() => {}}>
-          <ScheduledTaskEditorDialog
-            initialEnvironmentId={props.environmentId}
-            task={editor.task}
-            initialProjectId={thread?.projectId}
-            onClose={() => setEditor(null)}
-          />
+          <Suspense fallback={null}>
+            <ScheduledTaskEditorDialog
+              initialEnvironmentId={props.environmentId}
+              task={editor.task}
+              initialProjectId={thread?.projectId}
+              onClose={() => setEditor(null)}
+            />
+          </Suspense>
         </SettingsScopeProvider>
       )}
       <ul className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0">

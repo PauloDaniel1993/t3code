@@ -22,8 +22,7 @@ import { layer as eventStoreLayer } from "./EventStore.ts";
 import { ProjectionStoreV2, layer as projectionLayer } from "./ProjectionStore.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
 import {
-  decodeThreadHistoryCursor,
-  selectHistoryPageFromCursor,
+  OLDER_THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
 } from "./threadHistoryPaging.ts";
@@ -192,20 +191,14 @@ it.effect("decodes a 10,001-row SQLite turn linearly and recovers every bounded 
       let cursor = snapshot.historyCursor;
       let pages = 1;
       while (cursor !== null && cursor !== undefined) {
-        const anchor = decodeThreadHistoryCursor(cursor);
-        const olderWindow = yield* projections.getThreadSnapshotWindow(threadId, {
-          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-          userTurnLimit: 20,
-          anchorItemId: TurnItemId.make(anchor.si),
-          anchorThreadId: ThreadId.make(anchor.st),
-        });
-        const page = selectHistoryPageFromCursor({
-          items: olderWindow.projection.visibleTurnItems,
-          cursor,
-          snapshotSequence: olderWindow.snapshotSequence,
-        });
+        const page = yield* projections.getThreadHistoryPage(threadId, cursor);
         expect(page.items.length).toBeGreaterThan(0);
-        expect(page.items.length).toBeLessThanOrEqual(THREAD_HISTORY_PAGE_POLICY.maxTurnItems);
+        expect(page.items.length).toBeLessThanOrEqual(
+          OLDER_THREAD_HISTORY_PAGE_POLICY.maxTurnItems,
+        );
+        expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(
+          OLDER_THREAD_HISTORY_PAGE_POLICY.maxEncodedBytes,
+        );
         ids.unshift(...page.items.map((row) => String(row.sourceItemId)));
         cursor = page.nextCursor;
         pages++;
@@ -213,7 +206,7 @@ it.effect("decodes a 10,001-row SQLite turn linearly and recovers every bounded 
       expect(ids).toEqual(["prompt", ...Array.from({ length: 10_000 }, (_, i) => `tool-${i}`)]);
       expect(pages).toBeGreaterThan(1);
       expect(pages).toBeLessThanOrEqual(
-        Math.ceil(10_001 / THREAD_HISTORY_PAGE_POLICY.maxItems) + 1,
+        Math.ceil(10_001 / OLDER_THREAD_HISTORY_PAGE_POLICY.maxTurnItems) + 1,
       );
       expect(decodedRows).toBeGreaterThanOrEqual(10_001);
       expect(decodedRows).toBeLessThanOrEqual(10_001 + 3 * pages);

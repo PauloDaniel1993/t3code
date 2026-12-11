@@ -286,6 +286,7 @@ function scenario<E>(input: {
           McpRegistryLayer,
           StoresLayer,
           ProviderInstallationGate.layer,
+          ThreadCommandExecutor.layer,
         ),
       ),
     );

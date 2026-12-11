@@ -131,7 +131,7 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
         run: async () => {
           const { openFile } = useRightPanelStore.getState();
           if (owner === undefined) openFile(target.threadRef, match.path);
-          else openFile(target.threadRef, match.path, undefined, owner);
+          else openFile(target.threadRef, match.path, undefined, undefined, owner);
         },
       },
     ];

@@ -10,7 +10,11 @@ const workspaceStatusesAtom = Atom.family((key: string) => {
   const [environmentId, paths] = JSON.parse(key) as [EnvironmentId, Array<string | null>];
   return Atom.make((get) =>
     paths.map((cwd) =>
-      cwd === null ? null : get(vcsEnvironment.status({ environmentId, input: { cwd } })),
+      cwd === null
+        ? null
+        : get(
+            vcsEnvironment.status({ environmentId, input: { cwd, omitWorkingTreeFiles: false } }),
+          ),
     ),
   );
 });

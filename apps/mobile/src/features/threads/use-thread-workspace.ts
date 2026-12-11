@@ -61,7 +61,7 @@ export function useWorkspaceGitQueries(
             const result = get(
               vcsEnvironment.status({
                 environmentId: target.environmentId,
-                input: { cwd: checkout.cwd },
+                input: { cwd: checkout.cwd, omitWorkingTreeFiles: false },
               }),
             );
             return {

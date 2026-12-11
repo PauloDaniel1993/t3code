@@ -13,6 +13,7 @@ import {
 import { allocateFolderLabels, isSamePath } from "@t3tools/shared/workspaceFolders";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -308,6 +309,23 @@ export const make = Effect.gen(function* () {
     options,
   ) =>
     selectRows({ workspaceRoot, includeDeleted: false }).pipe(
+      Effect.filterOrElse(
+        (exact) =>
+          !isWindowsAbsolutePath(workspaceRoot) || exact.some((row) => row.workspaceFile === null),
+        // A linked project at the exact spelling cannot hide a plain project under another case.
+        (exact) =>
+          selectRows({ includeDeleted: false }).pipe(
+            Effect.map((rows) => [
+              ...exact,
+              ...rows.filter(
+                (row) =>
+                  row.workspaceRoot !== workspaceRoot &&
+                  normalizeProjectPathForComparison(row.workspaceRoot) ===
+                    normalizeProjectPathForComparison(workspaceRoot),
+              ),
+            ]),
+          ),
+      ),
       NodeSqliteClient.readOnly,
       Effect.map((rows) =>
         Option.fromUndefinedOr(

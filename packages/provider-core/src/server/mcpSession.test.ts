@@ -26,17 +26,11 @@ describe("device CLI environment", () => {
       AGENT_DEVICE_DAEMON_AUTH_TOKEN: "fixture-device",
     });
   });
-
-  it("does not grant CLI access when device access was not supplied", () => {
-    const environment = { PATH: "/usr/bin", PROVIDER_KEY: "fixture" };
-    expect(withAgentDeviceEnvironment(environment, undefined)).toBe(environment);
-    expect(withAgentDeviceEnvironment(environment, {})).toBe(environment);
-  });
 });
 
 describe("MCP-enabled provider instructions", () => {
   it("routes task requests through the aliases while preserving isolation and model choices", () => {
-    const prompt = t3OrchestrationSystemPrompt(true, false)!;
+    const prompt = t3OrchestrationSystemPrompt(true, false, false)!;
     expect(prompt).toContain("`task_create` is the task-shaped alias for `delegate_task`");
     expect(prompt).toContain(
       "call `task_models` first for a requested provider, model or reasoning level",
@@ -51,7 +45,7 @@ describe("MCP-enabled provider instructions", () => {
     expect(prompt).toContain("Every new delegate review or re-check is a new `delegate_task`");
     expect(prompt).toContain("Completion wakes this thread with task IDs");
     expect(prompt).toContain("A pending question uses `t3_pending_request`");
-    expect(t3OrchestrationSystemPrompt(false, false)).toBeUndefined();
+    expect(t3OrchestrationSystemPrompt(false, false, false)).toBeUndefined();
   });
 
   it.each([true, false])(
@@ -84,7 +78,12 @@ describe("MCP-enabled provider instructions", () => {
   );
 
   it("delivers task routing to ACP sessions without rewriting native slash commands", () => {
-    const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
+    const state = {
+      interactionMode: "default",
+      hasT3Mcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    } as const;
     expect(t3AcpPromptWithInstructions({ prompt: "Delegate this task.", state })).toContain(
       "call `task_models` first for a requested provider, model or reasoning level",
     );

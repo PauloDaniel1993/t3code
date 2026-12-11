@@ -23,6 +23,8 @@ import type * as ProjectStore from "./ProjectStore.ts";
 const SHARED_WORKSPACE_RESTORE_REASON =
   "File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat.";
 const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+// Failed stays out: errored sessions can keep streaming into the worktree.
+const STOPPED_SUBAGENT_STATUSES = new Set(["completed", "interrupted", "cancelled"]);
 
 const CONVERSATION_ONLY =
   "Rewind the conversation without restoring files instead, or delete side chats you no longer need.";
@@ -161,7 +163,7 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
       // Native children can be runless; their completion lives on the parent's task record.
       if (
         otherThread.worktreePath === thread.worktreePath &&
-        (otherThread.status === "completed" ||
+        (STOPPED_SUBAGENT_STATUSES.has(otherThread.status) ||
           (nativeSubagent && otherThread.status === "idle" && other.runs.length === 0)) &&
         otherThread.activeRunId === null &&
         !isLiveSubagentShell(otherThread) &&
@@ -180,11 +182,13 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
           (candidate) => candidate.id === taskNodeId && candidate.childThreadId === otherThread.id,
         );
         if (
-          task?.status === "completed" &&
+          task !== undefined &&
+          STOPPED_SUBAGENT_STATUSES.has(task.status) &&
           task.origin === (nativeSubagent ? "provider_native" : "app_owned")
         ) {
-          if (!nativeSubagent) continue;
-          // Runless shells omit background work; inspect the raw records before restoring files.
+          if (!nativeSubagent && task.status === "completed") continue;
+          // Runless shells omit background work, and a stop can leave tool work unsettled;
+          // inspect the raw records before restoring files.
           const { providerThreads, turnItems } = yield* projections.getThreadRecords(
             otherThread.id,
             ["providerThreads", "turnItems"],

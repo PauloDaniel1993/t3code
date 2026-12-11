@@ -42,9 +42,13 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextsOutsideEnvironment,
 } from "@t3tools/shared/composerContextReferences";
-import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
+import {
+  environmentFileAttachmentBytes,
+  fileAttachmentCapabilityBlockReason,
+} from "./composerAttachmentFiles";
 import composerSendSource from "./useComposerSend.ts?raw";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { wasBootstrapThreadDeleted } from "@t3tools/client-runtime/errors";
 import {
   prepareTurnAttachments,
@@ -139,7 +143,10 @@ export function createSendHarness(
     scopeThreadRef,
     scopedThreadKey,
     fileAttachmentCapabilityBlockReason,
+    environmentFileAttachmentBytes,
+    readPreparedConnection: () => null,
     deriveThreadTitleSeed,
+    draftSendGroup,
     wasBootstrapThreadDeleted,
     prepareTurnAttachments,
     resolveMultipleModelTargets,

@@ -48,6 +48,7 @@ import {
   referencedAttachmentPaths,
 } from "./AttachmentReferences.ts";
 import { EffectOutboxV2, layer as outboxLayer } from "./EffectOutbox.ts";
+import { recreateMessageSearchTriggers } from "./messageSearchIndex.ts";
 
 const fixture = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -626,8 +627,12 @@ describe("attachment reference index", () => {
         original!.sql.replace("orchestration_v2_projection_messages", "messages_next"),
       );
       yield* sql`INSERT INTO messages_next SELECT * FROM orchestration_v2_projection_messages`;
+      // These triggers live on the threads table and must not reference the dropped table at rename.
+      yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_exclude`;
+      yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
       yield* sql`DROP TABLE orchestration_v2_projection_messages`;
       yield* sql`ALTER TABLE messages_next RENAME TO orchestration_v2_projection_messages`;
+      yield* recreateMessageSearchTriggers(sql);
       yield* initializeAttachmentReferenceIndex();
       yield* rebuildAttachmentReferenceIndex();
       yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = '{"attachments":[]}' WHERE message_id = 'message-005'`;

@@ -86,7 +86,7 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
     if (fileTarget === null) return;
     useRightPanelStore
       .getState()
-      .openFile(props.threadRef, fileTarget.path, undefined, fileTarget.folderPath);
+      .openFile(props.threadRef, fileTarget.path, undefined, undefined, fileTarget.folderPath);
   };
 
   const openAsTask = () => {

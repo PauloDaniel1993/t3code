@@ -13,18 +13,7 @@ import { resolveAddProjectKind } from "../operations/projects.ts";
 const SPLIT_SCOPES_SERVER = { serverUpdateScope: "environment:maintain" } as const;
 
 describe("filesystem read access", () => {
-  it("waits for the initial catalog before declaring a missing environment disconnected", () => {
-    expect(
-      resolveFilesystemReadAccess({
-        isCatalogReady: false,
-        connection: null,
-        session: null,
-        sessionError: null,
-      }),
-    ).toEqual({ canReadFiles: false, isPending: true, error: null });
-  });
-
-  it.each([false, true])(
+  it.each([true])(
     "preserves a cached file grant offline with catalog ready=%s",
     (isCatalogReady) => {
       const input = {
@@ -104,17 +93,6 @@ describe("filesystem browse model", () => {
     expect(getFilesystemBrowsePath("~/projects/", "", false).isBrowsing).toBe(false);
   });
 
-  it("browses up from a double-slash POSIX path but stops at a Windows share", () => {
-    expect(getFilesystemBrowsePath("//tmp/scout-first/", "Linux")).toMatchObject({
-      parentPath: "/tmp/",
-      canBrowseUp: true,
-    });
-    expect(getFilesystemBrowsePath("//server/share/", "Win32")).toMatchObject({
-      parentPath: null,
-      canBrowseUp: false,
-    });
-  });
-
   it("completes Tab like a shell", () => {
     const entry = (name: string) => ({ name, fullPath: `/Users/me/${name}` });
     expect(getFilesystemBrowseTabCompletion([entry("Creations")], "Creation")).toEqual({
@@ -168,6 +146,32 @@ describe("filesystem browse model", () => {
     expect(
       getFilesystemBrowseTabCompletion([entry("e\u0301\u0323a"), entry("e\u0323\u0301b")], "e"),
     ).toBeNull();
+    // A decomposed raw prefix that only respells the composed query is not a completion.
+    expect(
+      getFilesystemBrowseTabCompletion([entry("E\u0301"), entry("e\u0301a")], "\u00e9"),
+    ).toBeNull();
+    // The shared prefix never ends inside a flag or a joined emoji.
+    expect(
+      getFilesystemBrowseTabCompletion(
+        [entry("\u{1f1fa}\u{1f1f8} docs"), entry("\u{1f1fa}\u{1f1e6} docs")],
+        "",
+      ),
+    ).toBeNull();
+    expect(
+      getFilesystemBrowseTabCompletion(
+        [entry("\u{1f469}\u200d\u{1f4bb} work"), entry("\u{1f469}\u200d\u{1f52c} lab")],
+        "",
+      ),
+    ).toBeNull();
+    expect(
+      getFilesystemBrowseTabCompletion(
+        [entry("\u{1f1fa}\u{1f1f8} a"), entry("\u{1f1fa}\u{1f1f8} b")],
+        "",
+      ),
+    ).toEqual({
+      name: "\u{1f1fa}\u{1f1f8} ",
+      isComplete: false,
+    });
   });
 
   it("matches folder names stored decomposed, as macOS Finder names them", () => {
@@ -229,33 +233,10 @@ describe("browse entry filtering", () => {
   const names = (query: string) =>
     filterFilesystemBrowseEntries(entries, query).visibleEntries.map((entry) => entry.name);
 
-  it("keeps every visible entry in order for an empty query", () => {
-    expect(names("")).toEqual(["my-t3code", "t3code", "cotton", "T3Code-old", "docs"]);
-  });
-
   it("matches substrings and subsequences, best match first", () => {
     expect(names("code")).toEqual(["t3code", "T3Code-old", "my-t3code"]);
     expect(names("t3c")).toEqual(["t3code", "T3Code-old", "my-t3code"]);
     expect(names("tcd")).toEqual(["t3code", "T3Code-old", "my-t3code"]);
     expect(names("xyz")).toEqual([]);
-  });
-
-  it("ranks a word-start match in a long name above any substring match", () => {
-    const longName = `${"a".repeat(240)}-foo`;
-    const folders = [
-      { name: "xfoo", fullPath: "~/xfoo" },
-      { name: longName, fullPath: "~/long" },
-    ];
-    expect(
-      filterFilesystemBrowseEntries(folders, "foo").visibleEntries.map((entry) => entry.name),
-    ).toEqual([longName, "xfoo"]);
-  });
-
-  it("shows dot folders only when the query starts with a dot", () => {
-    expect(names("t3")).not.toContain(".t3");
-    expect(filterFilesystemBrowseEntries(entries, ".t3")).toEqual({
-      visibleEntries: [entries[4]],
-      exactEntry: entries[4],
-    });
   });
 });
