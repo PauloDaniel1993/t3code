@@ -27,24 +27,159 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { RunExecutionServiceV2, layer as executionLayer } from "./RunExecutionService.ts";
+import {
+  RunExecutionServiceV2,
+  layer as executionLayer,
+  makeProviderEventRoutingState,
+} from "./RunExecutionService.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import { ProviderEventIngestorV2 } from "./ProviderEventIngestor.ts";
 import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import { RunFinalizationObserver } from "./RunFinalizationService.ts";
 import { TurnItemPositionStoreV2 } from "./TurnItemPositionStore.ts";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { layer as idLayer } from "@t3tools/provider-core/server/IdAllocator";
+import {
+  attachProviderEventFlow,
+  configureProviderEventFlow,
+  failProviderEventFlow,
+  publishProviderEventFlow,
+} from "./ProviderEventFlowRuntime.ts";
 import { makeProviderEventFlowStage } from "./ProviderEventFlowStage.ts";
-import { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterV2Event,
+  type ProviderAdapterV2SessionRuntime,
+} from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 
 const driver = ProviderDriverKind.make("codex");
+const providerInstanceId = ProviderInstanceId.make("codex");
+const providerSessionId = ProviderSessionId.make("session");
 const unused = () => Effect.die("Unused provider operation");
 const decodeEvent = Schema.decodeUnknownSync(ProviderAdapterV2Event);
+
+function makeSession(now: DateTime.Utc): ProviderAdapterV2SessionRuntime {
+  return {
+    instanceId: providerInstanceId,
+    providerSessionId,
+    providerSession: {
+      id: providerSessionId,
+      driver,
+      providerInstanceId,
+      status: "ready",
+      cwd: process.cwd(),
+      model: "test",
+      capabilities: CodexProviderCapabilitiesV2,
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    },
+    ensureThread: unused,
+    resumeThread: unused,
+    steerTurn: unused,
+    respondToRuntimeRequest: unused,
+    readThreadSnapshot: unused,
+    rollbackThread: unused,
+    forkThread: unused,
+    startTurn: unused,
+    interruptTurn: unused,
+    driver,
+    events: Stream.empty,
+  };
+}
+
+it.effect("filters before coalescing and drains the run before reporting a detached session", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const { exposedRuntime: runtime } = yield* attachProviderEventFlow(
+      makeSession(now),
+      (session) => session,
+      yield* Scope.fork(yield* Effect.scope),
+    );
+    const identity = {
+      threadId: ThreadId.make("thread"),
+      runId: RunId.make("run"),
+      attemptId: RunAttemptId.make("attempt"),
+      providerThreadId: ProviderThreadId.make("pt"),
+    };
+    const providerTurnId = ProviderTurnId.make("turn");
+    const snapshot = {
+      type: "message.updated",
+      driver,
+      message: {
+        id: MessageId.make("message"),
+        threadId: identity.threadId,
+        runId: identity.runId,
+        nodeId: null,
+        role: "assistant",
+        text: "accepted",
+        attachments: [],
+        streaming: true,
+        createdBy: "agent",
+        creationSource: "provider",
+        createdAt: now,
+        updatedAt: now,
+      },
+    } satisfies ProviderAdapterV2Event;
+    const rejected = { ...snapshot, message: { ...snapshot.message, text: "rejected" } };
+    let snapshots = 0;
+    const filtered = yield* runtime.subscribeEvents(
+      (event) => event.type !== "message.updated" || ++snapshots === 1,
+    );
+    const observer = yield* runtime.subscribeEvents();
+    yield* publishProviderEventFlow(runtime, snapshot);
+    yield* publishProviderEventFlow(runtime, rejected);
+    yield* configureProviderEventFlow(
+      filtered,
+      identity,
+      yield* Ref.make(makeProviderEventRoutingState({ identity, providerTurnId })),
+    );
+    yield* publishProviderEventFlow(runtime, rejected);
+    const terminal = {
+      type: "turn.terminal",
+      driver,
+      providerThreadId: identity.providerThreadId,
+      providerTurnId,
+      runOrdinal: 1,
+      status: "completed",
+      failure: null,
+      threadDisposition: "reusable",
+    } satisfies ProviderAdapterV2Event;
+    yield* publishProviderEventFlow(runtime, terminal);
+    const wake = {
+      type: "provider_session.updated",
+      driver,
+      providerSession: runtime.providerSession,
+    } satisfies ProviderAdapterV2Event;
+    yield* publishProviderEventFlow(runtime, wake);
+    const swept = yield* Deferred.make<void>();
+    yield* failProviderEventFlow(
+      runtime,
+      "detached",
+      Effect.asVoid(Deferred.succeed(swept, undefined)),
+      undefined,
+      identity.threadId,
+    );
+    const seen: ProviderAdapterV2Event[] = [];
+    const failure = yield* filtered.events.pipe(
+      Stream.runForEach((event) => Effect.sync(() => seen.push(event))),
+      Effect.flip,
+    );
+    expect(snapshots).toBe(3);
+    expect(seen).toEqual([snapshot, terminal, wake]);
+    expect(failure).toMatchObject({ raisedByT3: true, detachedThreadId: identity.threadId });
+    yield* filtered.close;
+    expect(yield* Deferred.isDone(swept)).toBe(false);
+    expect(yield* observer.events.pipe(Stream.take(1), Stream.runCollect)).toEqual([rejected]);
+    yield* Deferred.await(swept);
+  }),
+);
 
 it.effect(
   "pressure never finalizes a failed reusable run while its provider is still working",
@@ -53,8 +188,6 @@ it.effect(
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread");
       const runId = RunId.make("run");
-      const providerInstanceId = ProviderInstanceId.make("codex");
-      const providerSessionId = ProviderSessionId.make("session");
       const providerThreadId = ProviderThreadId.make("pt");
       const providerTurnId = ProviderTurnId.make("turn");
       const attemptId = RunAttemptId.make("attempt");
@@ -75,7 +208,7 @@ it.effect(
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
-            idLayer,
+            idLayer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             ThreadCommandExecutor.layer,
             McpAppModelContext.layerEmpty,
             PreviewAgentActivity.layer,
@@ -129,33 +262,17 @@ it.effect(
           } as OrchestrationV2AppThread,
           providerSessionId,
           session: {
-            instanceId: providerInstanceId,
-            providerSessionId,
-            providerSession: {
-              id: providerSessionId,
-              driver,
-              providerInstanceId,
-              status: "ready",
-              cwd: process.cwd(),
-              model: "test",
-              capabilities: CodexProviderCapabilitiesV2,
-              createdAt: now,
-              updatedAt: now,
-              lastError: null,
-            },
-            ensureThread: unused,
-            resumeThread: unused,
-            steerTurn: unused,
-            respondToRuntimeRequest: unused,
-            readThreadSnapshot: unused,
-            rollbackThread: unused,
-            forkThread: unused,
-            driver,
-            events: Stream.empty,
-            subscribeEvents: Effect.succeed({
-              events: stage.events,
-              close: stage.close.pipe(Effect.andThen(Deferred.succeed(closed, undefined))),
-            }),
+            ...makeSession(now),
+            subscribeEvents: (accept) =>
+              (accept === undefined ? Effect.void : stage.filter(accept)).pipe(
+                Effect.as({
+                  events: stage.events,
+                  close: stage.close.pipe(
+                    Effect.andThen(Deferred.succeed(closed, undefined)),
+                    Effect.asVoid,
+                  ),
+                }),
+              ),
             startTurn: () =>
               Effect.sync(() => {
                 active = true;
@@ -241,7 +358,7 @@ it.effect(
         });
         yield* Deferred.await(closed);
         expect(written.findLast((e) => e.type === "run.updated")?.payload).toMatchObject({
-          status: "waiting",
+          status: "completed",
         });
         expect(written.findLast((e) => e.type === "run-attempt.updated")?.payload).toMatchObject({
           status: "completed",

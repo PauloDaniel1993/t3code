@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts";
 import type {
   ProviderAdapterV2Error,
   ProviderAdapterV2Event,
@@ -37,6 +38,7 @@ const failures = new WeakMap<
     detail: string,
     afterDrain: Effect.Effect<void>,
     cause?: Cause.Cause<ProviderAdapterV2Error>,
+    detachedThreadId?: ThreadId,
   ) => Effect.Effect<void>
 >();
 
@@ -48,40 +50,44 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
 ) {
   const stages = new Set<ProviderEventFlowStage>();
   const pressure = { items: 0, bytes: 0, warned: false };
-  let ended = false;
-  let failure: Cause.Cause<ProviderAdapterV2Error> | undefined;
+  let finishStage: ((stage: ProviderEventFlowStage) => Effect.Effect<void>) | undefined;
   let releaseCleanup: Effect.Effect<void> | undefined;
   const seal = Effect.fn("ProviderEventFlowRuntime.seal")(function* (
+    afterDrain?: Effect.Effect<void>,
     cause?: Cause.Cause<ProviderAdapterV2Error>,
   ) {
-    ended = true;
-    failure = cause;
+    if (finishStage !== undefined) return;
+    finishStage = (stage) => (cause === undefined ? stage.end : stage.fail(cause));
+    if (stages.size > 0) releaseCleanup = afterDrain;
     // Keep the sealed stages alive until each consumer drains and unregisters.
-    yield* Effect.forEach(
-      stages,
-      (stage) => (cause === undefined ? stage.end : stage.fail(cause)),
-      { discard: true },
-    );
+    yield* Effect.forEach(stages, finishStage, { discard: true });
   });
   const close = Effect.gen(function* () {
-    ended = true;
-    yield* Effect.forEach(stages, (stage) => stage.interrupt, { discard: true });
+    finishStage = (stage) => Effect.asVoid(stage.interrupt);
+    yield* Effect.forEach(stages, finishStage, { discard: true });
     stages.clear();
   });
-  const subscribeEvents = Effect.gen(function* () {
-    const stage = yield* makeProviderEventFlowStage({ ...runtime, pressure });
+  const subscribeEvents = Effect.fn("ProviderEventFlowRuntime.subscribeEvents")(function* (
+    accept?: (event: ProviderAdapterV2Event) => boolean,
+  ) {
+    const stage = yield* makeProviderEventFlowStage({
+      driver: runtime.driver,
+      providerSessionId: runtime.providerSessionId,
+      pressure,
+      accept,
+    });
+    if (finishStage !== undefined) {
+      yield* finishStage(stage);
+      return { events: stage.events, close: stage.close };
+    }
     stages.add(stage);
-    if (ended) yield* failure === undefined ? stage.end : stage.fail(failure);
-    let closed = false;
     const unregister = Effect.suspend(() => {
-      if (closed) return Effect.void;
-      closed = true;
-      stages.delete(stage);
-      return stage.close.pipe(
-        Effect.andThen(
-          releaseCleanup === undefined ? Effect.void : Effect.forkDetach(releaseCleanup),
-        ),
-      );
+      if (!stages.delete(stage)) return Effect.void;
+      if (stages.size !== 0 || releaseCleanup === undefined) return stage.close;
+      // Only the last pre-release subscriber can finish the sweep, off the run's failure path.
+      const cleanup = releaseCleanup;
+      releaseCleanup = undefined;
+      return stage.close.pipe(Effect.andThen(Effect.forkDetach(cleanup)), Effect.asVoid);
     });
     const subscription = {
       events: stage.events.pipe(Stream.ensuring(unregister)),
@@ -104,54 +110,45 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
       return decoratedRuntime.providerSession;
     },
     subscribeEvents,
-    events: Stream.unwrap(subscribeEvents.pipe(Effect.map((subscription) => subscription.events))),
+    events: Stream.unwrap(
+      subscribeEvents().pipe(Effect.map((subscription) => subscription.events)),
+    ),
   };
   closures.set(exposedRuntime, close);
   publications.set(exposedRuntime, (event) =>
     Effect.suspend(() => {
+      if (finishStage !== undefined) return Effect.void;
       let warning = Effect.void;
       for (const stage of stages) warning = stage.offerUnsafe(event) ?? warning;
       return warning;
     }),
   );
-  endings.set(exposedRuntime, (afterDrain) =>
-    Effect.suspend(() => {
-      releaseCleanup = afterDrain;
-      return seal();
-    }),
-  );
-  failures.set(exposedRuntime, (detail, afterDrain, cause) =>
-    Effect.suspend(() => {
-      releaseCleanup = afterDrain;
-      return ended
-        ? Effect.void
-        : seal(
-            cause ??
-              Cause.fail(
-                new ProviderAdapterEventStreamError({
-                  driver: runtime.driver,
-                  providerSessionId: runtime.providerSessionId,
-                  cause: detail,
-                }),
-              ),
-          );
-    }),
-  );
+  const fail = (
+    detail: string,
+    afterDrain?: Effect.Effect<void>,
+    cause?: Cause.Cause<ProviderAdapterV2Error>,
+    detachedThreadId?: ThreadId,
+  ) =>
+    seal(
+      afterDrain,
+      cause ??
+        Cause.fail(
+          new ProviderAdapterEventStreamError({
+            driver: runtime.driver,
+            providerSessionId: runtime.providerSessionId,
+            raisedByT3: true,
+            ...(detachedThreadId === undefined ? {} : { detachedThreadId }),
+            cause: detail,
+          }),
+        ),
+    );
+  endings.set(exposedRuntime, seal);
+  failures.set(exposedRuntime, fail);
   // Non-graceful release is a fence too. Shutdown explicitly closes below.
   yield* Scope.addFinalizer(
     scope,
     Effect.suspend(() =>
-      ended
-        ? Effect.void
-        : seal(
-            Cause.fail(
-              new ProviderAdapterEventStreamError({
-                driver: runtime.driver,
-                providerSessionId: runtime.providerSessionId,
-                cause: "Provider session released.",
-              }),
-            ),
-          ),
+      finishStage === undefined ? fail("Provider session released.") : Effect.void,
     ),
   );
   return { runtime: stagedRuntime, exposedRuntime };
@@ -170,8 +167,9 @@ export function failProviderEventFlow(
   detail: string,
   afterDrain: Effect.Effect<void>,
   cause?: Cause.Cause<ProviderAdapterV2Error>,
+  detachedThreadId?: ThreadId,
 ): Effect.Effect<void> {
-  return failures.get(runtime)?.(detail, afterDrain, cause) ?? Effect.void;
+  return failures.get(runtime)?.(detail, afterDrain, cause, detachedThreadId) ?? Effect.void;
 }
 
 /** Publish only after the session manager has normalized retry terminals. */
@@ -199,8 +197,12 @@ export const configureProviderEventFlow = Effect.fnUntraced(function* (
   if (stage === undefined) return;
   let state = yield* Ref.get(routing);
   yield* stage.filter((event) => {
+    // Even rejected events wake background-work checks after the terminal. A rejected
+    // handoff must also reach the consumer so it can retire the moved child's work.
+    if (state.rootTurnEnded) return true;
     const [accepted, next] = routeProviderEvent(event, identity, state);
+    const changed = next !== state;
     state = next;
-    return accepted;
+    return accepted || changed;
   });
 });

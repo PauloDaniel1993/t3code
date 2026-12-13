@@ -82,15 +82,28 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
         (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
       );
     };
-    const existingRealPath = (candidate: string) =>
-      fileSystem.realPath(candidate).pipe(
-        Effect.catchIf(
-          (error) => error.reason._tag === "NotFound",
-          () => Effect.succeed(null),
-        ),
-      );
-    const resolve = (candidate: string) =>
-      existingRealPath(candidate).pipe(Effect.map((real) => real ?? path.resolve(candidate)));
+    // Storage cleanup may have removed the worktree; rollback recreates it.
+    const resolve = Effect.fnUntraced(function* (target: string) {
+      let cursor = path.resolve(target);
+      const trailing: Array<string> = [];
+      for (;;) {
+        const resolved = yield* fileSystem.realPath(cursor).pipe(
+          Effect.catchIf(
+            (error) => error.reason._tag === "NotFound",
+            (_error) => Effect.succeed(null),
+          ),
+        );
+        if (resolved !== null) {
+          return trailing.length === 0 ? resolved : path.join(resolved, ...trailing.toReversed());
+        }
+        const parent = path.dirname(cursor);
+        if (parent === cursor) {
+          return trailing.length === 0 ? cursor : path.join(cursor, ...trailing.toReversed());
+        }
+        trailing.push(path.basename(cursor));
+        cursor = parent;
+      }
+    });
     // realPath keeps the caller's casing, and Windows paths ignore it.
     const pathKey = (real: string) => (isWindowsAbsolutePath(real) ? real.toLowerCase() : real);
     const refusal = (shared: ReadonlySet<number>): FileRestoreRefusal | undefined =>
@@ -105,10 +118,12 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
 
     // A thread working in its project's checkout (root mode) shares it.
     const own = new Set<string>();
+    const primary =
+      thread.worktreePath === null ? null : pathKey(yield* resolve(thread.worktreePath));
+    if (primary !== null) own.add(primary);
     for (const root of [
       ...(thread.worktrees ?? []).map((member) => member.path),
       ...(taskFolder?.repositories ?? []).map((repository) => repository.worktreePath),
-      ...(thread.worktreePath === null ? [] : [thread.worktreePath]),
     ]) {
       own.add(pathKey(yield* resolve(root)));
     }
@@ -117,7 +132,10 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
     for (const [index, part] of parts.entries()) {
       const cwd = pathKey(yield* resolve(part.cwd));
       targets.push(cwd);
-      if (!own.has(pathKey(cwd))) shared.add(index);
+      // The first task-folder part must be the project's checkout, even if it owns other repos.
+      if (!own.has(cwd) || (taskFolder != null && index === 0 && cwd !== primary)) {
+        shared.add(index);
+      }
     }
     if (shared.size === parts.length) return refusal(shared);
 
@@ -276,11 +294,9 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
       for (const candidate of paths) {
         if (checkedPaths.has(candidate)) continue;
         checkedPaths.add(candidate);
-        const otherCwd = yield* existingRealPath(candidate);
-        if (otherCwd === null) continue;
+        const otherCwd = pathKey(yield* resolve(candidate));
         targets.forEach((cwd, index) => {
-          if (contains(cwd, pathKey(otherCwd)) || contains(pathKey(otherCwd), cwd))
-            shared.add(index);
+          if (contains(cwd, otherCwd) || contains(otherCwd, cwd)) shared.add(index);
         });
       }
       if (shared.size === parts.length) break;

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the Windows shim probe must synchronously check fixture paths on any host.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -29,10 +29,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { ClaudeExecutableFileCheck } from "../../provider/Drivers/ClaudeExecutable.ts";
-import {
-  IdAllocatorV2,
-  layer as idAllocatorLayer,
-} from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
@@ -41,6 +38,9 @@ import {
   type ClaudeAgentSdkQueryOptions,
 } from "./ClaudeAdapterV2.ts";
 
+const testLayer = Layer.merge(IdAllocator.layer, McpProviderSessions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 const defaultSettings = Schema.decodeSync(ClaudeSettings)({});
 
 const makeFixture = Effect.fnUntraced(function* (input: {
@@ -80,7 +80,7 @@ const makeFixture = Effect.fnUntraced(function* (input: {
     attachmentsDir: directory,
     fileSystem,
     path,
-    idAllocator: yield* IdAllocatorV2,
+    idAllocator: yield* IdAllocator.IdAllocatorV2,
     queryRunner: {
       allocateSessionId: Effect.succeed("native-executable-test"),
       open: (query) =>
@@ -214,15 +214,7 @@ describe("fork(claude-executable) V2 turn startup", () => {
         );
         assert.equal(fixture.resolutionCount, 1);
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          idAllocatorLayer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          McpProviderSessions.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("passes an explicit exe path through to the SDK", () =>
@@ -232,15 +224,7 @@ describe("fork(claude-executable) V2 turn startup", () => {
         assert.equal(fixture.result._tag, "Success");
         assert.equal(fixture.opened[0]?.pathToClaudeCodeExecutable, fixture.entry);
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          idAllocatorLayer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          McpProviderSessions.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("resolves older npm packages to cli.js", () =>
@@ -253,15 +237,7 @@ describe("fork(claude-executable) V2 turn startup", () => {
           NodePath.win32.normalize(fixture.entry),
         );
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          idAllocatorLayer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          McpProviderSessions.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("fails an unresolved name with the setting and attempted path visible to clients", () =>
@@ -277,15 +253,7 @@ describe("fork(claude-executable) V2 turn startup", () => {
         assert.include(failure.message, "PATH");
         assert.lengthOf(fixture.opened, 0);
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          idAllocatorLayer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          McpProviderSessions.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("reports the resolved shim path when its npm package entry is missing", () =>
@@ -299,14 +267,6 @@ describe("fork(claude-executable) V2 turn startup", () => {
         assert.include(failure.message.toLowerCase(), fixture.shim.toLowerCase());
         assert.lengthOf(fixture.opened, 0);
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          idAllocatorLayer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          McpProviderSessions.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(testLayer)),
   );
 });

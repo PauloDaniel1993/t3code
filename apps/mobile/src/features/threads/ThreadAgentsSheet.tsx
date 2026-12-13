@@ -1,12 +1,10 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  deriveThreadSubagentsOverview,
   hasAnyThreadSubagents,
   subagentThreadTarget,
   type SubagentThreadTarget,
   type ThreadSubagentOverviewRow,
-  type ThreadTurnSubagents,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import type { SubagentWorkflowGroup } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { NativeAgentRollupGroup } from "@t3tools/client-runtime/state/native-agent-rollup";
@@ -39,8 +37,11 @@ import type { TreeRowProps } from "../../components/ui/TreeRow.types";
 import { cn } from "../../lib/cn";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeAgentOutcomeSummary } from "./NativeAgentOutcomeSummary";
-import { useNativeAgentRollup } from "./use-native-agent-rollup";
-import { deriveThreadAgentsSheetSections } from "./threadAgentsSheetSections";
+import {
+  deriveThreadAgentsSheetSections,
+  nestAgentRows,
+  type AgentNode,
+} from "./threadAgentsSheetSections";
 import {
   environmentThreadDetails,
   environmentThreadShells,
@@ -59,11 +60,6 @@ import { useLinkedThreadReach } from "../../state/linkedThread";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
-type AgentNode = {
-  readonly row: ThreadSubagentOverviewRow;
-  readonly children: AgentNode[];
-};
-
 type AgentSection =
   | {
       readonly kind: "workflow";
@@ -73,28 +69,12 @@ type AgentSection =
     }
   | { readonly kind: "agents"; readonly nodes: AgentNode[] };
 
-/** Rebuilds the tree from rows flattened parent-first with their depth. */
-function nestAgentRows(rows: ReadonlyArray<ThreadSubagentOverviewRow>): AgentNode[] {
-  const roots: AgentNode[] = [];
-  const path: AgentNode[] = [];
-  for (const row of rows) {
-    const node: AgentNode = { row, children: [] };
-    while (path.length > 0 && path.at(-1)!.row.depth >= row.depth) path.pop();
-    (path.at(-1)?.children ?? roots).push(node);
-    path.push(node);
-  }
-  return roots;
-}
-
 type AgentsTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
 type ThreadAgentsSheetProps = StaticScreenProps<AgentsTarget> & {
   readonly presentation?: "sheet" | "inspector";
 };
 
-const EMPTY_TURN_SUBAGENTS_ATOM = Atom.make<ThreadTurnSubagents | null>(null).pipe(
-  Atom.withLabel("mobile-thread-turn-subagents:empty"),
-);
 const EMPTY_SUBAGENTS_SOURCE_ATOM = Atom.make<Pick<
   OrchestrationV2ThreadProjection,
   "runs" | "subagents"
@@ -114,14 +94,6 @@ function useMountThreadFamily(target: AgentsTarget | null, scope: "badge" | "she
     target === null
       ? NO_FAMILY_MOUNT_ATOM
       : threadFamilies.mountAtom(target.environmentId, target.threadId, scope),
-  );
-}
-
-export function useThreadTurnSubagents(target: AgentsTarget | null): ThreadTurnSubagents | null {
-  return useAtomValue(
-    target === null
-      ? EMPTY_TURN_SUBAGENTS_ATOM
-      : environmentThreadDetails.turnSubagentsAtom(target),
   );
 }
 
@@ -162,44 +134,27 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const messages = useMessages();
-  const turn = useThreadTurnSubagents(target);
-  const turnRunStatus = useAtomValue(
-    environmentThreadDetails.threadAtom(target),
-    (thread) => thread?.projection.runs.find((run) => run.id === turn?.runId)?.status,
-  );
-  const rollup = useNativeAgentRollup(target);
-  const { nativeHistory, currentNativeAgents, hiddenHistoryCount } =
-    deriveThreadAgentsSheetSections({ turn, turnRunStatus, rollup });
-
   useMountThreadFamily(target, "sheet");
 
+  const turn = useAtomValue(environmentThreadDetails.turnSubagentsAtom(target));
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(target));
   const descendantShells = useAtomValue(environmentThreadShells.descendantSubagentsAtom(target));
-  const currentNativeIds = new Set(currentNativeAgents.map((agent) => agent.id));
-  const overview = deriveThreadSubagentsOverview({
-    currentThreadId: target.threadId,
-    projection:
-      subagentsSource === null
-        ? null
-        : {
-            ...subagentsSource,
-            subagents: subagentsSource.subagents.filter(
-              (agent) => agent.origin !== "provider_native" || currentNativeIds.has(agent.id),
-            ),
-          },
-    shells: descendantShells,
-    resolve: messages,
-  });
+  const { overview, currentNodes, nativeHistory, currentNativeAgents, hiddenHistoryCount } =
+    deriveThreadAgentsSheetSections({
+      currentThreadId: target.threadId,
+      turn,
+      projection: subagentsSource,
+      shells: descendantShells,
+      resolve: messages,
+    });
   const reachSubagents = [
-    ...rollup.agents,
     ...overview.rows.flatMap((row) => (row.subagent === null ? [] : [row.subagent])),
     ...[...overview.workflowMemberDescendants.values()].flatMap((descendants) =>
       descendants.flatMap((row) => (row.subagent === null ? [] : [row.subagent])),
     ),
   ];
   const reach = useLinkedThreadReach(target.environmentId, reachSubagents);
-  const hasLiveAgent =
-    overview.liveCount > 0 || nativeHistory.some((group) => group.summary.runningCount > 0);
+  const count = overview.liveCount;
 
   const openChildThread = (child: SubagentThreadTarget, title: string | null = null) => {
     void Haptics.selectionAsync();
@@ -255,7 +210,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const tree: AgentTreeContext = {
     environmentId: target.environmentId,
     reach,
-    tickSeconds: hasLiveAgent,
+    tickSeconds: count > 0,
     onOpen: openChildThread,
   };
 
@@ -266,7 +221,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     if (last?.kind === "agents") last.nodes.push(node);
     else sections.push({ kind: "agents", nodes: [node] });
   };
-  for (const node of nestAgentRows(overview.rows)) {
+  for (const node of currentNodes) {
     const { workflowGroup, subagent, rawSubagent } = node.row;
     if (workflowGroup === null || subagent === null) {
       addAgent(node);
@@ -369,12 +324,10 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     </ScrollView>
   );
 
-  const count =
-    overview.liveCount +
-    nativeHistory.reduce((total, group) => total + group.summary.runningCount, 0);
-  const subtitle = hasLiveAgent
-    ? gt`${plural({ count }, { one: part`${{ count }} running`, other: part`${{ count }} running` })}`
-    : undefined;
+  const subtitle =
+    count > 0
+      ? gt`${plural({ count }, { one: part`${{ count }} running`, other: part`${{ count }} running` })}`
+      : undefined;
 
   if (isInspector) {
     return (
@@ -394,18 +347,11 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
 }
 
 function NativeAgentTurn(props: {
-  readonly group: NativeAgentRollupGroup;
+  readonly group: NativeAgentRollupGroup & { readonly nodes: ReadonlyArray<AgentNode> };
   readonly tree: AgentTreeContext;
 }) {
   const [override, setOverride] = useState<boolean | null>(null);
   const expanded = override ?? props.group.expandedByDefault;
-  const messages = useMessages();
-  const overview = deriveThreadSubagentsOverview({
-    currentThreadId: props.group.agents[0]!.threadId,
-    projection: { runs: [], subagents: props.group.agents },
-    shells: [],
-    resolve: messages,
-  });
   return (
     <View className="rounded-xl border border-border bg-card px-3">
       <Pressable
@@ -426,13 +372,13 @@ function NativeAgentTurn(props: {
         />
       </Pressable>
       {expanded
-        ? nestAgentRows(overview.rows).map((node) => (
+        ? props.group.nodes.map((node) => (
             <AgentSubtree
               key={node.row.key}
               node={node}
               level={0}
               branch={null}
-              tree={{ ...props.tree, tickSeconds: props.group.summary.runningCount > 0 }}
+              tree={props.tree}
             />
           ))
         : null}

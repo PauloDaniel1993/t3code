@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland for its version synchronously before app services are available.
+// oxlint-disable effecttsgo/node-builtin-import -- pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland for its version synchronously before app services are available.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -214,8 +214,6 @@ export const makeWithIdentity = Effect.fn("desktop.electron.configureBeforeReady
     return { linux, linuxPasswordStoreCommandLine };
   });
 });
-
-export const make = makeWithIdentity(false);
 
 // Keep Electron's strict pre-ready setup isolated so later runtime layers cannot
 // observe app readiness before scheme privileges and command-line switches exist.

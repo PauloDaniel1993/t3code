@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
 import { deriveNativeAgentRollup } from "@t3tools/client-runtime/state/native-agent-rollup";
@@ -18,6 +19,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { makeRawThreadShell } from "../../test-fixtures";
 import { deriveThreadAgentsSheetSections } from "./threadAgentsSheetSections";
 
 const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1_000);
@@ -63,64 +65,95 @@ function turn(
   };
 }
 
+const currentThreadId = ThreadId.make("parent");
+const shell = (id: string, parentThreadId = currentThreadId) =>
+  makeRawThreadShell({
+    id: ThreadId.make(id),
+    lineage: { rootThreadId: currentThreadId, parentThreadId, relationshipToParent: "subagent" },
+    activityRunStatus: "running",
+    activityRunStartedAt: at(10),
+  });
+
 describe("thread agents sheet sections", () => {
   it("keeps the complete current roster in order without duplicating it in history", () => {
-    const current = [agent("task", { origin: "app_owned", status: "waiting" }), agent("native")];
-    const old = agent("old", { runId: RunId.make("earlier") });
+    const task = agent("task", { origin: "app_owned", status: "waiting" });
+    const native = agent("native");
+    const child = shell("old-child");
+    const nested = shell("nested", child.id);
+    const old = agent("old", { runId: RunId.make("earlier"), childThreadId: child.id });
+    const carried = agent("carried", { runId: old.runId, status: "running" });
+    const current = [task, native, carried];
     const sections = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: turn(current, true),
-      turnRunStatus: "running",
-      rollup: deriveNativeAgentRollup({ runs: [], subagents: [...current, old] }),
+      projection: { runs: [], subagents: [...current, old] },
+      shells: [child, nested],
     });
-    expect(sections.subagents).toBe(current);
-    expect(sections.currentNativeAgents).toEqual([current[1]]);
-    expect(sections.hasLiveAgent).toBe(true);
-    expect(sections.nativeHistory.flatMap((group) => group.agents)).toEqual([old]);
+    expect(sections.currentNodes.map((node) => node.row.subagent)).toEqual([carried, task, native]);
+    expect(sections.currentNativeAgents).toEqual([carried, native]);
+    expect(sections.overview.liveCount).toBe(4);
+    expect(sections.nativeHistory).toHaveLength(1);
+    const [group] = sections.nativeHistory;
+    expect(group?.summary.runningCount).toBe(1);
+    expect(group?.agents).toMatchObject([{ id: old.id, status: "running" }]);
+    expect(group?.nodes).toMatchObject([
+      {
+        row: { childShell: child, rawSubagent: old, stopTarget: null },
+        children: [{ row: { childShell: nested } }],
+      },
+    ]);
   });
 
   it("hides a rolled-back roster and its live state while keeping valid older history", () => {
+    const child = shell("removed-child");
     const current = [
-      agent("removed", { status: "running" }),
+      agent("removed", { status: "running", childThreadId: child.id }),
       agent("task", { origin: "app_owned" }),
     ];
     const old = agent("old", { runId: RunId.make("earlier") });
     const sections = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: turn(current),
-      turnRunStatus: "rolled_back",
-      rollup: deriveNativeAgentRollup({
-        runs: [{ id: RunId.make("current"), status: "rolled_back" }],
+      projection: {
+        runs: [{ id: RunId.make("current"), status: "rolled_back" } as OrchestrationV2Run],
         subagents: [...current, old],
-      }),
+      },
+      shells: [child, shell("nested", child.id)],
     });
-    expect(sections.subagents).toEqual([]);
+    expect(sections.currentNodes).toEqual([]);
     expect(sections.currentNativeAgents).toEqual([]);
-    expect(sections.hasLiveAgent).toBe(false);
+    expect(sections.overview.liveCount).toBe(0);
     expect(sections.nativeHistory.flatMap((group) => group.agents)).toEqual([old]);
   });
 
   it("does not duplicate unattributed agents and tolerates a missing run record", () => {
     const current = [agent("one", { runId: null }), agent("two", { runId: null })];
     const sections = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: turn(current),
-      turnRunStatus: undefined,
-      rollup: deriveNativeAgentRollup({ runs: [], subagents: current }),
+      projection: { runs: [], subagents: current },
+      shells: [],
     });
-    expect(sections.subagents).toBe(current);
+    expect(sections.currentNativeAgents).toEqual(current);
     expect(sections.nativeHistory).toEqual([]);
   });
 
   it("shows history without a current roster and leaves imported threads empty", () => {
-    const rollup = deriveNativeAgentRollup({ runs: [], subagents: [agent("history")] });
-    expect(
-      deriveThreadAgentsSheetSections({ turn: null, turnRunStatus: undefined, rollup })
-        .nativeHistory,
-    ).toEqual(rollup.groups);
-    const empty = deriveThreadAgentsSheetSections({
+    const old = agent("history");
+    const history = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: null,
-      turnRunStatus: undefined,
-      rollup: deriveNativeAgentRollup({ runs: [], subagents: [] }),
+      projection: { runs: [], subagents: [old] },
+      shells: [],
     });
-    expect(empty.subagents).toEqual([]);
+    expect(history.nativeHistory.flatMap((group) => group.agents)).toEqual([old]);
+    const empty = deriveThreadAgentsSheetSections({
+      currentThreadId,
+      turn: null,
+      projection: null,
+      shells: [],
+    });
+    expect(empty.currentNodes).toEqual([]);
     expect(empty.nativeHistory).toEqual([]);
     expect(empty.hiddenHistoryCount).toBe(0);
   });
@@ -132,11 +165,12 @@ describe("thread agents sheet sections", () => {
     const rollup = deriveNativeAgentRollup({ runs: [], subagents: current });
     expect(rollup.hiddenSettledCount).toBe(8);
     const sections = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: turn(current),
-      turnRunStatus: "completed",
-      rollup,
+      projection: { runs: [], subagents: current },
+      shells: [],
     });
-    expect(sections.subagents).toHaveLength(20);
+    expect(sections.currentNodes).toHaveLength(20);
     expect(sections.nativeHistory).toEqual([]);
     expect(sections.hiddenHistoryCount).toBe(0);
   });
@@ -151,9 +185,10 @@ describe("thread agents sheet sections", () => {
     );
     const current = [agent("current", { updatedAt: at(100) })];
     const sections = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: turn(current),
-      turnRunStatus: "completed",
-      rollup: deriveNativeAgentRollup({ runs: [], subagents: [...old, ...current] }),
+      projection: { runs: [], subagents: [...old, ...current] },
+      shells: [],
     });
     expect(new Set(sections.nativeHistory.flatMap((group) => group.agents))).toEqual(
       new Set(old.slice(9)),
@@ -167,11 +202,12 @@ describe("thread agents sheet sections", () => {
     );
     const old = agent("old", { runId: RunId.make("earlier"), updatedAt: at(100) });
     const sections = deriveThreadAgentsSheetSections({
+      currentThreadId,
       turn: turn(current),
-      turnRunStatus: "completed",
-      rollup: deriveNativeAgentRollup({ runs: [], subagents: [...current, old] }),
+      projection: { runs: [], subagents: [...current, old] },
+      shells: [],
     });
-    expect(sections.subagents).toHaveLength(13);
+    expect(sections.currentNodes).toHaveLength(13);
     expect(sections.nativeHistory.flatMap((group) => group.agents)).toEqual([old]);
     expect(sections.hiddenHistoryCount).toBe(0);
   });

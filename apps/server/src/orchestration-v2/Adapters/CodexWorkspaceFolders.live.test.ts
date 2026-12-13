@@ -3,7 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";
-import * as NodeOS from "node:os";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -55,11 +55,9 @@ const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.
 
 const liveLayer = Layer.mergeAll(
   McpProviderSessions.layer,
-  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
   IdAllocator.layer,
   CodexAdapterV2.layerAppServerClientFactory.pipe(
     Layer.provide(PortScanner.layerTest),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provide(
       Layer.succeed(
         ProviderEventLoggers.ProviderEventLoggers,
@@ -67,7 +65,7 @@ const liveLayer = Layer.mergeAll(
       ),
     ),
   ),
-);
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 // Opt in with T3_CODEX_WORKSPACE_FOLDERS_LIVE=1. Only auth.json is copied from
 // T3_CODEX_WORKSPACE_FOLDERS_AUTH_HOME (default ~/.codex); all writes and native
@@ -89,7 +87,7 @@ describe.runIf(environment.T3_CODEX_WORKSPACE_FOLDERS_LIVE === "1")(
           for (const directory of [primary, extra, home, temp]) yield* fs.makeDirectory(directory);
           const authHome =
             environment.T3_CODEX_WORKSPACE_FOLDERS_AUTH_HOME ??
-            path.join(NodeOS.homedir(), ".codex");
+            path.join(yield* HostProcess.HomeDirectory, ".codex");
           yield* fs.copyFile(path.join(authHome, "auth.json"), path.join(home, "auth.json"));
           yield* fs.writeFileString(
             path.join(home, "config.toml"),

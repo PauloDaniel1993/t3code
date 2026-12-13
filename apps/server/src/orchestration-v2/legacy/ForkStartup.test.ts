@@ -16,7 +16,9 @@ import { ServerConfig, layerTest as configLayer } from "../../config.ts";
 import { ServerRuntimeStartup, layerWithOptions } from "../../serverRuntimeStartup.ts";
 
 import { ServerLifecycleEvents } from "../../serverLifecycleEvents.ts";
+import * as DirectEndpoints from "../../environment/DirectEndpoints.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import { ServiceLauncherClient } from "../../cloud/serviceLauncherClient.ts";
 import { Keybindings } from "../../keybindings.ts";
 import { AgentAwarenessRelay } from "../../relay/AgentAwarenessRelay.ts";
@@ -57,6 +59,7 @@ const hostLayer = Layer.mergeAll(
   Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
   Layer.mock(Keybindings)({ start: Effect.void }),
   ServerSettings.layerTest(),
+  Layer.mock(DirectEndpoints.DirectEndpoints)({}),
   Layer.mock(ServerEnvironment)({ getDescriptor: Effect.succeed(environment) }),
   Layer.mock(ServiceLauncherClient)({
     managed: false,
@@ -67,11 +70,12 @@ const hostLayer = Layer.mergeAll(
   Layer.mock(ProviderSessionManagerV2)({ shutdown: Effect.void }),
   Layer.mock(OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
   Layer.mock(GitVcsDriver)({}),
+  Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(ExternalLauncher)({}),
   Layer.mock(EnvironmentAuth)({}),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({ shouldRunHostWork: Effect.succeed(true) }),
-  Layer.mock(ProjectService)({}),
+  Layer.mock(ProjectService)({ watchWorkspaceFiles: Effect.void }),
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(HttpServer.HttpServer)({

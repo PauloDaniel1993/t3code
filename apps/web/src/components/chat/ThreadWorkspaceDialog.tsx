@@ -8,6 +8,7 @@ import { foldSearchText } from "@t3tools/shared/path";
 import { T, useGT } from "gt-react";
 import { FolderXIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
+import { textDirection } from "~/textDirection";
 
 import { m } from "../../i18n/messages";
 import { useProject, useProjects, useThreadShell } from "../../state/entities";
@@ -19,6 +20,7 @@ import {
   type ThreadWorkspaceDialogRequest,
 } from "../../state/threadWorkspace";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { DialogWindow } from "../DialogWindow";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -93,7 +95,10 @@ export function MissingWorkspaceWarning({
 export function ThreadWorkspaceDialogHost() {
   const request = useAtomValue(threadWorkspaceDialogAtom);
   return request === null ? null : (
-    <ThreadWorkspaceDialog key={request.thread.threadId + request.mode} request={request} />
+    // The key is on the window wrapper: a request that replaces another opens in its own window.
+    <DialogWindow key={request.id} onWindowClosed={() => closeThreadWorkspaceDialog(request)}>
+      <ThreadWorkspaceDialog request={request} />
+    </DialogWindow>
   );
 }
 
@@ -116,7 +121,9 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
         foldSearchText(project.workspaceRoot).includes(query)),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
-  const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
+  const [selection, setSelection] = useState<ProjectId | "scratch" | null>(
+    request.projectId ?? null,
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = threadPrimaryPath(shell, current);
@@ -239,7 +246,12 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                   >
                     <Radio value={project.id} />
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium">{project.title}</span>
+                      <span
+                        className="block text-sm font-medium"
+                        dir={textDirection(project.title)}
+                      >
+                        {project.title}
+                      </span>
                       <span className="block break-all font-mono text-xs text-muted-foreground">
                         {project.workspaceFile ?? project.workspaceRoot}
                       </span>

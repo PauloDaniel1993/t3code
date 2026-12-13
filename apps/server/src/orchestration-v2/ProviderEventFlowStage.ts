@@ -82,6 +82,7 @@ function eventBytes(event: ProviderAdapterV2Event): number {
 export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
   readonly driver: ProviderAdapterV2Event["driver"];
   readonly providerSessionId: ProviderSessionId;
+  readonly accept?: ((event: ProviderAdapterV2Event) => boolean) | undefined;
   readonly maxItems?: number;
   readonly maxBytes?: number;
   readonly pressure?: { items: number; bytes: number; warned: boolean };
@@ -136,7 +137,8 @@ export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
   // The shared pump already has an Effect boundary. It can admit all subscribers
   // synchronously with sanitized events, then evaluate the optional warning in its current fiber.
   const offerUnsafe = (event: ProviderAdapterV2Event) => {
-    if (ended || !admit(event)) return undefined;
+    // The subscription filter tracks ownership in publication order. Never replay it in filter().
+    if (ended || input.accept?.(event) === false || !admit(event)) return undefined;
     if (pending.size === 0) lookupReady = false;
     // A consumer keeping up never needs a replacement key.
     // Materialize lookup only when another snapshot is actually waiting.

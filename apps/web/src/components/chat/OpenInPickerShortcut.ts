@@ -14,6 +14,7 @@ import { editorLabelForPlatform } from "../../editorLabels";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 import { m } from "../../i18n/messages";
 import { announce } from "../../lib/announce";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from "../../remoteOpen";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
@@ -67,6 +68,8 @@ export function useOpenFavoriteEditorShortcut({
   const [preferredEditor] = usePreferredEditor(
     remote.mode === "local-exec" ? availableEditors : remoteCapableEditors,
   );
+  // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
+  const view = useOwnerWindow();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
   useEffect(() => {
@@ -104,12 +107,13 @@ export function useOpenFavoriteEditorShortcut({
         });
       });
     };
-    window.addEventListener("keydown", handler);
+    view.addEventListener("keydown", handler);
     return () => {
       active = false;
-      window.removeEventListener("keydown", handler);
+      view.removeEventListener("keydown", handler);
     };
   }, [
+    view,
     enabled,
     environmentId,
     keybindings,

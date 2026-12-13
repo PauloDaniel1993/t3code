@@ -160,7 +160,7 @@ const dependencies = Layer.mergeAll(
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-workspace-file-" })),
-  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provide(NodeCrypto.layer),
   Layer.provideMerge(NodeServices.layer),
 );
 

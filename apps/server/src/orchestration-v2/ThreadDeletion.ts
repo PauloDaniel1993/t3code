@@ -15,7 +15,7 @@ export interface ThreadDeletionPlan {
 }
 
 /** Shared durable cancellation used by deletion and task-child archiving. */
-export const planThreadCancellation = Effect.fn("ThreadDeletion.planThreadCancellation")(
+const planThreadCancellation = Effect.fn("ThreadDeletion.planThreadCancellation")(
   function* (input: {
     readonly command: {
       readonly commandId: import("@t3tools/contracts").CommandId;

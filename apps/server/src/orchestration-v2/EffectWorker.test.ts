@@ -43,6 +43,7 @@ import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as FlowLifecycle from "../flows/FlowLifecycle.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -146,6 +147,7 @@ function layerExecutorFor(input: {
         otherWorkingThreads: () => Effect.succeed([]),
         releaseUnlessBusy: () => Effect.succeed(true),
         forgetLoadedProviderThread: () => Effect.void,
+        holdForTurnStart: (_input, effect) => effect,
         subscribePromptSuggestion: () => Stream.empty,
       }),
     ),
@@ -202,8 +204,11 @@ function layerExecutorFor(input: {
             : { getThreadAttachmentIds: input.getThreadAttachmentIds },
         ),
         Layer.mock(ProjectionMaintenance.ProjectionMaintenanceV2)({}),
+        Layer.mock(FlowLifecycle.FlowLifecycle)({ continued: (id) => record(`continued:${id}`) }),
         ServerSettings.layerTest(
-          input.continueAfterRestart === true ? { continueThreadsAfterServerUpdate: true } : {},
+          input.continueAfterRestart === undefined
+            ? {}
+            : { continueThreadsAfterServerUpdate: input.continueAfterRestart },
         ),
       ),
     ),
@@ -1080,16 +1085,20 @@ it.effect.each(["confirmed", "unconfirmed", "failed"] as const)(
     }),
 );
 
-it.effect.each([3, 4])(
-  "enforces process-loss count %s after 22 minutes through the executor",
-  (processLossCount) =>
+it.effect.each([
+  { processLossCount: 3, continueAfterRestart: true, dispatch: true },
+  { processLossCount: 4, continueAfterRestart: true, dispatch: false },
+  { processLossCount: 3, continueAfterRestart: false, dispatch: false },
+])(
+  "notifies flows after $processLossCount process losses with auto-resume $continueAfterRestart",
+  ({ processLossCount, continueAfterRestart, dispatch }) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const instanceId = ProviderInstanceId.make("codex");
       const events = yield* Ref.make<ReadonlyArray<string>>([]);
       const layer = layerExecutorFor({
         events,
-        continueAfterRestart: true,
+        continueAfterRestart,
         threads: {
           getThreadRecords: () =>
             Effect.succeed({
@@ -1130,9 +1139,10 @@ it.effect.each([3, 4])(
           request: { type: "provider-runtime.continue", sourceRunId: runId, processLossCount },
         });
       }).pipe(Effect.provide(layer));
-      assert.deepEqual(
-        yield* Ref.get(events),
-        processLossCount > 3 ? ["recover-child"] : ["dispatch", "recover-child"],
-      );
+      assert.deepEqual(yield* Ref.get(events), [
+        ...(dispatch ? ["dispatch"] : []),
+        "recover-child",
+        `continued:${threadId}`,
+      ]);
     }),
 );

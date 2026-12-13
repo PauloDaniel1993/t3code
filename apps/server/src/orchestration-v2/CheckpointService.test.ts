@@ -25,7 +25,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- symlink fixtures require native lstat semantics.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Symlink fixtures require native lstat semantics.
 import * as NodeFSP from "node:fs/promises";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -87,7 +87,7 @@ const mockedService = (store: Partial<CheckpointStore.CheckpointStore["Service"]
   CheckpointService.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         layerNoTrackedFolders,
         NodeCrypto.layer,
         Layer.mock(CheckpointStore.CheckpointStore)({
@@ -136,7 +136,6 @@ it.effect.each([false, true, "interrupt"] as const)(
         Layer.mergeAll(
           IdAllocator.layer,
           layerNoTrackedFolders,
-          NodeCrypto.layer,
           Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef,

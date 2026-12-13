@@ -8,7 +8,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
+import {
+  parseAttachmentFileExtension,
+  removeAttachmentFiles,
+  resolveAttachmentPathById,
+} from "../attachmentStore.ts";
 import { referencedAttachmentPaths } from "./AttachmentReferences.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -160,11 +164,7 @@ export const layer = Layer.effect(
                 const id = entry.attachmentId.toLowerCase();
                 const name = entry.relativePath.toLowerCase();
                 if (!retained.has("*") && !retained.has(id) && !retained.has(name))
-                  yield* fileSystem
-                    .remove(entry.resolved, { force: true })
-                    .pipe(
-                      Effect.andThen(fileSystem.remove(`${entry.resolved}.txt`, { force: true })),
-                    );
+                  yield* removeAttachmentFiles(fileSystem, entry.resolved);
               }
             }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           );

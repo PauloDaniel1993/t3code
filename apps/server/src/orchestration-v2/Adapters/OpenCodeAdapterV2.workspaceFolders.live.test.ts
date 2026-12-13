@@ -2,6 +2,7 @@ import { OpenCodeSettings } from "@t3tools/provider-opencode/settings";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   MessageId,
@@ -210,7 +211,7 @@ describe.runIf(environment.T3_OPENCODE_LIVE_WORKSPACE_FOLDERS === "1")(
               OpenCodeRuntime.layer.pipe(Layer.provide(OpenCodeServerLedger.layerTest)),
             ).pipe(
               Layer.provideMerge(TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer))),
-              Layer.provideMerge(NodeServices.layer),
+              Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
             ),
           ),
         ),

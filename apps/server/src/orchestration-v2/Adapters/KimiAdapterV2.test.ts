@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 import { createAttachmentId, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { makeKimiTestHarness } from "../../provider/acp/KimiTestHarness.ts";
-import { layer as idAllocatorLayer } from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   ProviderAdapterV2RuntimePolicy,
   type ProviderAdapterV2TurnInput,
@@ -35,13 +35,9 @@ import {
 import { makeKimiAdapterV2 } from "./KimiAdapterV2.ts";
 
 const baseLayer = Layer.mergeAll(
-  NodeServices.layer,
-  NodeCrypto.layer,
-  idAllocatorLayer,
-  ServerConfig.layerTest(process.cwd(), { prefix: "t3-kimi-v2-" }).pipe(
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  ),
-);
+  IdAllocator.layer,
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-kimi-v2-" }),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const testLayer = ProviderHostTestLayer.layer.pipe(
   Layer.provideMerge(baseLayer),

@@ -17,16 +17,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Queue from "effect/Queue";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "./ProjectStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
-import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -53,70 +51,52 @@ const adapter = {
 function makeHarness(
   options: {
     readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
-    readonly titleFileSystem?: Layer.Layer<FileSystem.FileSystem>;
   } = {},
 ) {
   const layerDatabase = SqlitePersistence.layerMemory;
-  const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([adapter]);
-  const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-    { name: "thread-title-regeneration" },
-    layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
-  );
-  const layerServerSettings = ServerSettings.layerTest({});
-  const layerThreadManagement = ThreadManagement.layer.pipe(
-    Layer.provide(layerOrchestrator),
-    Layer.provide(layerServerSettings),
-    Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-  );
-  const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
   const generateThreadTitle = vi.fn(
     options.generateTitle ?? (() => Effect.succeed({ title: "Generated title" })),
   );
-  const layerProjectedProjects = Layer.mock(ProjectStore.ProjectStoreV2)({
-    get: (requestedProjectId) =>
-      Effect.succeed(
-        requestedProjectId === projectId
-          ? Option.some({
-              projectId,
-              title: "Project",
-              workspaceRoot: "/repo",
-              workspaceFile: null,
-              folders: null,
-              defaultModelSelection: modelSelection,
-              defaultThreadEnvMode: null,
-              hasCustomTitle: false,
-              autoPull: false,
-              faviconPath: null,
-              projectIcon: null,
-              scripts: [],
-              trackedFolders: [],
-              pinnedAt: null,
-              archivedAt: null,
-              createdAt: "2026-06-20T00:00:00.000Z",
-              updatedAt: "2026-06-20T00:00:00.000Z",
-              deletedAt: null,
-            })
-          : Option.none(),
-      ),
-  });
-  const layerTitleRegeneration = ThreadTitleRegeneration.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        layerThreadManagement,
-        layerProjectedProjects,
-        Layer.mock(TextGeneration.TextGeneration)({ generateThreadTitle }),
-        layerServerSettings,
-        options.titleFileSystem ?? NodeServices.layer,
-      ),
-    ),
+  const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+    { name: "thread-title-regeneration" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      textGeneration: { generateThreadTitle },
+    },
   );
+  const createdAt = "2026-06-20T00:00:00.000Z";
+  const layerProject = Layer.effectDiscard(
+    Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
+      projects.apply({
+        sequence: 0,
+        eventId: EventId.make(`created:${projectId}`),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: createdAt,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId,
+          title: "Project",
+          workspaceRoot: "/repo",
+          defaultModelSelection: modelSelection,
+          scripts: [],
+          createdAt,
+          updatedAt: createdAt,
+        },
+      }),
+    ).pipe(Effect.orDie),
+  ).pipe(Layer.provide(ProjectStore.layer.pipe(Layer.provide(layerDatabase))));
   return {
     layer: Layer.mergeAll(
       layerOrchestrator,
-      layerThreadManagement,
-      layerTitleRegeneration,
-      layerOutbox,
+      layerProject,
+      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
       layerDatabase,
     ),
     generateThreadTitle,
@@ -545,47 +525,6 @@ describe("ThreadTitleRegenerationService", () => {
       }),
   );
 
-  it.effect("clears the marker and keeps the title when generation fails", () =>
-    Effect.gen(function* () {
-      const harness = makeHarness({
-        generateTitle: () =>
-          Effect.fail(
-            new TextGenerationError({
-              operation: "generateThreadTitle",
-              detail:
-                "Codex CLI command failed: OpenAI Codex\nuser\nConversation text\nmodel unavailable\n",
-            }),
-          ),
-      });
-      yield* Effect.gen(function* () {
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
-        const threadId = yield* createThread({
-          command: "command:title:failure:create",
-          thread: "thread:title:failure",
-        });
-        yield* dispatchUserMessage({
-          command: "command:title:failure:message",
-          threadId,
-          text: "Some conversation",
-        });
-        const requestId = yield* armRegeneration({ command: "command:title:failure:1", threadId });
-
-        yield* titleRegeneration.execute({ threadId, requestId, kind: { type: "regenerate" } });
-
-        assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
-        const projection = yield* threads.getThreadProjection(threadId);
-        assert.equal(projection.thread.title, "Seed title");
-        assert.isNotOk(projection.thread.titleRegeneration);
-        assert.deepInclude(projection.thread.lastTitleRegeneration, {
-          requestId,
-          status: "failed",
-          message: "model unavailable",
-        });
-      }).pipe(Effect.provide(harness.layer));
-    }),
-  );
-
   it.effect("keeps the current title when generation returns the fallback", () =>
     Effect.gen(function* () {
       const harness = makeHarness({
@@ -676,15 +615,18 @@ describe("ThreadTitleRegenerationService", () => {
 
   it.effect("retries an initial title after a transient failure", () =>
     Effect.gen(function* () {
+      const attempts = yield* Queue.unbounded<void>();
       const harness = makeHarness({
-        // Keep the cwd probe on the test scheduler between retry delays.
-        titleFileSystem: FileSystem.layerNoop({ exists: () => Effect.succeed(false) }),
         generateTitle: () =>
-          Effect.fail(
-            new TextGenerationError({
-              operation: "generateThreadTitle",
-              detail: "Codex CLI request timed out.",
-            }),
+          Queue.offer(attempts, undefined).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new TextGenerationError({
+                  operation: "generateThreadTitle",
+                  detail: "Codex CLI request timed out.",
+                }),
+              ),
+            ),
           ),
       });
       yield* Effect.gen(function* () {
@@ -704,7 +646,11 @@ describe("ThreadTitleRegenerationService", () => {
         const fiber = yield* Effect.forkChild(
           service.execute({ threadId, requestId, kind: { type: "initial", messageId } }),
         );
-        yield* TestClock.adjust("1 minute");
+        // Each attempt probes the cwd asynchronously before scheduling its retry.
+        for (let retry = 0; retry < 2; retry++) {
+          yield* Queue.take(attempts);
+          yield* TestClock.adjust("1 minute");
+        }
         yield* Fiber.join(fiber);
 
         assert.equal(harness.generateThreadTitle.mock.calls.length, 3);

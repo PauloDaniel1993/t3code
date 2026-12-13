@@ -300,6 +300,7 @@ function confirmWorktreeRemoval(
   worktreePaths: ReadonlyArray<string>,
   onRemove: () => void,
   onKeep?: () => void,
+  failure?: { title: string; message: string },
 ) {
   const count = worktreePaths.length;
   if (count === 0) {
@@ -309,9 +310,15 @@ function confirmWorktreeRemoval(
   Dialog.confirm({
     title:
       count === 1 ? m(msg("Remove its worktree too?")) : m(msg`Remove ${{ count }} worktrees too?`),
-    message: m(
-      msg`Deletes ${{ worktrees: worktreePaths.map(worktreeName).join(", ") }} and any uncommitted changes there. Branches are kept.`,
-    ),
+    message: [
+      failure?.title,
+      failure?.message,
+      m(
+        msg`Deletes ${{ worktrees: worktreePaths.map(worktreeName).join(", ") }} and any uncommitted changes there. Branches are kept.`,
+      ),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     cancelText: m(msg("Keep")),
     confirmText: count === 1 ? m(msg("Remove")) : m(msg`Remove ${{ count }}`),
     destructive: true,
@@ -1822,22 +1829,24 @@ export function useThreadListActions(): {
           for (const environmentId of refreshedEnvironments) {
             refreshArchivedThreadsForEnvironment(environmentId);
           }
+          let failure: { title: string; message: string } | undefined;
           if (failures.length > 0) {
             const failureCount = failures.length;
-            Dialog.alert(
-              failureCount === 1
-                ? actionFailureTitle("delete")
-                : m(
-                    msg`${plural(
-                      { count: failureCount },
-                      {
-                        one: part`Could not delete ${{ count: failureCount }} thread`,
-                        other: part`Could not delete ${{ count: failureCount }} threads`,
-                      },
-                    )}`,
-                  ),
-              failures[0]!,
-            );
+            failure = {
+              title:
+                failureCount === 1
+                  ? actionFailureTitle("delete")
+                  : m(
+                      msg`${plural(
+                        { count: failureCount },
+                        {
+                          one: part`Could not delete ${{ count: failureCount }} thread`,
+                          other: part`Could not delete ${{ count: failureCount }} threads`,
+                        },
+                      )}`,
+                    ),
+              message: failures[0]!,
+            };
           }
           if (deletedKeys.size > 0) {
             onDeleted?.(deletedKeys);
@@ -1864,14 +1873,23 @@ export function useThreadListActions(): {
               }
               pathsByEnvironment.set(thread.environmentId, seen);
             }
-            confirmWorktreeRemoval(worktreePaths, () => {
-              void (async () => {
-                for (const { thread, paths, projectRoot } of cleanups) {
-                  await removeWorktrees(thread, paths, projectRoot);
-                }
-              })();
-            });
+            if (worktreePaths.length > 0) {
+              confirmWorktreeRemoval(
+                worktreePaths,
+                () => {
+                  void (async () => {
+                    for (const { thread, paths, projectRoot } of cleanups) {
+                      await removeWorktrees(thread, paths, projectRoot);
+                    }
+                  })();
+                },
+                undefined,
+                failure,
+              );
+              return;
+            }
           }
+          if (failure) Dialog.alert(failure.title, failure.message);
         })().finally(() => {
           confirmRunning = false;
           bulkDeleteInFlight.current = false;

@@ -10,6 +10,13 @@ import {
   ThreadId,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import {
+  createTerminalPasteSession,
+  hostPlatformFromOs,
+  resolveModifiedTerminalInput,
+  type HostPlatform,
+  type PendingModifier,
+} from "@t3tools/client-runtime/mobile-terminal-input";
 import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import {
@@ -93,13 +100,6 @@ import {
   resolveTerminalSessionLabel,
   type TerminalMenuSession,
 } from "./terminalMenu";
-import {
-  hostPlatformFromOs,
-  resolveModifiedTerminalInput,
-  type HostPlatform,
-  type PendingModifier,
-} from "./terminalInput";
-import { createTerminalPasteSession } from "./terminalPaste";
 import { cacheTerminalGridSize, getCachedTerminalGridSize } from "./terminalUiState";
 import { getKeyboardShowEpoch, subscribeKeyboardShowing } from "./terminalKeyboardShowing";
 
@@ -809,6 +809,19 @@ function ThreadTerminal(props: {
     });
   };
 
+  const allocateTerminalId = useCallback(
+    () =>
+      nextOpenTerminalId({
+        listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
+        activeRouteTerminalId: terminalId,
+        ...(knownSessions === null ||
+        !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
+          ? { uniqueSuffix: uuidv4() }
+          : {}),
+      }),
+    [knownSessions, selectedThread.environmentId, terminalId, terminalMenuSessions],
+  );
+
   const handleOpenNewTerminal = () => {
     if (!readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope)) {
       return;
@@ -818,14 +831,7 @@ function ThreadTerminal(props: {
       StackActions.replace("ThreadTerminal", {
         environmentId: String(selectedThread.environmentId),
         threadId: String(selectedThread.id),
-        terminalId: nextOpenTerminalId({
-          listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
-          activeRouteTerminalId: terminalId,
-          ...(knownSessions === null ||
-          !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
-            ? { uniqueSuffix: uuidv4() }
-            : {}),
-        }),
+        terminalId: allocateTerminalId(),
       }),
     );
   };
@@ -848,8 +854,8 @@ function ThreadTerminal(props: {
         !readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope)
       )
         return;
+      const thread = selectedThreadDetail?.projection.thread ?? selectedThread;
       try {
-        const thread = selectedThreadDetail?.projection.thread ?? selectedThread;
         const location = resolveTerminalOpenLocation({
           terminalLocation: null,
           activeSessionLocation: null,
@@ -859,14 +865,7 @@ function ThreadTerminal(props: {
           thread,
           folderPath,
         });
-        const nextId = nextOpenTerminalId({
-          listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
-          activeRouteTerminalId: terminalId,
-          ...(knownSessions === null ||
-          !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
-            ? { uniqueSuffix: uuidv4() }
-            : {}),
-        });
+        const nextId = allocateTerminalId();
         stagePendingTerminalLaunch({
           target: {
             environmentId: selectedThread.environmentId,
@@ -897,14 +896,12 @@ function ThreadTerminal(props: {
       }
     },
     [
-      knownSessions,
+      allocateTerminalId,
       navigation,
       selectedThread,
       selectedThreadDetail,
       selectedThreadDetailWorktreePath,
       selectedThreadProject,
-      terminalId,
-      terminalMenuSessions,
       gt,
     ],
   );

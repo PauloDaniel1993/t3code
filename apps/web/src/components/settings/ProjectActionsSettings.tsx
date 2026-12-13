@@ -14,6 +14,7 @@ import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
+import { textDirection } from "../../textDirection";
 import { useEnvironments } from "../../state/environments";
 import {
   EMPTY_PROJECT_SCRIPT_INPUT,
@@ -36,8 +37,15 @@ import {
 } from "../ui/menu";
 import { ProjectActionsList } from "./ProjectActionsList";
 import { useProjectScriptSettings } from "./useProjectScriptSettings";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingsInertControl,
+  SettingsRow,
+  SettingsSection,
+  useSettingsControlLock,
+} from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
+
+const ACTION_SETTING_KEYS = ["defaultProjectScripts"] as const;
 
 export function ProjectActionsSettings() {
   const gt = useGT();
@@ -154,115 +162,117 @@ export function ProjectActionsSettings() {
     }
   };
 
-  return (
-    <SettingsSection id="project-actions" title={gt`Actions`}>
-      <SettingsRow
-        serverScoped
-        settingKeys={["defaultProjectScripts"]}
-        mixed={mixed}
-        title={gt`Actions`}
-        description={gt`Commands that run in this project's checkout or its worktree, with optional shortcuts.`}
-        onResetOverride={() => void persist(() => null)}
-        control={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {folders.length > 1 || importFolderPath !== undefined ? (
-              <Select
-                value={importFolderPath ?? ""}
-                onValueChange={(value) =>
-                  setImportFolder(
-                    value && representativeMember
-                      ? { projectKey: representativeMember.physicalProjectKey, path: value }
-                      : null,
-                  )
-                }
-              >
-                <SelectTrigger size="sm" aria-label={gt`Import actions from folder`}>
-                  <SelectValue>
-                    {selectedImportFolder?.label ??
-                      (importFolderPath ? gt`Unavailable folder` : gt`Primary folder`)}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="">
-                    <T>Primary folder</T>
-                  </SelectItem>
-                  {folders.slice(1).map((folder) => (
-                    <SelectItem
-                      key={folder.path ?? folder.label}
-                      value={folder.path ?? folder.label}
-                      disabled={
-                        !folder.path ||
-                        representativeMember?.folders?.find((entry) => entry.path === folder.path)
-                          ?.availability === "unavailable"
-                      }
-                    >
-                      {folder.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            ) : null}
-            {importableScripts.length > 0 ? (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      id="import-scripts"
-                      size="xs"
-                      variant="ghost"
-                      disabled={saving || !canWriteSettings}
-                      type="button"
-                    />
-                  }
-                >
-                  <T>Import scripts</T>
-                  <ChevronDownIcon className="size-3.5" />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuGroup>
-                    <MenuGroupLabel>
-                      <T>Import from t3.json</T>
-                    </MenuGroupLabel>
-                    <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
-                      <T>Add actions declared by this checkout without editing them first.</T>
-                    </p>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  {importableScripts.map((fileScript) => (
-                    <MenuItem
-                      key={`${fileScript.name} ${fileScript.command}`}
-                      onClick={() => void importFileScript(fileScript)}
-                    >
-                      <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium">{fileScript.name}</div>
-                        <div className="truncate font-mono text-muted-foreground">
-                          {fileScript.command}
-                        </div>
-                      </div>
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            ) : null}
+  const isEnvironmentScope = scope.kind !== "project" && scope.kind !== "checkout";
+  const actionsLock = useSettingsControlLock({
+    serverScoped: true,
+    settingKeys: ACTION_SETTING_KEYS,
+  });
+  const importMenu =
+    importableScripts.length > 0 ? (
+      <Menu>
+        <MenuTrigger
+          render={
             <Button
+              id="import-scripts"
               size="xs"
-              variant="outline"
-              disabled={saving || !canWriteSettings || targets.length === 0}
-              onClick={() =>
-                setRequest({
-                  scriptId: null,
-                  initial: EMPTY_PROJECT_SCRIPT_INPUT,
-                  folderScopeOwner,
-                })
-              }
+              variant="ghost"
+              disabled={saving || !canWriteSettings}
+              type="button"
+            />
+          }
+        >
+          <T>Import scripts</T>
+          <ChevronDownIcon className="size-3.5" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuGroup>
+            <MenuGroupLabel>
+              <T>Import from t3.json</T>
+            </MenuGroupLabel>
+            <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
+              <T>Add actions declared by this checkout without editing them first.</T>
+            </p>
+          </MenuGroup>
+          <MenuSeparator />
+          {importableScripts.map((fileScript) => (
+            <MenuItem
+              key={`${fileScript.name} ${fileScript.command}`}
+              onClick={() => void importFileScript(fileScript)}
             >
-              <PlusIcon className="size-3.5" />
-              <T>Add action</T>
-            </Button>
-          </div>
-        }
-      />
+              <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div
+                  dir={textDirection(fileScript.name)}
+                  className="w-fit max-w-full truncate font-medium"
+                >
+                  {fileScript.name}
+                </div>
+                <div className="truncate font-mono text-muted-foreground">{fileScript.command}</div>
+              </div>
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+
+  const showImportFolder = folders.length > 1 || importFolderPath !== undefined;
+  const importControls =
+    importMenu || showImportFolder ? (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {showImportFolder ? (
+          <Select
+            value={importFolderPath ?? ""}
+            onValueChange={(value) =>
+              setImportFolder(
+                value && representativeMember
+                  ? { projectKey: representativeMember.physicalProjectKey, path: value }
+                  : null,
+              )
+            }
+          >
+            <SelectTrigger size="sm" aria-label={gt`Import actions from folder`}>
+              <SelectValue>
+                {selectedImportFolder?.label ??
+                  (importFolderPath ? gt`Unavailable folder` : gt`Primary folder`)}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="">
+                <T>Primary folder</T>
+              </SelectItem>
+              {folders.slice(1).map((folder) => (
+                <SelectItem
+                  key={folder.path ?? folder.label}
+                  value={folder.path ?? folder.label}
+                  disabled={!folder.path || folder.availability === "unavailable"}
+                >
+                  {folder.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        ) : null}
+        {importMenu}
+      </div>
+    ) : null;
+
+  return (
+    <SettingsSection
+      id="project-actions"
+      title={isEnvironmentScope ? gt`Default actions` : gt`Actions`}
+      description={
+        isEnvironmentScope
+          ? gt`Inherited by every project on this environment unless overridden.`
+          : undefined
+      }
+      headerAction={
+        importControls && actionsLock.reason !== undefined ? (
+          <SettingsInertControl reason={actionsLock.reason}>{importControls}</SettingsInertControl>
+        ) : (
+          importControls
+        )
+      }
+    >
       {mixed ? (
         <SettingsRow
           title={gt`Different actions across checkouts`}
@@ -279,6 +289,36 @@ export function ProjectActionsSettings() {
           }
         />
       )}
+      <SettingsRow
+        serverScoped
+        settingKeys={ACTION_SETTING_KEYS}
+        mixed={mixed}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <PlusIcon className="size-3.5 text-muted-foreground" />
+            {gt`Add action`}
+          </span>
+        }
+        description={
+          isEnvironmentScope
+            ? gt`Runs in each project's checkout or worktree, with an optional shortcut.`
+            : gt`Runs in this checkout or its worktree, with an optional shortcut.`
+        }
+        onResetOverride={() => void persist(() => null)}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={saving || !canWriteSettings || targets.length === 0}
+            onClick={() =>
+              setRequest({ scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT, folderScopeOwner })
+            }
+          >
+            <PlusIcon className="size-3.5" />
+            {gt({ context: "verb, adds a project action" })`Add`}
+          </Button>
+        }
+      />
       {t3File.status === "invalid" ? (
         <SettingsRow
           title={gt`t3.json is invalid`}

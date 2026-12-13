@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -55,6 +56,7 @@ import * as ProviderTurnStartTestkit from "./ProviderTurnStartService.testkit.ts
 const PlatformTestLayer = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
+  FetchHttpClient.layer,
   Layer.mock(SourceControlProviderRegistry)({ resolveLink: () => Effect.die("unused title link") }),
 );
 
@@ -241,7 +243,7 @@ it.effect(
           ),
         ),
       );
-    }).pipe(Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest))),
+    }).pipe(Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer))),
 );
 
 it.effect(

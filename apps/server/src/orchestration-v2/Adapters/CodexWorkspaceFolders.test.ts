@@ -113,10 +113,8 @@ describe("Codex workspace folders", () => {
       assert.deepEqual(cleared.providerSession.additionalDirectories, []);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          IdAllocator.layer,
-          McpProviderSessions.layer,
+        Layer.merge(IdAllocator.layer, McpProviderSessions.layer).pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     ),
@@ -167,7 +165,7 @@ describe("Codex workspace folders", () => {
         type: "workspaceWrite",
         writableRoots: ["/worktrees/second"],
       });
-      assert.deepEqual(cleared.sandboxPolicy, { type: "workspaceWrite", writableRoots: [] });
+      assert.deepEqual(cleared.sandboxPolicy, { type: "workspaceWrite" });
       assert.isUndefined(cleared.additionalContext);
     }),
   );

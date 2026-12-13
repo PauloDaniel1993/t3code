@@ -42,6 +42,7 @@ import * as WorkspaceFolderResolver from "../project/WorkspaceFolderResolver.ts"
 import * as WorkspaceFolderFiles from "../workspace/WorkspaceFolderFiles.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -266,6 +267,15 @@ const make = Effect.gen(function* () {
       // A thread that cannot be read might be below Full access.
       Effect.orElseSucceed((): TaskFolders.ProjectCommands => "agent-below-full-access"),
     );
+    // The repository's hooks are its own code: below Full access, Git starts none of them.
+    const withRepositoryHooksNow = Effect.provideServiceEffect(
+      GitVcsDriver.RepositoryHooks,
+      projectCommandsNow.pipe(
+        Effect.map((policy): GitVcsDriver.RepositoryHooksPolicy =>
+          policy === "permitted" ? { _tag: "all" } : { _tag: "none" },
+        ),
+      ),
+    );
 
     // A project that tracks repositories moves into a task folder: its own folder, which need
     // not be a repository, and a worktree of each tracked one.
@@ -362,7 +372,10 @@ const make = Effect.gen(function* () {
     if (plan === null && startFromOrigin && projectIsRepository) {
       const resolvedRemoteBase = yield* gitWorkflow
         .fetchWorktreeBaseCommit({ cwd: projectCwd, refName: baseRef })
-        .pipe(asOperationFailed(`Unable to fetch the remote base of '${baseRef}'`));
+        .pipe(
+          withRepositoryHooksNow,
+          asOperationFailed(`Unable to fetch the remote base of '${baseRef}'`),
+        );
       if (resolvedRemoteBase !== null) {
         worktreeBaseRef = resolvedRemoteBase.commitSha;
         baseRefName = `refs/remotes/${resolvedRemoteBase.remoteRefName}`;
@@ -449,9 +462,9 @@ const make = Effect.gen(function* () {
                         projectCommands: projectCommandsNow,
                         deleteBranch: branch,
                       }),
-              ).pipe(Effect.ignoreCause({ log: true })),
+              ).pipe(withRepositoryHooksNow, Effect.ignoreCause({ log: true })),
             };
-          }).pipe(asOperationFailed("Unable to create the worktree")),
+          }).pipe(withRepositoryHooksNow, asOperationFailed("Unable to create the worktree")),
         );
         const { binding } = created;
         const { worktreePath, branch } = binding;

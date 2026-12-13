@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { buildWorkspaceFolderInventory } from "@t3tools/provider-core/server/workspaceFolderInventory";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { compileClaudeModelSelection } from "../../claudeModelOptions.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import {
   makeClaudeWorkspaceFolderHarness,
@@ -126,11 +127,8 @@ const makeHarness = Effect.fnUntraced(function* () {
   return { ...harness, startTurn, queries, finish };
 });
 
-const testLayer = Layer.mergeAll(
-  NodeServices.layer,
-  NodeCrypto.layer,
-  IdAllocator.layer,
-  McpProviderSessions.layer,
+const testLayer = Layer.merge(IdAllocator.layer, McpProviderSessions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 describe("Claude workspace folders", () => {
@@ -142,7 +140,9 @@ describe("Claude workspace folders", () => {
       yield* harness.finish(1);
       yield* harness.startTurn({ ordinal: 2, runtimePolicy: scope, modelSelection: alternate });
       assert.lengthOf(harness.queries, 1);
-      assert.deepEqual(harness.queries[0]!.models, [alternate.model]);
+      assert.deepEqual(harness.queries[0]!.models, [
+        compileClaudeModelSelection(alternate).apiModelId,
+      ]);
       assert.equal(harness.queries[0]!.flagUpdates, 1);
       yield* harness.finish(2);
       const changed = ProviderAdapterV2RuntimePolicy.make({ ...scope, additionalDirectories: [] });

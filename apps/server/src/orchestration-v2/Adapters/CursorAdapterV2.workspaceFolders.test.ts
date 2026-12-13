@@ -1,6 +1,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { AgentOptions, RunResult } from "@cursor/sdk";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
@@ -26,7 +27,9 @@ import {
   makeCursorWorkspaceFixture,
 } from "./CursorWorkspaceFolders.testkit.ts";
 
-const testLayer = Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer);
+const testLayer = Layer.merge(IdAllocator.layer, McpProviderSessions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 const quote = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 const modelSelection = { instanceId: ProviderInstanceId.make("cursor"), model: "composer-2.5" };
 

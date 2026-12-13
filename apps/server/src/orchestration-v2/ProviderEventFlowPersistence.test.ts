@@ -40,7 +40,11 @@ const stores = Layer.merge(eventStoreLayer, projectionStoreLayer).pipe(
 const sink = eventSinkLayer.pipe(
   Layer.provide(Layer.mergeAll(stores, SqlitePersistence.layerMemory)),
 );
-const services = Layer.mergeAll(stores, sink, idAllocatorLayer);
+const services = Layer.mergeAll(
+  stores,
+  sink,
+  idAllocatorLayer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
+);
 const testLayer = Layer.merge(services, ingestorLayer.pipe(Layer.provide(services))).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
   Layer.provide(

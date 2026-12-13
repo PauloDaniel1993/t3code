@@ -26,13 +26,12 @@ const environment = { ...process.env };
 const platformLayer = Layer.mergeAll(
   PortScanner.layerTest,
   McpProviderSessions.layer,
-  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
   IdAllocator.layer,
   Layer.succeed(
     ProviderEventLoggers.ProviderEventLoggers,
     ProviderEventLoggers.NoOpProviderEventLoggers,
   ),
-);
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 const liveLayer = Layer.merge(
   platformLayer,

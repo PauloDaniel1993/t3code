@@ -48,8 +48,11 @@ import { GIT_INDEX_LOCKED_DETAIL } from "../vcs/VcsProcess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
-import { probeUnavailableFolderPaths, RuntimePolicyV2 } from "./RuntimePolicy.ts";
-import { RuntimePolicyAboveCeilingError } from "./RuntimePolicy.ts";
+import {
+  isRuntimePolicyAboveCeilingError,
+  probeUnavailableFolderPaths,
+  RuntimePolicyV2,
+} from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
 export const ROLLBACK_FAILED_MESSAGE =
@@ -109,7 +112,6 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
 const isCheckpointRollbackExecutionError = Schema.is(CheckpointRollbackExecutionError);
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 const isCheckpointRestoreError = Schema.is(CheckpointRestoreError);
-const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
 
 /**
  * Refused or partial restores name their folders, and a held Git index lock
@@ -206,6 +208,27 @@ export const layer: Layer.Layer<
         ),
     });
 
+    // Merges `from` into `to` by renaming; an entry `to` already has stays as it is there.
+    const moveMissingEntries = Effect.fn("orchestrationV2.checkpointRollback.moveMissingEntries")(
+      function* (from: string, to: string) {
+        const pending = [{ from, to }];
+        for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+          for (const name of yield* fileSystem.readDirectory(next.from)) {
+            const source = path.join(next.from, name);
+            const target = path.join(next.to, name);
+            if (!(yield* fileSystem.exists(target))) {
+              yield* fileSystem.rename(source, target);
+            } else if (
+              (yield* fileSystem.lstat(source)).type === "Directory" &&
+              (yield* fileSystem.lstat(target)).type === "Directory"
+            ) {
+              pending.push({ from: source, to: target });
+            }
+          }
+        }
+      },
+    );
+
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
@@ -216,6 +239,7 @@ export const layer: Layer.Layer<
     }) {
       // Keep leftovers until the provider opens successfully, including if it reconciles mid-rewind.
       const setAside: Array<{ readonly worktreePath: string; readonly aside: string }> = [];
+      // Move ignored files back into every recreated checkout. A failed move keeps its backup.
       const finishSetAside = (restore: boolean) =>
         Effect.forEach(
           setAside.splice(0).reverse(),
@@ -224,7 +248,7 @@ export const layer: Layer.Layer<
               ? fileSystem
                   .remove(worktreePath, { recursive: true, force: true })
                   .pipe(Effect.andThen(fileSystem.rename(path.join(aside, "folder"), worktreePath)))
-              : Effect.void
+              : moveMissingEntries(path.join(aside, "folder"), worktreePath)
             ).pipe(
               Effect.andThen(fileSystem.remove(aside, { recursive: true, force: true })),
               Effect.catchCause((cause) =>
@@ -239,7 +263,15 @@ export const layer: Layer.Layer<
         );
       yield* Effect.addFinalizer(() => finishSetAside(true));
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
-      if (context.thread.deletedAt != null) return;
+      if (context.thread.deletedAt !== null) return;
+      const invalidTarget = () =>
+        new CheckpointRollbackExecutionError({
+          reason: "rollback-target-invalid",
+          threadId: input.threadId,
+          providerThreadId: input.providerThreadId,
+          checkpointId: input.checkpointId,
+        });
+      if (context.hasActiveRun === true) return yield* invalidTarget();
       const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
         context;
       const restoreFiles = input.restoreFiles !== false;
@@ -257,13 +289,6 @@ export const layer: Layer.Layer<
           : recordedTaskFolder;
       // A linked project folder is not a repository: it has no snapshot, by design.
       const linkedProjectFolder = taskFolder !== null && !taskFolder.projectIsWorktree;
-      const invalidTarget = () =>
-        new CheckpointRollbackExecutionError({
-          reason: "rollback-target-invalid",
-          threadId: input.threadId,
-          providerThreadId: input.providerThreadId,
-          checkpointId: input.checkpointId,
-        });
       if (
         providerThread === undefined ||
         providerThread.providerSessionId === null ||
@@ -294,15 +319,15 @@ export const layer: Layer.Layer<
         });
       }
 
-      if (foreignTaskFolder && restoreFiles) {
-        return yield* new CheckpointRollbackExecutionError({
+      const sharedWorkspace = () =>
+        new CheckpointRollbackExecutionError({
           reason: "file-restore-refused",
           threadId: input.threadId,
           providerThreadId: input.providerThreadId,
           checkpointId: input.checkpointId,
           detail: fileRestoreRefusalMessage({ reason: "shared", folders: [] }),
         });
-      }
+      if (foreignTaskFolder && restoreFiles) return yield* sharedWorkspace();
 
       const expectedDriver = providerThread.nativeThreadRef?.driver ?? providerThread.driver;
       const { providerSessionId } = providerThread;
@@ -320,62 +345,57 @@ export const layer: Layer.Layer<
         return yield* invalidTarget();
       }
       const targetOrdinal = checkpoint.appRunOrdinal ?? checkpoint.ordinalWithinScope;
-      const rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget | undefined =
-        runsToRollback.length === 0
-          ? undefined
-          : targetOrdinal === 0 || intermediateBaseline
-            ? { type: "thread_start", checkpointId: checkpoint.id, appRunOrdinal: 0 }
-            : yield* Effect.gen(function* () {
-                const targetTurn =
-                  latestProviderTurnForAttempt(context.providerTurns, targetAttempt?.id) ??
-                  context.providerTurns.find((turn) => turn.id === targetAttempt?.providerTurnId);
-                if (
-                  targetAttempt === undefined ||
-                  targetTurn === undefined ||
-                  targetTurn.providerThreadId !== providerThread.id
-                ) {
-                  return yield* new CheckpointRollbackExecutionError({
-                    reason: "provider-turn-unavailable",
-                    threadId: input.threadId,
-                    providerThreadId: input.providerThreadId,
-                    checkpointId: input.checkpointId,
-                  });
-                }
-                const { attempt } = yield* projections.getProviderControlContext(input.threadId, {
-                  providerThreadId: providerThread.id,
-                  providerTurnId: targetTurn.id,
-                  attemptId: targetAttempt.id,
-                });
-                const message =
-                  attempt === undefined
-                    ? undefined
-                    : yield* projections.getRunMessage(input.threadId, attempt.runId);
-                return {
-                  type: "provider_turn" as const,
-                  checkpointId: checkpoint.id,
-                  appRunOrdinal: targetOrdinal,
-                  providerTurn: targetTurn,
-                  ...(message === undefined ? {} : { message }),
-                };
-              });
-      if (taskFolder !== null) {
+      let rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget | undefined;
+      if (runsToRollback.length === 0) {
+        rollbackTarget = undefined;
+      } else if (targetOrdinal === 0 || intermediateBaseline) {
+        rollbackTarget = {
+          type: "thread_start",
+          checkpointId: checkpoint.id,
+          appRunOrdinal: 0,
+        };
+      } else {
+        const targetTurn =
+          latestProviderTurnForAttempt(context.providerTurns, targetAttempt?.id) ??
+          context.providerTurns.find((turn) => turn.id === targetAttempt?.providerTurnId);
         if (
-          restoreFiles &&
-          !(yield* isCheckpointRestoreIsolated(context.thread, scope, taskFolder, {
-            fileSystem,
-            projections,
-            projects,
-            path,
-          }))
+          targetAttempt === undefined ||
+          targetTurn === undefined ||
+          targetTurn.providerThreadId !== providerThread.id
         ) {
           return yield* new CheckpointRollbackExecutionError({
-            reason: "file-restore-refused",
+            reason: "provider-turn-unavailable",
             threadId: input.threadId,
             providerThreadId: input.providerThreadId,
             checkpointId: input.checkpointId,
-            detail: fileRestoreRefusalMessage({ reason: "shared", folders: [] }),
           });
         }
+        const { attempt } = yield* projections.getProviderControlContext(input.threadId, {
+          providerThreadId: providerThread.id,
+          providerTurnId: targetTurn.id,
+          attemptId: targetAttempt.id,
+        });
+        const message =
+          attempt === undefined
+            ? undefined
+            : yield* projections.getRunMessage(input.threadId, attempt.runId);
+        rollbackTarget = {
+          type: "provider_turn",
+          checkpointId: checkpoint.id,
+          appRunOrdinal: targetOrdinal,
+          providerTurn: targetTurn,
+          ...(message === undefined ? {} : { message }),
+        };
+      }
+
+      if (taskFolder !== null) {
+        const isolated = isCheckpointRestoreIsolated(context.thread, scope, taskFolder, {
+          fileSystem,
+          projections,
+          projects,
+          path,
+        });
+        if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
         if (branch !== null) {
           yield* ensureProviderCanOpen;
           // Cleanup can remove any of the folder's checkouts; the linked project folder has none.
@@ -397,6 +417,8 @@ export const layer: Layer.Layer<
                 ),
               ),
           });
+          // A layout command can change where a repository path resolves.
+          if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
         }
       } else if (!foreignTaskFolder) {
         const managedPaths: string[] = [];
@@ -830,20 +852,17 @@ export const layer: Layer.Layer<
           ),
         );
       const staleAt = yield* DateTime.now;
-      const stale: Array<OrchestrationV2DomainEvent> = [];
-      for (const staleCheckpoint of staleCheckpoints) {
-        stale.push(
-          yield* makeEvent({
-            type: "checkpoint.captured",
-            threadId: input.threadId,
-            ...(staleCheckpoint.runId === null ? {} : { runId: staleCheckpoint.runId }),
-            nodeId: staleCheckpoint.nodeId,
-            providerInstanceId: providerThread.providerInstanceId,
-            occurredAt: staleAt,
-            payload: { ...staleCheckpoint, status: "stale" },
-          }),
-        );
-      }
+      const stale = yield* Effect.forEach(staleCheckpoints, (staleCheckpoint) =>
+        makeEvent({
+          type: "checkpoint.captured",
+          threadId: input.threadId,
+          ...(staleCheckpoint.runId === null ? {} : { runId: staleCheckpoint.runId }),
+          nodeId: staleCheckpoint.nodeId,
+          providerInstanceId: providerThread.providerInstanceId,
+          occurredAt: staleAt,
+          payload: { ...staleCheckpoint, status: "stale" },
+        }),
+      );
       yield* threadCommands.withLock(input.threadId, eventSink.write({ events: stale }));
     }, Effect.scoped);
 

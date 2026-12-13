@@ -69,14 +69,15 @@ type WorktreeThread = Pick<
   "id" | "projectId" | "worktreePath" | "branch" | "workspaceFolders" | "worktrees" | "linkOrigin"
 >;
 
-export const makeRestoreMissingWorktree = Effect.gen(function* () {
+export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree")(function* (
+  markSetupPending: (worktreePath: string) => Effect.Effect<void>,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const projects = yield* ProjectService.ProjectService;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const { canonicalPath } = yield* makeCheckoutLeaseKeys;
 
   // Storage cleanup prunes idle No project folders, which have no branch to restore from.
   // An empty folder, only directly inside the No project's own root, lets the thread run again.
@@ -141,10 +142,6 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
       );
   const taskFolders = yield* TaskFolders.TaskFolders;
   const recreateManagedWorktrees = yield* makeManagedWorktreeRecreation;
-  // Git keeps a checkout whose post-checkout hook failed, before setup could run in it.
-  // The next restore hands it over as recreated instead of skipping it as present.
-  const checkoutsAwaitingSetup = new Set<string>();
-
   const pendingSubmodulesMark = Effect.fn("restoreMissingWorktree.pendingSubmodulesMark")(
     function* (worktreePath: string) {
       const adminDir = parseGitfileTarget(
@@ -274,34 +271,34 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
   });
 
   const recoverCheckout = Effect.fn("restoreMissingWorktree.recoverCheckout")(function* (
-    threadId: ThreadId,
+    thread: WorktreeThread,
     checkout: Parameters<typeof addCheckout>[0],
   ) {
     const { cwd, worktreePath, branch } = checkout;
-    const key = yield* canonicalPath(worktreePath);
     const exists = yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true));
     const leftover = exists && (yield* isLeftoverFolder(worktreePath));
     const pending = exists && !leftover && (yield* findPendingSubmodules(worktreePath)) !== null;
-    const setupOwed = exists && !leftover && checkoutsAwaitingSetup.has(key);
-    if (exists && !leftover && !pending && !setupOwed) return false;
+    if (exists && !leftover && !pending) return false;
     if (pending) {
       yield* finishPendingSubmodules({ cwd, worktreePath }).pipe(
         Effect.mapError((cause) => new WorktreeRecreateError({ worktreePath, branch, cause })),
       );
-    } else if (!setupOwed) {
+    } else {
       yield* Effect.logWarning("recreating missing worktree", {
-        threadId,
+        threadId: thread.id,
         worktreePath,
         branch,
       });
       yield* (leftover ? clearLeftovers(worktreePath) : Effect.void).pipe(
         Effect.andThen(recreateMissingWorktree(checkout)),
+        // A failed hook can leave a usable checkout. The set runs setup once at its primary.
         Effect.tapError(() =>
           fileSystem.exists(path.join(worktreePath, ".git")).pipe(
-            Effect.map((checkedOut) => {
-              if (checkedOut) checkoutsAwaitingSetup.add(key);
-            }),
-            Effect.ignore,
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((checkedOut) =>
+              checkedOut ? markSetupPending(thread.worktreePath ?? worktreePath) : Effect.void,
+            ),
+            Effect.uninterruptible,
           ),
         ),
         Effect.mapError((cause) =>
@@ -311,7 +308,6 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
         ),
       );
     }
-    checkoutsAwaitingSetup.delete(key);
     return true;
   });
 
@@ -339,7 +335,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
         Effect.forEach(
           WorktreeSetService.creationOrder(managed.worktrees ?? []),
           (member) =>
-            recoverCheckout(thread.id, {
+            recoverCheckout(thread, {
               cwd: member.repositoryRoot,
               worktreePath: member.path,
               branch: member.branch,
@@ -450,7 +446,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
     );
     const cwd = thread.workspaceFolders?.[0]?.path ?? project?.workspaceRoot;
     if (cwd === undefined) return;
-    const restored = yield* recoverCheckout(thread.id, { cwd, worktreePath, branch });
+    const restored = yield* recoverCheckout(thread, { cwd, worktreePath, branch });
     return restored && project !== undefined ? { project, worktreePath } : undefined;
   });
 });
@@ -494,38 +490,45 @@ export const layerThreadWorktreeRestore = Layer.effect(
     const path = yield* Path.Path;
     const projects = yield* ProjectService.ProjectService;
     const { stateDir } = yield* ServerConfig.ServerConfig;
-    const restore = yield* makeRestoreMissingWorktree;
     // Sends and terminals restore before dispatch, so turn start finds the checkout present and
     // runs setup from this marker. It lives on disk, is keyed by checkout and is cleared only
     // once setup succeeds, so a failed, stopped or restarted setup runs again on the next turn.
     const pendingSetupDir = path.join(stateDir, "pending-worktree-setup");
     const digest = yield* Digest.Digest;
     const pendingSetupMarker = Effect.fn("ThreadWorktreeRestore.pendingSetupMarker")(
-      (worktreePath: string) =>
-        canonicalPath(worktreePath).pipe(
-          Effect.flatMap((key) => digest.digest(Digest.sha256, new TextEncoder().encode(key))),
-          Effect.map((hash) => path.join(pendingSetupDir, Hex.encode(hash))),
-        ),
+      (key: string) =>
+        digest
+          .digest(Digest.sha256, new TextEncoder().encode(key))
+          .pipe(Effect.map((hash) => path.join(pendingSetupDir, Hex.encode(hash)))),
     );
     // The marker stays until setup succeeds, so this keeps a second thread sharing the checkout
     // from starting the same setup while the first one runs.
     const setupRunning = new Set<string>();
-    const setupMarkerExists = (worktreePath: string) =>
-      pendingSetupMarker(worktreePath).pipe(
-        Effect.flatMap((marker) => fileSystem.exists(marker)),
-        Effect.orElseSucceed(() => false),
-      );
+    const setupPendingInMemory = new Set<string>();
+    const hasPendingSetup = (key: string) =>
+      setupPendingInMemory.has(key)
+        ? Effect.succeed(true)
+        : pendingSetupMarker(key).pipe(
+            Effect.flatMap((marker) => fileSystem.exists(marker)),
+            Effect.orElseSucceed(() => false),
+          );
     const markSetupPending = Effect.fn("ThreadWorktreeRestore.markSetupPending")(function* (
       worktreePath: string,
     ) {
+      const key = yield* canonicalPath(worktreePath);
       yield* fileSystem.makeDirectory(pendingSetupDir, { recursive: true }).pipe(
-        Effect.andThen(pendingSetupMarker(worktreePath)),
+        Effect.andThen(pendingSetupMarker(key)),
         Effect.flatMap((marker) => fileSystem.writeFileString(marker, "")),
-        Effect.catch((cause) =>
-          Effect.logWarning("failed to record pending worktree setup", { worktreePath, cause }),
-        ),
+        Effect.catch((cause) => {
+          setupPendingInMemory.add(key);
+          return Effect.logWarning("failed to record pending worktree setup", {
+            worktreePath,
+            cause,
+          });
+        }),
       );
     });
+    const restore = yield* makeRestoreMissingWorktree(markSetupPending);
     const restoreLeased = Effect.fn("ThreadWorktreeRestore.restoreLeased")(
       function* (thread: WorktreeThread) {
         const result = yield* restore(thread, (memberPath) =>
@@ -554,9 +557,9 @@ export const layerThreadWorktreeRestore = Layer.effect(
         projectId,
         worktreePath,
       }: Pick<WorktreeThread, "projectId" | "worktreePath">) {
-        if (worktreePath === null || setupRunning.has(yield* canonicalPath(worktreePath)))
-          return undefined;
-        if (!(yield* setupMarkerExists(worktreePath))) return undefined;
+        if (worktreePath === null) return undefined;
+        const key = yield* canonicalPath(worktreePath);
+        if (setupRunning.has(key) || !(yield* hasPendingSetup(key))) return undefined;
         // A failed lookup leaves the marker, so setup runs on the next turn.
         const project = yield* projects.getById(projectId).pipe(
           Effect.map(Option.getOrUndefined),
@@ -566,7 +569,19 @@ export const layerThreadWorktreeRestore = Layer.effect(
       }),
       // A marker left behind would rerun setup on the retried start, so this fails instead.
       setupDone: Effect.fn("ThreadWorktreeRestore.setupDone")(function* (worktreePath: string) {
-        yield* fileSystem.remove(yield* pendingSetupMarker(worktreePath), { force: true });
+        const key = yield* canonicalPath(worktreePath);
+        const marker = yield* pendingSetupMarker(key);
+        yield* fileSystem.remove(marker, { force: true }).pipe(
+          // A regular file in place of the setup directory means the marker cannot exist.
+          Effect.catchIf(
+            (error) =>
+              error.cause instanceof Error &&
+              "code" in error.cause &&
+              error.cause.code === "ENOTDIR",
+            () => Effect.void,
+          ),
+        );
+        setupPendingInMemory.delete(key);
       }),
       runSetupOnce: Effect.fn("ThreadWorktreeRestore.runSetupOnce")(function* <A, E, R>(
         worktreePath: string,
@@ -582,7 +597,7 @@ export const layerThreadWorktreeRestore = Layer.effect(
               ? Effect.undefined
               : recreated
                 ? setup
-                : Effect.flatMap(setupMarkerExists(worktreePath), (pending) =>
+                : Effect.flatMap(hasPendingSetup(key), (pending) =>
                     pending ? setup : Effect.undefined,
                   ),
           (claimed) => Effect.sync(() => claimed && setupRunning.delete(key)),

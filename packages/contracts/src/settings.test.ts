@@ -10,7 +10,6 @@ import {
 } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
-  ClientSettingsPatch,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
@@ -23,7 +22,6 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -45,7 +43,6 @@ describe("task sidebar preference", () => {
     const settings = decodeClientSettings({ threadTasksEnabled: false });
     expect(settings.sidebarTaskSubthreadsEnabled).toBe(true);
     expect(encodeClientSettings(settings)).not.toHaveProperty("threadTasksEnabled");
-    expect(decodeClientSettingsPatch({ threadTasksEnabled: false })).toEqual({});
   });
 
   it("defaults on and round-trips an explicit local opt-out", () => {
@@ -54,10 +51,6 @@ describe("task sidebar preference", () => {
       decodeClientSettings(
         encodeClientSettings(decodeClientSettings({ sidebarTaskSubthreadsEnabled: false })),
       ).sidebarTaskSubthreadsEnabled,
-    ).toBe(false);
-    expect(
-      decodeClientSettingsPatch({ sidebarTaskSubthreadsEnabled: false })
-        .sidebarTaskSubthreadsEnabled,
     ).toBe(false);
   });
 });

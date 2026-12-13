@@ -78,7 +78,19 @@ vi.mock("../projectScriptEditor", () => ({
 }));
 vi.mock("./ProjectActionsList", () => ({ ProjectActionsList: () => null }));
 vi.mock("./settingsLayout", () => ({
-  SettingsSection: ({ children }: { children: ReactNode }) => children,
+  useSettingsControlLock: () => ({ reason: undefined }),
+  SettingsSection: ({
+    children,
+    headerAction,
+  }: {
+    children: ReactNode;
+    headerAction?: ReactNode;
+  }) => (
+    <>
+      {headerAction}
+      {children}
+    </>
+  ),
   SettingsRow: ({ control }: { control?: ReactNode }) => control ?? null,
 }));
 vi.mock("../ui/select", () => ({
@@ -186,7 +198,7 @@ function setup() {
 it("rejects a folder-scoped save after switching to all checkouts and reconnecting another environment", async () => {
   setup();
   await using screen = await render(<ProjectActionsSettings />);
-  await screen.getByRole("button", { name: "Add action" }).click();
+  await screen.getByRole("button", { name: "Add", exact: true }).click();
   selectScope([first, second], null);
   await screen.rerender(<ProjectActionsSettings />);
   await screen.getByRole("button", { name: "Save action" }).click();
@@ -198,7 +210,7 @@ it("rejects a folder-scoped save after switching to all checkouts and reconnecti
 it("does not move an open editor's folder scope to another environment", async () => {
   setup();
   await using screen = await render(<ProjectActionsSettings />);
-  await screen.getByRole("button", { name: "Add action" }).click();
+  await screen.getByRole("button", { name: "Add", exact: true }).click();
   selectScope([second], second.environmentId);
   await screen.rerender(<ProjectActionsSettings />);
   await screen.getByRole("button", { name: "Save action" }).click();
@@ -212,7 +224,7 @@ it("does not treat the only connected checkout as an explicit folder-scope targe
   selectScope([first, second], null);
   state.scope = { ...state.scope!, targets: [state.scope!.targets[0]!] };
   await using screen = await render(<ProjectActionsSettings />);
-  await screen.getByRole("button", { name: "Add action" }).click();
+  await screen.getByRole("button", { name: "Add", exact: true }).click();
   await screen.getByRole("button", { name: "Save action" }).click();
   await vi.waitFor(() => expect(state.error).toContain("Choose one checkout"));
   expect(state.submit).not.toHaveBeenCalled();

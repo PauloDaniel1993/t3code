@@ -70,7 +70,7 @@ const encodeModelChoices = Schema.encodeSync(
 
 const driverBaseLayer = ServerConfig.layerTest(process.cwd(), { prefix: "t3-kimi-driver-" }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  Layer.provideMerge(idAllocatorLayer),
+  Layer.provideMerge(idAllocatorLayer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
   Layer.provideMerge(ServerSettingsService.layerTest({ enableProviderUpdateChecks: false })),
   Layer.provideMerge(
     Layer.mock(BackgroundPolicy.BackgroundPolicy)({
