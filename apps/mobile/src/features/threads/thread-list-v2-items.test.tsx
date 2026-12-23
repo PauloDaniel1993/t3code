@@ -16,6 +16,9 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({}));
 vi.mock("../../components/ui/RowPressable", () => ({}));
 vi.mock("../../components/ui/Menu", () => ({}));
+vi.mock("../../components/ui/useControlTheme", () => ({}));
+vi.mock("./ThreadGroupEditSheet", () => ({}));
+vi.mock("./threadGroupActions", () => ({}));
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({}));
 vi.mock("../../components/ProjectFavicon", () => ({}));
 vi.mock("../../components/ProviderIcon", () => ({}));
@@ -33,14 +36,14 @@ vi.mock("../home/thread-swipe-actions", () => ({}));
 vi.mock("../home/swipe-row-activation", () => ({}));
 vi.mock("../settings/appearance/useScaledTextRole", () => ({}));
 vi.mock("./CustomSnoozeSheet", () => ({}));
-vi.mock("./FlowRunCard", () => ({}));
+vi.mock("./FlowRunStatusChip", () => ({}));
 vi.mock("./ThreadHostPressureIcon", () => ({}));
 vi.mock("./WorkspaceFoldersChip", () => ({}));
 vi.mock("./turnThreadIntoProject", () => ({}));
 vi.mock("./use-new-task-project-defaults", () => ({}));
 vi.mock("./useThreadWorkspace", () => ({}));
 
-import { ThreadRowLines, type ThreadRowItemContent } from "./thread-list-v2-items";
+import { ThreadRowLines, type ThreadRowItemContent } from "./thread-list-items";
 
 it.each([null, "branch:compact", "branch:wide"])(
   "shows workspace branch drift independently of branch placement (%s)",

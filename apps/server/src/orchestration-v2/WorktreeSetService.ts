@@ -694,13 +694,13 @@ const make = Effect.gen(function* () {
           const baseBranch =
             index === 0
               ? input.baseRef
-              : (yield* git
-                  .localStatus({ cwd: root })
+              : yield* git
+                  .currentBranch(root)
                   .pipe(
                     Effect.mapError((cause) =>
                       failure(threadId, `Could not read the branch checked out in ${root}.`, cause),
                     ),
-                  )).refName;
+                  );
           return {
             repositoryRoot: root,
             path: places[index]!,

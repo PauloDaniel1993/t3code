@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - All maintenance fixtures are disposable databases.
+// oxlint-disable effecttsgo/node-builtin-import -- All maintenance fixtures are disposable databases.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

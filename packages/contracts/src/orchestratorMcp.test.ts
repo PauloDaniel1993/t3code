@@ -78,7 +78,7 @@ describe("orchestrator MCP contracts", () => {
       lastRunStatus: "failed",
       lastRunError: "Workspace file not found.",
     };
-    expect(decodeScheduledTask(summary)).toEqual(summary);
+    expect(decodeScheduledTask(summary)).toEqual({ ...summary, sendMode: "queue" });
     expect(decodeScheduledTask({ ...summary, lastRunError: null }).lastRunError).toBeNull();
   });
 

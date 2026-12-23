@@ -1,4 +1,5 @@
-import { m } from "~/i18n/messages";
+import { getMessages } from "gt-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -9,6 +10,12 @@ export function reportFlowFailure(result: AtomCommandResult<unknown, unknown>, t
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return null;
   const error = squashAtomCommandFailure(result);
   const message = error instanceof Error ? error.message : String(error);
-  toastManager.add({ type: "error", title: m(title), description: message });
+  void getMessages().then((m) => {
+    toastManager.add({
+      type: "error",
+      title: m(title),
+      description: thrownErrorMessage(error, m) ?? message,
+    });
+  });
   return message;
 }

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-// @effect-diagnostics nodeBuiltinImport:off - Local-home alias fixtures do not access installed homes.
+/* oxlint-disable effecttsgo/node-builtin-import -- Local-home alias fixtures do not access installed homes. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -5,7 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 
-import { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { boundProviderToolResult, sanitizeProviderEvent } from "./ProviderEventPayload.ts";
 
@@ -31,8 +31,8 @@ const base = {
   updatedAt: now,
 } as const;
 
-const decodeEvent = Schema.decodeUnknownSync(ProviderAdapterV2Event);
-const isEvent = Schema.is(ProviderAdapterV2Event);
+const decodeEvent = Schema.decodeUnknownSync(ProviderAdapterEvent);
+const isEvent = Schema.is(ProviderAdapterEvent);
 
 function sanitize(item: unknown) {
   const event = sanitizeProviderEvent(

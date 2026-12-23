@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Read-only Windows known-folder regression check.
+/* oxlint-disable effecttsgo/node-builtin-import -- Read-only Windows known-folder regression check. */
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";

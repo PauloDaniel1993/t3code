@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Windows known folders must ignore an enclosing desktop's redirected environment.
+// oxlint-disable effecttsgo/node-builtin-import -- The installer reads Windows known folders synchronously, independent of an enclosing desktop's redirected environment.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";

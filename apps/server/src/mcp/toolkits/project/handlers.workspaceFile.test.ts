@@ -149,6 +149,7 @@ it.layer(testLayer)("workspace-file project MCP tools", (it) => {
         title: "team",
         workspaceFile: file,
         workspaceRoot: dir.at("app"),
+        workspaceFileStatus: { state: "ok", diagnostics: [] },
         folders: [
           { path: dir.at("app"), name: "App", label: "App", availability: "available", vcs: null },
           { path: dir.at("lib"), name: "Library", availability: "available", vcs: null },

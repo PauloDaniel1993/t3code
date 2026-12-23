@@ -40,7 +40,7 @@ import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.t
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { WorkspacePaths } from "../workspace/WorkspacePaths.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import { OrchestratorDispatchError, OrchestratorV2 } from "./Orchestrator.ts";
 import {
@@ -49,9 +49,9 @@ import {
 } from "@t3tools/provider-core/server/IdAllocator";
 import { ProjectionStoreV2, layer as projectionLayer } from "./ProjectionStore.ts";
 import { withTaskThreadLifecycle } from "./TaskThreadLifecycle.ts";
-import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapter } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as RuntimeLayer from "./runtimeLayer.ts";
-import * as ProviderTurnStartTestkit from "./ProviderTurnStartService.testkit.ts";
+import * as ProviderTurnStartTestkit from "../../testkit/ProviderTurnStartFixtures.ts";
 
 const PlatformTestLayer = Layer.mergeAll(
   NodeServices.layer,
@@ -83,10 +83,10 @@ const driver = ProviderDriverKind.make("codex");
 const orchestrationAdapter = {
   instanceId: modelSelection.instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("sessions are not used by delegated completion tests"),
-} as ProviderAdapterV2["Service"];
+} as ProviderAdapter["Service"];
 const providerInstance = {
   instanceId: modelSelection.instanceId,
   driverKind: driver,
@@ -383,7 +383,7 @@ it.effect(
               status: "running",
               cwd: "/workspace/tasks",
               model: null,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: CodexProviderCapabilities,
               createdAt: now,
               updatedAt: now,
               lastError: null,

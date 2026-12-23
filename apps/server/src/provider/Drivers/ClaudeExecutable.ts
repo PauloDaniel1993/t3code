@@ -6,6 +6,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 /** Node 20.12+ cannot spawn Windows launcher scripts without a shell; the SDK cannot use these as executables. */
 const WINDOWS_SHIM_EXTENSIONS: ReadonlySet<string> = new Set([".cmd", ".bat", ".ps1"]);
@@ -30,6 +31,18 @@ const PACKAGE_ENTRY_CANDIDATES = [
 const PNPM_LAUNCHER_TARGET = /^@"%~dp0\\([^"%\r\n]+)"[ \t]+%\*[ \t]*\r?$/m;
 const CLAUDE_PACKAGE_EXECUTABLE_SUFFIX =
   "\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe";
+/**
+ * pnpm's cmd-shim for a JS bin runs `"%~dp0\node.exe"`, bare `node`, or a pinned `"...\node.exe"`
+ * against `"%~dp0\<target>" %*`. Only lowercase `.js`/`.mjs` pass the SDK's Node-script check;
+ * anything else would be spawned as a native binary.
+ */
+const PNPM_NODE_LAUNCHER_TARGET =
+  /^[ \t]*@?(?:"(?:[^"\r\n]*[\\/])?[nN][oO][dD][eE](?:\.[eE][xX][eE])?"|[nN][oO][dD][eE](?:\.[eE][xX][eE])?)[ \t]+"%~dp0\\([^"%\r\n]+\.m?js)"[ \t]+%\*[ \t]*\r?$/m;
+/**
+ * npm's cmd-shim for a package bin run by node ends `"%_prog%"  "%dp0%\\node_modules\\<pkg>\\<bin>.js" %*`.
+ * Third-party wrappers around Claude Code install this way; the SDK runs such script entries through node.
+ */
+const NPM_NODE_LAUNCHER_TARGET = /"%_prog%"[ \t]+"%dp0%\\([^"%\r\n]+\.m?js)"[ \t]+%\*/;
 
 function readLauncherTarget(shimPath: string): string | undefined {
   let contents: string;
@@ -38,12 +51,17 @@ function readLauncherTarget(shimPath: string): string | undefined {
   } catch {
     return undefined;
   }
-  const target = PNPM_LAUNCHER_TARGET.exec(contents)?.[1];
-  if (target === undefined) return undefined;
-  const executable = NodePath.win32.join(NodePath.win32.dirname(shimPath), target);
-  return executable.toLowerCase().endsWith(CLAUDE_PACKAGE_EXECUTABLE_SUFFIX)
-    ? executable
-    : undefined;
+  const shimDirectory = NodePath.win32.dirname(shimPath);
+  const pnpmTarget = PNPM_LAUNCHER_TARGET.exec(contents)?.[1];
+  if (pnpmTarget !== undefined) {
+    const executable = NodePath.win32.join(shimDirectory, pnpmTarget);
+    return executable.toLowerCase().endsWith(CLAUDE_PACKAGE_EXECUTABLE_SUFFIX)
+      ? executable
+      : undefined;
+  }
+  const scriptTarget =
+    PNPM_NODE_LAUNCHER_TARGET.exec(contents)?.[1] ?? NPM_NODE_LAUNCHER_TARGET.exec(contents)?.[1];
+  return scriptTarget === undefined ? undefined : NodePath.win32.join(shimDirectory, scriptTarget);
 }
 
 export type ExecutableFileCheck = (filePath: string) => boolean;
@@ -63,48 +81,83 @@ export const ClaudeExecutableFileCheck = Context.Reference<ExecutableFileCheck>(
   },
 );
 
-/** On Windows the SDK skips shell and PATH/PATHEXT lookup: bare names and .cmd shims fail. */
-export const resolveClaudeSdkExecutablePath = Effect.fn("resolveClaudeSdkExecutablePath")(
-  function* (binaryPath: string, environment: NodeJS.ProcessEnv): Effect.fn.Return<string> {
-    const platform = yield* HostProcess.Platform;
-    if (platform !== "win32") {
-      return binaryPath;
-    }
+export class ClaudeSdkExecutableResolutionError extends Schema.TaggedError<ClaudeSdkExecutableResolutionError>()(
+  "ClaudeSdkExecutableResolutionError",
+  { binaryPath: Schema.String, attemptedPath: Schema.String },
+) {
+  override get message(): string {
+    return `Could not resolve Claude binaryPath setting "${this.binaryPath}" to an executable the Claude Agent SDK can spawn. Tried "${this.attemptedPath}". Check the Claude binary path setting and PATH, or reinstall Claude Code.`;
+  }
+}
 
-    const resolveExecutable = yield* SpawnExecutableResolution;
-    const isFile = yield* ClaudeExecutableFileCheck;
-    const resolved =
-      (yield* Effect.promise(async () => resolveExecutable(binaryPath, platform, environment))) ??
-      binaryPath;
-    const extension = NodePath.win32.extname(resolved).toLowerCase();
-    if (!WINDOWS_SHIM_EXTENSIONS.has(extension)) {
-      return resolved;
-    }
+const resolveWindowsClaudeExecutable = Effect.fn("resolveWindowsClaudeExecutable")(function* (
+  binaryPath: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  const resolveExecutable = yield* SpawnExecutableResolution;
+  const isFile = yield* ClaudeExecutableFileCheck;
+  const resolved =
+    (yield* Effect.promise(async () => resolveExecutable(binaryPath, "win32", environment))) ??
+    binaryPath;
+  const extension = NodePath.win32.extname(resolved).toLowerCase();
+  if (!WINDOWS_SHIM_EXTENSIONS.has(extension)) {
+    return { executablePath: resolved, attemptedPath: resolved };
+  }
 
+  const launcherTarget = readLauncherTarget(resolved);
+  if (launcherTarget !== undefined && isFile(launcherTarget)) {
+    return { executablePath: launcherTarget, attemptedPath: resolved };
+  }
+  // Global npm keeps every package in one directory, so only a claude launcher may fall back to stock entries.
+  if (NodePath.win32.basename(resolved).toLowerCase() === `claude${extension}`) {
     const shimDirectory = NodePath.win32.dirname(resolved);
     for (const entrySegments of PACKAGE_ENTRY_CANDIDATES) {
       const candidate = NodePath.win32.join(shimDirectory, ...entrySegments);
       if (isFile(candidate)) {
-        return candidate;
+        return { executablePath: candidate, attemptedPath: resolved };
       }
     }
-    const launcherTarget = readLauncherTarget(resolved);
-    if (launcherTarget !== undefined && isFile(launcherTarget)) {
-      return launcherTarget;
-    }
+  }
 
+  return { executablePath: undefined, attemptedPath: resolved };
+});
+
+/** On Windows the SDK skips shell and PATH/PATHEXT lookup: bare names and .cmd shims fail. */
+export const resolveClaudeSdkExecutablePath = Effect.fn("resolveClaudeSdkExecutablePath")(
+  function* (binaryPath: string, environment: NodeJS.ProcessEnv): Effect.fn.Return<string> {
+    if ((yield* HostProcess.Platform) !== "win32") return binaryPath;
+    const { executablePath, attemptedPath } = yield* resolveWindowsClaudeExecutable(
+      binaryPath,
+      environment,
+    );
+    if (executablePath !== undefined) return executablePath;
     yield* Effect.logWarning(
       "Claude launcher shim resolved but no known package entry was found next to it; the Claude Agent SDK cannot spawn launcher scripts directly.",
-      { binaryPath, resolvedShimPath: resolved },
+      { binaryPath, resolvedShimPath: attemptedPath },
     );
     return binaryPath;
   },
 );
 
+export const resolveClaudeTurnExecutablePath = Effect.fn("resolveClaudeTurnExecutablePath")(
+  function* (binaryPath: string, environment: NodeJS.ProcessEnv) {
+    if ((yield* HostProcess.Platform) !== "win32") return binaryPath;
+    const { executablePath, attemptedPath } = yield* resolveWindowsClaudeExecutable(
+      binaryPath,
+      environment,
+    );
+    const isFile = yield* ClaudeExecutableFileCheck;
+    if (executablePath === undefined || !isFile(executablePath)) {
+      return yield* new ClaudeSdkExecutableResolutionError({ binaryPath, attemptedPath });
+    }
+    return executablePath;
+  },
+);
+
 /**
- * Returns an effect reading the real path of the installed Claude binary.
- * Updates repoint the installed link to a new version file, so comparing this
- * detects when a live CLI process was started from an older version.
+ * Returns an effect reading the identity of the installed Claude program.
+ * Updates repoint the installed link to a new version file, or on Windows swap
+ * the file in place, so the identity covers both the real path and the file.
  */
 export const claudeProgramReader = Effect.fn("claudeProgramReader")(function* (
   binaryPath: string,
@@ -115,7 +168,10 @@ export const claudeProgramReader = Effect.fn("claudeProgramReader")(function* (
   return Effect.promise(async () => {
     try {
       const resolved = await resolveExecutable(binaryPath, platform, environment);
-      return resolved === undefined ? undefined : await NodeFS.promises.realpath(resolved);
+      if (resolved === undefined) return undefined;
+      const program = await NodeFS.promises.realpath(resolved);
+      const { ino, size, mtimeMs } = await NodeFS.promises.stat(program);
+      return [program, ino, size, mtimeMs].join("\0");
     } catch {
       return undefined;
     }
@@ -124,7 +180,7 @@ export const claudeProgramReader = Effect.fn("claudeProgramReader")(function* (
 
 /**
  * Reports whether an update replaced the program a live CLI process started
- * from. An unreadable path on either side reports no update.
+ * from. An unreadable program on either side reports no update.
  */
 export const claudeProgramWasReplaced = (
   startedFrom: string | undefined,

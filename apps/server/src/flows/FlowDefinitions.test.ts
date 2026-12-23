@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Hash independently; junctions need Node's symlink type.
+// oxlint-disable effecttsgo/node-builtin-import -- Hash independently; junctions need Node's symlink type.
 import * as NodeCrypto from "node:crypto";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFSP from "node:fs/promises";

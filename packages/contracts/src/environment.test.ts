@@ -3,13 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ProjectId } from "./baseSchemas.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { EnvironmentScopeRequiredError } from "./environmentConnectHttp.ts";
 import {
   EnvironmentAuthInvalidError,
   EnvironmentInternalError,
   EnvironmentOperationForbiddenError,
   EnvironmentRequestInvalidError,
   EnvironmentResourceNotFoundError,
-  EnvironmentScopeRequiredError,
 } from "./environmentHttp.ts";
 
 const decodeDescriptor = Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor);

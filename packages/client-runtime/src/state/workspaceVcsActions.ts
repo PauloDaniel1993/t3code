@@ -8,7 +8,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -27,7 +27,7 @@ import { invalidateCachedVcsRefs } from "./vcsRefInvalidation.ts";
 
 export function workspaceActionOutcomeSummary(
   result: VcsRunWorkspaceActionResult,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   return result.results
     .map((member) => `${member.label}: ${workspaceActionOutcomeText(member, resolve)}`)
@@ -113,7 +113,7 @@ export function createWorkspaceVcsAtoms<R, E>(
             });
             registry.set(atom, {
               isRunning: true,
-              currentLabel: mFallback(msg("Starting workspace action…")),
+              currentLabel: mSource(msg("Starting workspace action…")),
               result: null,
             });
             return yield* consumeWorkspaceActionProgress(

@@ -4,6 +4,7 @@ import {
   type ScheduledTask,
   type VcsRef,
 } from "@t3tools/contracts";
+import { refSearchMatcher, sanitizeNewRefName } from "@t3tools/shared/git";
 
 type WorkspaceStrategy = OrchestrationV2ThreadLaunchWorkspaceStrategy;
 type TaskWorkspace = Pick<ScheduledTask, "projectId" | "workspaceStrategy">;
@@ -50,4 +51,13 @@ export function scheduledTaskWorktreeBaseRef(
     if (match) return match.name;
   }
   return "main";
+}
+
+// Git refs cannot hold ASCII whitespace, so `feature login` searches as `feature-login`.
+export function scheduledTaskBaseBranches<T extends Pick<VcsRef, "name" | "isRemote">>(
+  refs: ReadonlyArray<T>,
+  query: string,
+): T[] {
+  const matches = refSearchMatcher(sanitizeNewRefName(query));
+  return refs.filter((ref) => !ref.isRemote && matches(ref.name));
 }

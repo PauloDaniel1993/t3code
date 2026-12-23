@@ -16,6 +16,7 @@ import { ServerConfig, layerTest as configLayer } from "../../config.ts";
 import { ServerRuntimeStartup, layerWithOptions } from "../../serverRuntimeStartup.ts";
 
 import { ServerLifecycleEvents } from "../../serverLifecycleEvents.ts";
+import * as DeviceService from "../../device/DeviceService.ts";
 import * as DirectEndpoints from "../../environment/DirectEndpoints.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
@@ -66,6 +67,7 @@ const hostLayer = Layer.mergeAll(
     protocol: undefined,
     prepareTrial: () => Effect.undefined,
   }),
+  Layer.mock(DeviceService.DeviceService)({ stopLocalHelpers: Effect.void }),
   Layer.mock(AgentAwarenessRelay)({ start: () => Effect.void }),
   Layer.mock(ProviderSessionManagerV2)({ shutdown: Effect.void }),
   Layer.mock(OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),

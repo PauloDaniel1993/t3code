@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Standalone installer/update CLI that runs outside an Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- The standalone installer invokes native packaging tools and timestamps build versions outside an Effect runtime.
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -68,7 +68,7 @@ interface ParseState {
   launch: boolean;
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off - this script throws it synchronously, outside any Effect.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Argument parsing throws this error synchronously at the CLI boundary.
 export class InstallDesktopBuildError extends Error {
   override readonly name = "InstallDesktopBuildError";
 }

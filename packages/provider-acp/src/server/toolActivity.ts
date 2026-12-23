@@ -1,4 +1,4 @@
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -69,7 +69,7 @@ export const makeAcpToolActivity = Effect.fnUntraced(function* <
       ),
     ),
   ).pipe(Effect.forkIn(options.scope));
-  const normalize = (event: ProviderAdapterV2Event): ProviderAdapterV2Event =>
+  const normalize = (event: ProviderAdapterEvent): ProviderAdapterEvent =>
     event.type === "turn_item.updated"
       ? { ...event, turnItem: normalizeAcpToolActivity(event.turnItem) }
       : event;

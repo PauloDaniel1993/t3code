@@ -1,5 +1,5 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
@@ -9,7 +9,7 @@ vi.mock("~/connection/catalog", async () => {
   return { environmentCatalog: { sessionGenerationAtom: () => Atom.make(1) } };
 });
 vi.mock("~/state/projects", () => ({ projectEnvironment: { listEntries: mocks.list } }));
-vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
+
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ executeAtomQuery: mocks.execute }));
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { workspaceFileContext } from "./workspaceFiles";
@@ -49,7 +49,7 @@ function Explorer({
 }
 
 function setup() {
-  mocks.list.mockReset().mockImplementation((request) => request);
+  mocks.list.mockReset().mockImplementation((request) => Object.assign(Atom.make(null), request));
   mocks.execute.mockReset().mockImplementation(async (_registry, request) =>
     AsyncResult.success({
       entries:

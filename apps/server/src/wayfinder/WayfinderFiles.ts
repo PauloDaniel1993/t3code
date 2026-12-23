@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - FileSystem exposes no `opendir`, no descriptor and no raw watch callback; this reader needs all three.
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem exposes no `opendir`, no descriptor and no raw watch callback; this reader needs all three.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 

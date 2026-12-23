@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests use temporary filesystem fixtures for the standalone installer CLI.
+/* oxlint-disable effecttsgo/node-builtin-import -- Tests use temporary filesystem fixtures for the standalone installer CLI. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

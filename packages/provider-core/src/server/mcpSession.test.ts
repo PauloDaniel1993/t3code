@@ -77,7 +77,7 @@ describe("MCP-enabled provider instructions", () => {
     },
   );
 
-  it("delivers task routing to ACP sessions without rewriting native slash commands", () => {
+  it("delivers task routing once per ACP instruction state", () => {
     const state = {
       interactionMode: "default",
       hasT3Mcp: true,
@@ -87,7 +87,6 @@ describe("MCP-enabled provider instructions", () => {
     expect(t3AcpPromptWithInstructions({ prompt: "Delegate this task.", state })).toContain(
       "call `task_models` first for a requested provider, model or reasoning level",
     );
-    expect(t3AcpPromptWithInstructions({ prompt: "/compact", state })).toBe("/compact");
     expect(t3AcpPromptWithInstructions({ prompt: "Continue.", state, previousState: state })).toBe(
       "Continue.",
     );

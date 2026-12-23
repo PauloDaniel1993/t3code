@@ -1,6 +1,6 @@
 # T3 Code fork
 
-This fork tracks upstream T3 Code and carries its own features on top. These terms name how the fork relates to upstream, and the fork's own features; upstream's product vocabulary lives in `docs/internals/glossary.md`.
+This fork tracks upstream T3 Code and carries its own features on top. These terms name how the fork relates to upstream, and the fork's own features; upstream's product vocabulary lives in the [glossary](docs/internals/00_glossary.md).
 
 ## Language
 

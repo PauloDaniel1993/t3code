@@ -61,7 +61,13 @@ const workspace = workspaceFileContext(
     workspaceRoot: "/repo",
     workspaceFile: "/project.code-workspace",
   },
-  { worktreePath: null, workspaceFolders: [{ path: "/repo", name: "Repo", label: "repo" }] },
+  {
+    worktreePath: null,
+    workspaceFolders: [
+      { path: "/repo", name: "Repo", label: "repo" },
+      { path: "/api", name: "API", label: "api" },
+    ],
+  },
   activeThreadRef.threadId,
   true,
 );
@@ -78,9 +84,19 @@ function fileResults(
   ...paths: ReadonlyArray<string>
 ): AsyncResult.Success<ProjectSearchEntriesResult> {
   return AsyncResult.success({
-    entries: paths.map((path) => ({ path, kind: "file" as const })),
+    entries: paths.map((path) => ({
+      path: searches.scoped ? `api/${path}` : path,
+      kind: "file" as const,
+    })),
     truncated: false,
-    ...(searches.scoped ? { folders: [{ folderPath: "/repo", label: "repo", status: "ok" }] } : {}),
+    ...(searches.scoped
+      ? {
+          folders: [
+            { folderPath: "/repo", label: "repo", status: "ok" },
+            { folderPath: "/api", label: "api", status: "ok" },
+          ],
+        }
+      : {}),
   });
 }
 
@@ -93,13 +109,13 @@ function resetSearches() {
 
 describe("useProjectFilePickerQuery", () => {
   it.each([false, true])(
-    "opens the highlighted file on Enter while a narrower search loads (scoped: %s)",
+    "ignores stale Enter and clicks while a narrower search loads (scoped: %s)",
     async (scoped) => {
       const registry = resetSearches();
       searches.scoped = scoped;
       const initial = searchAtom("");
       const narrowedMulti = searchAtom("d");
-      searchAtom("de");
+      const narrowedSingle = searchAtom("de");
       const setOpen = vi.fn();
 
       // Isolated picker test; no router navigation is exercised.
@@ -128,18 +144,25 @@ describe("useProjectFilePickerQuery", () => {
         .toHaveAttribute("data-active", "true");
 
       await userEvent.type(search, "e");
-      await userEvent.keyboard("{ArrowDown}");
       await vi.waitFor(() => expect(searches.requested).toContain("de"));
 
+      await userEvent.keyboard("{Enter}");
+      await screen.getByRole("option", { name: /alpha\.ts/ }).click();
+      expect(openFile).not.toHaveBeenCalled();
+      expect(setOpen).not.toHaveBeenCalled();
+
+      await userEvent.keyboard("{ArrowDown}");
+
+      registry.set(narrowedSingle, fileResults("src/delta.ts"));
       await expect
         .element(screen.getByRole("option", { name: /delta\.ts/ }))
         .toHaveAttribute("data-active", "true");
 
       await userEvent.keyboard("{Enter}");
-      const ownerArgs = scoped ? [undefined, undefined, "/repo"] : [];
+      const ownerArgs = scoped ? [undefined, undefined, "/api"] : [];
       expect(openFile).toHaveBeenCalledExactlyOnceWith(
         activeThreadRef,
-        "src/delta.ts",
+        scoped ? "api/src/delta.ts" : "src/delta.ts",
         ...ownerArgs,
       );
       expect(setOpen).toHaveBeenCalledWith(false);

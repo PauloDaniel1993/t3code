@@ -17,7 +17,9 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("react-native", () => ({ View: "div" }));
 vi.mock("react-native-safe-area-context", () => ({}));
+vi.mock("../../components/ProjectFavicon", () => ({}));
 vi.mock("../../components/ui/AppBar", () => ({}));
+vi.mock("../../components/ui/AppSymbol", () => ({}));
 vi.mock("../../components/ui/AppText", () => ({ AppText: "span" }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ label }: { label: string }) => <button>{label}</button>,
@@ -35,6 +37,7 @@ vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({ error: null, isPending: false, refresh: () => {} }),
 }));
 vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: null }));
+vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
 vi.mock("../../state/use-atom-command", () => ({}));
 
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";

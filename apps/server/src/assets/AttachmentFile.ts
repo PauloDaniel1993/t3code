@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - native realpath reports stored casing on Windows.
+// oxlint-disable effecttsgo/node-builtin-import -- native realpath reports stored casing on Windows.
 import * as NodeFSP from "node:fs/promises";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";

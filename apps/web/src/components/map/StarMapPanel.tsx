@@ -1,5 +1,5 @@
 import { plural, part, msg, T, useGT, useMessages } from "gt-react";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { useParams } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -276,9 +276,11 @@ export default function StarMapPanel(props: StarMapPanelProps) {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: m(msg("Could not reload map")),
+          title: messages(msg("Could not reload map")),
           description:
-            error instanceof Error ? error.message : m(msg("The map could not be read from disk.")),
+            error instanceof Error
+              ? error.message
+              : messages(msg("The map could not be read from disk.")),
         });
       }
     })();
@@ -422,10 +424,10 @@ export default function StarMapPanel(props: StarMapPanelProps) {
           );
           toastManager.add({
             type: "success",
-            title: m(
+            title: messages(
               msg`Sent ${plural({ count: tickets.length }, { one: part`${{ count: tickets.length }} ticket`, other: part`${{ count: tickets.length }} tickets` })} to this thread`,
             ),
-            description: m(
+            description: messages(
               msg("Its agent starts one task per ticket and picks each model by complexity."),
             ),
           });
@@ -433,9 +435,9 @@ export default function StarMapPanel(props: StarMapPanelProps) {
           const error = squashAtomCommandFailure(result);
           toastManager.add({
             type: "error",
-            title: m(msg("Could not start the tickets")),
+            title: messages(msg("Could not start the tickets")),
             description:
-              error instanceof Error ? error.message : m(msg("The message was not sent.")),
+              error instanceof Error ? error.message : messages(msg("The message was not sent.")),
           });
         }
       },

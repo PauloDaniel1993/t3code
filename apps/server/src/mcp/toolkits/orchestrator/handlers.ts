@@ -139,6 +139,7 @@ const handlers = {
         flow,
         bindToCurrentThread,
         workspaceStrategy,
+        sendMode,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -154,6 +155,7 @@ const handlers = {
             bindToCurrentThread,
             ...(flow === undefined ? {} : { flow }),
             ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+            sendMode,
           });
         }),
     ),

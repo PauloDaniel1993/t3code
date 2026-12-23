@@ -19,19 +19,20 @@ import {
   type Project,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
+import { type M, msg } from "gt-react-native";
 
 const isProjectMutationError = Schema.is(ProjectMutationError);
 
 /** Uses a fresh server listing before a typed path can reach directory creation. */
-export function resolveMobileAddProjectTarget(input: {
-  readonly path: string;
-  readonly platform: string;
-  readonly workspaceFileProjects: boolean;
-  readonly browse: FilesystemBrowseResult | null;
-}) {
+export function resolveMobileAddProjectTarget(
+  input: {
+    readonly path: string;
+    readonly platform: string;
+    readonly workspaceFileProjects: boolean;
+    readonly browse: FilesystemBrowseResult | null;
+  },
+  m: M,
+) {
   const resolved = resolveAddProjectPath({ rawPath: input.path, platform: input.platform }, m);
   if (!resolved.ok) throw new Error(resolved.error);
   const entry = filterFilesystemBrowseEntries(
@@ -54,6 +55,7 @@ export function resolveMobileAddProjectTarget(input: {
 export function workspaceFileMutationOutcome(
   result: AtomCommandResult<Project, unknown>,
   importing: boolean,
+  m: M,
 ) {
   if (result._tag === "Success") return { project: result.value, projectId: result.value.id };
   if (isAtomCommandInterrupted(result))
@@ -70,7 +72,7 @@ export function workspaceFileMutationOutcome(
   throw error;
 }
 
-export function workspaceFileErrorMessage(error: unknown): string {
+export function workspaceFileErrorMessage(error: unknown, m: M): string {
   if (isProjectMutationError(error) && error.diagnostic) {
     const diagnostic = error.diagnostic;
     const { message, line, column } = diagnostic;
@@ -84,11 +86,12 @@ export function workspaceFileErrorMessage(error: unknown): string {
 
 export async function workspaceFileActionError(
   action: () => Promise<void>,
+  m: M,
 ): Promise<string | null> {
   try {
     await action();
     return null;
   } catch (error) {
-    return workspaceFileErrorMessage(error);
+    return workspaceFileErrorMessage(error, m);
   }
 }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Filesystem alias fixtures never use installed homes.
+/* oxlint-disable effecttsgo/node-builtin-import -- Filesystem alias fixtures never use installed homes. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";

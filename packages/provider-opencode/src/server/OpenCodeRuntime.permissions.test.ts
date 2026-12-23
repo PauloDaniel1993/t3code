@@ -3,6 +3,7 @@ import * as NodeAssert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import { openCodePermissionRules } from "./adapter.ts";
 import { openCode2SessionRules } from "./v2/adapter.ts";
 
 describe("toOpenCodePermissionReply", () => {
@@ -14,6 +15,58 @@ describe("toOpenCodePermissionReply", () => {
     ["decline", "reject"],
   ] as const)("maps %s to %s", (decision, reply) => {
     NodeAssert.equal(OpenCodeRuntime.toOpenCodePermissionReply(decision), reply);
+  });
+});
+
+describe("OpenCode 1 workspace permissions", () => {
+  it.each(["default", "plan"] as const)(
+    "keeps read-only edits and sensitive reads denied in %s mode when adding a folder",
+    (interactionMode) => {
+      const rules = openCodePermissionRules({
+        runtimeMode: "approval-required",
+        interactionMode,
+        cwd: "/workspace",
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        workspace: { folders: [], extraRoots: ["/extra"] },
+      });
+      NodeAssert.deepEqual(
+        rules.findLast((rule) => rule.permission === "edit"),
+        {
+          permission: "edit",
+          pattern: "*",
+          action: "deny",
+        },
+      );
+      NodeAssert.deepEqual(
+        rules.findLast((rule) => rule.permission === "read" && rule.pattern === "*.env"),
+        { permission: "read", pattern: "*.env", action: "deny" },
+      );
+      NodeAssert.ok(
+        rules.some(
+          (rule) =>
+            rule.permission === "external_directory" &&
+            rule.pattern === "/extra/*" &&
+            rule.action === "allow",
+        ),
+      );
+    },
+  );
+
+  it("keeps independent writable roots after removing workspace folders", () => {
+    const policy = {
+      runtimeMode: "auto-accept-edits",
+      interactionMode: "default",
+      cwd: "/workspace",
+      approvalPolicy: "never",
+      sandboxPolicy: { type: "workspaceWrite", writableRoots: ["C:\\attachments\\"] },
+    } as const;
+    const grants = (extraRoots: string[]) =>
+      openCodePermissionRules({ ...policy, workspace: { folders: [], extraRoots } })
+        .filter((rule) => rule.permission === "external_directory" && rule.action === "allow")
+        .map((rule) => rule.pattern);
+    NodeAssert.deepEqual(grants(["/extra"]), ["C:/attachments/*", "/extra/*"]);
+    NodeAssert.deepEqual(grants([]), ["C:/attachments/*"]);
   });
 });
 

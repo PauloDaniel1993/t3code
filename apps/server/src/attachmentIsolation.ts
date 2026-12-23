@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - unique staging names do not add config service dependencies.
+// oxlint-disable effecttsgo/node-builtin-import -- unique staging names do not add config service dependencies.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

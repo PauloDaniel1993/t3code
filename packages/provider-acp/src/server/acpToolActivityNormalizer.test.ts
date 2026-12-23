@@ -138,7 +138,7 @@ describe("secret-safe ACP tool activity", () => {
         type: "command_execution",
         input:
           "GITHUB_TOKEN=ghp_abc123 AWS_SECRET_ACCESS_KEY=xyz OPENAI_API_KEY=sk-live1 gh pr list",
-        output: '{"token": "a\\\"b", "name": "x"}',
+        output: '{"token": "a\\"b", "name": "x"}',
       },
       {
         type: "command_execution",

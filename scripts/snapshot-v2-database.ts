@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Standalone read-only SQLite snapshot command.
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone snapshot command opens the source read-only through Node's SQLite API.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

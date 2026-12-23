@@ -11,6 +11,7 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { shortcutLabelForCommand } from "../keybindings";
 import { useEnvironmentQuery } from "../state/query";
 import { vcsEnvironment } from "../state/vcs";
 import { cn } from "../lib/utils";
@@ -106,7 +107,10 @@ function WorkspaceFolderRowView({
             <OpenInPicker
               environmentId={props.environmentId}
               availableEditors={props.availableEditors}
-              keybindings={props.keybindings}
+              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                props.keybindings,
+                "editor.openFavorite",
+              )}
               openInCwd={row.effectivePath}
               presentation="menu"
               enableShortcut={false}

@@ -1,5 +1,4 @@
 import * as Lifecycle from "./FlowLifecycle.ts";
-// @effect-diagnostics preferSchemaOverJson:off -- Compare bounded stream projections and describe declared report fields.
 import {
   FlowError,
   FlowRevisionConflict,

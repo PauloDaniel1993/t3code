@@ -1,6 +1,6 @@
 import { isProviderNativeSubagentThread, type OrchestrationV2Subagent } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -266,7 +266,7 @@ export function resolveSidebarTaskState(
   }
 }
 
-export function sidebarTaskStatusWord(state: SidebarTaskState, resolve: M = mFallback): string {
+export function sidebarTaskStatusWord(state: SidebarTaskState, resolve: M = mSource): string {
   return state === "queued" || state === "running"
     ? resolve(msg("Running"))
     : state === "finished"
@@ -318,7 +318,7 @@ export function formatSidebarTaskStatus(
   thread: Thread,
   task: OrchestrationV2Subagent | undefined,
   nowMs: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const state = resolveSidebarTaskState(thread, task);
   const elapsed = formatSidebarTaskElapsed(thread, task, nowMs);

@@ -34,7 +34,6 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentQueryAtomFamily,
-  provideCommandPermissionGuard,
   type QueryAnswerHandler,
 } from "./runtime.ts";
 import {
@@ -46,7 +45,11 @@ import {
 } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createFileMetadataAtoms } from "./fileMetadata.ts";
-import { isAbsolutePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import {
+  isAbsolutePath,
+  normalizeProjectPathForComparison,
+  resolveWorkspaceFilePath,
+} from "@t3tools/shared/path";
 import {
   isSamePath,
   parseCanonicalPath,
@@ -55,7 +58,6 @@ import {
   type ResolvedWorkspaceFolder,
 } from "@t3tools/shared/workspaceFolders";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import { createCommandPermissions } from "./commandPermissions.ts";
 
 export type {
   CreateProjectInput,
@@ -67,7 +69,16 @@ export type {
 export type OptimisticProjectFile = {
   readonly data: ProjectReadFileResult;
 } & (
-  | { readonly saved: false }
+  | {
+      readonly saved: false;
+      /**
+       * Revisions of the texts a save may replace: what the person saw before the edit, and what a
+       * save that got no answer may have left. Null is the person's decision to replace anything.
+       */
+      readonly replaces: ReadonlyArray<string> | null;
+      /** The file has another text on disk, so only a save that the person decided on goes out. */
+      readonly changedOnDisk: boolean;
+    }
   | {
       readonly saved: true;
       /** Only this query's next successful answer can replace the saved contents. */
@@ -193,6 +204,12 @@ export class ScratchProjectNotLoadedError extends Schema.TaggedError<ScratchProj
 }
 
 const FILE_CACHE_IDLE_TTL_MS = 5 * 60_000;
+
+// Kept alive so a swept node does not reset the count and fake a refresh. Only directories a
+// diff preview has read are ever created.
+const fileWriteRevisions = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+export const projectFileWriteRevision = (environmentId: EnvironmentId, cwd: string) =>
+  fileWriteRevisions(JSON.stringify([environmentId, normalizeProjectPathForComparison(cwd)]));
 
 export function createProjectEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
@@ -350,7 +367,6 @@ export function createProjectEnvironmentAtoms<R, E>(
       );
     }).pipe(Effect.asVoid);
   };
-  const writePermissions = createCommandPermissions(runtime, WS_METHODS.projectsWriteFile);
   return {
     fileMetadata: fileMetadata.metadata,
     fileMetadataThread: fileMetadata.retainThread,
@@ -489,51 +505,60 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
-    writeFile: {
-      ...createEnvironmentCommand(runtime, {
-        label: "environment-data:projects:write-file",
-        scheduler: fileScheduler,
-        concurrency: {
-          mode: "serial",
-          key: ({
-            environmentId,
-            input,
-          }: {
-            readonly environmentId: EnvironmentId;
-            readonly input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>;
-          }) =>
-            JSON.stringify(
-              "scope" in input
-                ? [environmentId, input.scope.projectId, input.scope.threadId ?? null, input.path]
-                : [environmentId, input.cwd, input.relativePath],
-            ),
-        },
-        execute: Effect.fn("ProjectCommands.writeFile")(
-          function* (
-            input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>,
-            registry: AtomRegistry.AtomRegistry,
-            environmentId: EnvironmentId,
-          ) {
-            yield* writePermissions.authorize(registry, environmentId, input);
-            const before =
-              "scope" in input ? scopeFolders(registry, environmentId, input.scope) : null;
-            const result = yield* requestGuarded(WS_METHODS.projectsWriteFile, input);
-            const after =
-              "scope" in input ? scopeFolders(registry, environmentId, input.scope) : null;
-            const paths = new Set([
-              ...writtenFilePaths(input, result, before),
-              ...writtenFilePaths(input, result, after),
-            ]);
-            yield* Effect.forEach(paths, fileMetadata.invalidate);
-            for (const path of paths) fileMetadata.refreshPath(environmentId, path, registry);
-            return result;
-          },
-          (effect, _input, registry) =>
-            effect.pipe(provideCommandPermissionGuard(runtime, registry)),
-        ),
+    writeFile: createEnvironmentRpcCommand(runtime, {
+      tag: WS_METHODS.projectsWriteFile,
+      label: "environment-data:projects:write-file",
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({
+          environmentId,
+          input,
+        }: {
+          readonly environmentId: EnvironmentId;
+          readonly input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>;
+        }) =>
+          JSON.stringify(
+            "scope" in input
+              ? [environmentId, input.scope.projectId, input.scope.threadId ?? null, input.path]
+              : [environmentId, input.cwd, input.relativePath],
+          ),
+      },
+      execute: Effect.fn("ProjectCommands.writeFile")(function* (
+        input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>,
+        registry: AtomRegistry.AtomRegistry,
+        environmentId: EnvironmentId,
+      ) {
+        const before = "scope" in input ? scopeFolders(registry, environmentId, input.scope) : null;
+        const result = yield* requestGuarded(WS_METHODS.projectsWriteFile, input);
+        const after = "scope" in input ? scopeFolders(registry, environmentId, input.scope) : null;
+        const paths = new Set([
+          ...writtenFilePaths(input, result, before),
+          ...writtenFilePaths(input, result, after),
+        ]);
+        yield* Effect.forEach(paths, fileMetadata.invalidate);
+        for (const path of paths) fileMetadata.refreshPath(environmentId, path, registry);
+        const locations =
+          "scope" in input
+            ? [
+                scopedFileLocation(result.relativePath, before),
+                scopedFileLocation(result.relativePath, after),
+              ]
+            : [{ cwd: input.cwd, relativePath: result.relativePath }];
+        const revisions = new Set<Atom.Writable<number>>();
+        for (const location of locations) {
+          if (location === null) continue;
+          let directory = location.cwd;
+          for (const segment of location.relativePath.split("/")) {
+            revisions.add(projectFileWriteRevision(environmentId, directory));
+            directory = resolveWorkspaceFilePath(segment, directory);
+          }
+        }
+        for (const revision of revisions) {
+          if (registry.getNodes().has(revision)) registry.update(revision, (count) => count + 1);
+        }
+        return result;
       }),
-      requiredScopes: writePermissions.requiredScopes,
-      permissionAtom: writePermissions.permissionAtom,
-    },
+    }),
   };
 }

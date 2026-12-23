@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Offline maintenance owns durable filesystem state.
+// oxlint-disable effecttsgo/node-builtin-import -- Offline maintenance owns durable filesystem state.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";

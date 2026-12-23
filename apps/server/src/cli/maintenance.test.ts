@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - CLI verification uses only disposable V2 fixtures.
+import { BUILD_MIGRATION_HEAD } from "../persistence/Migrations.ts";
+// oxlint-disable effecttsgo/node-builtin-import -- CLI verification uses only disposable V2 fixtures.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
@@ -82,7 +83,7 @@ describe.each([
   ["non-T3", "DROP TABLE effect_sql_migrations"],
   [
     "another schema version",
-    "INSERT INTO effect_sql_migrations (migration_id,name,created_at) VALUES (57, 'FutureSchema', 'now')",
+    `INSERT INTO effect_sql_migrations (migration_id,name,created_at) VALUES (${BUILD_MIGRATION_HEAD + 1}, 'FutureSchema', 'now')`,
   ],
 ])("refused %s files", (kind, mutation) => {
   it.effect("leaves the file, pending WAL and SHM byte-identical for every command", () =>

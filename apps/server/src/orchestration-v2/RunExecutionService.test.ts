@@ -46,7 +46,7 @@ it("routes late child events only when child ownership was inherited", () => {
       startedAt: null,
       completedAt: null,
     },
-  } satisfies ProviderAdapter.ProviderAdapterV2Event;
+  } satisfies ProviderAdapter.ProviderAdapterEvent;
 
   assert.isFalse(RunExecutionService.routeProviderEvent(lateChildNode, identity, state)[0]);
   const inherited = RunExecutionService.makeProviderEventRoutingState({

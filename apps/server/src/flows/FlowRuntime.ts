@@ -9,7 +9,7 @@ import {
   chatAttachmentStableKey,
   createDeterministicAttachmentId,
 } from "../attachmentStore.ts";
-// @effect-diagnostics redundantMapError:off -- Each adapter operation normalizes failures at its I/O boundary.
+// oxlint-disable effecttsgo/redundant-map-error -- Each adapter operation normalizes failures at its I/O boundary.
 import {
   CommandId,
   MessageId,

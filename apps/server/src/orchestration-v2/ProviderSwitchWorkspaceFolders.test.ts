@@ -21,14 +21,15 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
-import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapter } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import { layerWithRegistry } from "./testkit/ProviderReplayHarness.ts";
+import { layerWithRegistry } from "../../testkit/ProviderReplayHarness.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 
 const unverified = ProviderInstanceId.make("codex");
@@ -37,13 +38,14 @@ const adapterFor = (instanceId: ProviderInstanceId) =>
   ({
     instanceId,
     driver: ProviderDriverKind.make("codex"),
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("A switch is judged before any provider opens"),
-  }) as ProviderAdapterV2["Service"];
+  }) as ProviderAdapter["Service"];
 
 // The real policy; the snapshot names the primary, so the project's root is unused.
 const runtimePolicyLayer = RuntimePolicy.layerFromProjectStore.pipe(
+  Layer.provide(AgentSourceControlEnvironment.layerNone),
   Layer.provide(
     Layer.mergeAll(
       Layer.unwrap(

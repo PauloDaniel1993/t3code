@@ -20,7 +20,8 @@ export function workspaceRelativeMarkdownPath(href: string) {
     path.startsWith("/") ||
     isWindowsAbsolutePath(path) ||
     /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) ||
-    path.startsWith("~/")
+    path.startsWith("~/") ||
+    path.startsWith("~\\")
   )
     return null;
   return path;

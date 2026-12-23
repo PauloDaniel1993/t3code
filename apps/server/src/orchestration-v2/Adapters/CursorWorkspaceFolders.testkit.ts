@@ -17,7 +17,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeCursorAdapterV2 } from "@t3tools/provider-cursor/testing";
+import { makeCursorAdapter } from "@t3tools/provider-cursor/testing";
 import * as CursorAgentSdk from "@t3tools/provider-cursor/server/CursorAgentSdk";
 
 export const makeCursorWorkspaceFixture = Effect.fnUntraced(function* (
@@ -36,7 +36,7 @@ export const makeCursorWorkspaceFixture = Effect.fnUntraced(function* (
   );
   const instanceId = ProviderInstanceId.make("cursor");
   const modelSelection = { instanceId, model: "composer-2.5" };
-  const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     cwd,
     additionalDirectories,
     runtimeMode: "full-access",
@@ -48,7 +48,7 @@ export const makeCursorWorkspaceFixture = Effect.fnUntraced(function* (
   const host = yield* ProviderHost.ProviderHost.pipe(
     Effect.provide(TestProviderHost.layer({ cwd })),
   );
-  const adapter = yield* makeCursorAdapterV2({
+  const adapter = yield* makeCursorAdapter({
     instanceId,
     environment: process.env,
   }).pipe(
@@ -64,13 +64,13 @@ export const makeCursorWorkspaceFixture = Effect.fnUntraced(function* (
 });
 
 export const cursorWorkspaceTurnInput = Effect.fnUntraced(function* (input: {
-  readonly providerThread: ProviderAdapter.ProviderAdapterV2TurnInput["providerThread"];
-  readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
-  readonly modelSelection: ProviderAdapter.ProviderAdapterV2TurnInput["modelSelection"];
+  readonly providerThread: ProviderAdapter.ProviderAdapterTurnInput["providerThread"];
+  readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
+  readonly modelSelection: ProviderAdapter.ProviderAdapterTurnInput["modelSelection"];
   readonly ordinal: number;
   readonly text?: string;
-  readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
-}): Effect.fn.Return<ProviderAdapter.ProviderAdapterV2TurnInput> {
+  readonly attachments?: ProviderAdapter.ProviderAdapterTurnInput["message"]["attachments"];
+}): Effect.fn.Return<ProviderAdapter.ProviderAdapterTurnInput> {
   const threadId = input.providerThread.appThreadId;
   if (threadId === null) return yield* Effect.die("Workspace fixture needs an app thread.");
   const now = yield* DateTime.now;
@@ -118,9 +118,7 @@ export const cursorWorkspaceTurnInput = Effect.fnUntraced(function* (input: {
   };
 });
 
-export const cursorWorkspaceTurnEvents = (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
-) =>
+export const cursorWorkspaceTurnEvents = (runtime: ProviderAdapter.ProviderAdapterSessionRuntime) =>
   runtime.events.pipe(
     Stream.takeUntil((event) => event.type === "turn.terminal"),
     Stream.runCollect,

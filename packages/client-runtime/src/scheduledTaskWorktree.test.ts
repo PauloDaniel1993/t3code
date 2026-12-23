@@ -3,10 +3,12 @@ import { ProjectId, type ScheduledTask } from "@t3tools/contracts";
 
 import {
   scheduledTaskWorkspaceStrategy,
+  scheduledTaskBaseBranches,
   scheduledTaskWorktreeBaseRef,
 } from "./scheduledTaskWorktree.ts";
 
 const ref = (name: string, isDefault = false) => ({ name, isDefault });
+const branch = (name: string, isRemote = false) => ({ name, isRemote });
 
 it("keeps a picked base and otherwise uses the project's default branch", () => {
   expect(scheduledTaskWorktreeBaseRef(" release ", [ref("master", true)])).toBe("release");
@@ -72,4 +74,18 @@ it("keeps a saved branch and repository selection until the workspace changes", 
   );
   const edited = { ...draft, baseRef: "release" };
   expect(scheduledTaskWorkspaceStrategy(saved, live, projectId, edited, "release")).toEqual(edited);
+});
+
+it("matches local base branches when the search has spaces", () => {
+  const refs = [
+    branch("feature-login"),
+    branch("origin/feature-login", true),
+    branch("feat\u00a0branch"),
+    branch("main"),
+  ];
+  const names = (query: string) => scheduledTaskBaseBranches(refs, query).map((ref) => ref.name);
+
+  expect(names(" feature login ")).toEqual(["feature-login"]);
+  expect(names("feat\u00a0")).toEqual(["feat\u00a0branch"]);
+  expect(names("  ")).toEqual(["feature-login", "feat\u00a0branch", "main"]);
 });

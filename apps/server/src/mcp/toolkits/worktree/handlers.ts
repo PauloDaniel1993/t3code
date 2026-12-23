@@ -13,11 +13,11 @@ const handlers = {
       return yield* service.list(scope, input);
     }),
   ),
-  t3_worktree_handoff: McpToolAccess.actsAsCaller((input) =>
+  t3_worktree_handoff: McpToolAccess.actsAsCaller((input, activeRunId) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* WorktreeMcpService.WorktreeMcpService;
-      return yield* service.handoff(scope, input);
+      return yield* service.handoff(scope, input, activeRunId);
     }),
   ),
   t3_worktree_status: McpToolAccess.readsAsCaller(() =>

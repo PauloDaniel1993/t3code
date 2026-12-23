@@ -9,15 +9,15 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import type {
-  ProviderAdapterV2Error,
-  ProviderAdapterV2Event,
+  ProviderAdapterError,
+  ProviderAdapterEvent,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { sanitizeProviderEvent } from "./ProviderEventPayload.ts";
 
 const PROVIDER_EVENT_BACKLOG_MAX_ITEMS = 1_000;
 const PROVIDER_EVENT_BACKLOG_MAX_BYTES = 8 * 1024 * 1024;
 
-function replacementKey(event: ProviderAdapterV2Event): string | undefined {
+function replacementKey(event: ProviderAdapterEvent): string | undefined {
   switch (event.type) {
     case "node.updated":
       return event.node.kind === "tool_call" && event.node.status === "running"
@@ -69,9 +69,9 @@ function replacementKey(event: ProviderAdapterV2Event): string | undefined {
       return undefined;
   }
 }
-type Entry = { event: ProviderAdapterV2Event; key: string | undefined; bytes: number };
-const sizes = new WeakMap<ProviderAdapterV2Event, number>();
-function eventBytes(event: ProviderAdapterV2Event): number {
+type Entry = { event: ProviderAdapterEvent; key: string | undefined; bytes: number };
+const sizes = new WeakMap<ProviderAdapterEvent, number>();
+function eventBytes(event: ProviderAdapterEvent): number {
   const cached = sizes.get(event);
   if (cached !== undefined) return cached;
   const bytes = Buffer.byteLength(JSON.stringify(event));
@@ -80,9 +80,9 @@ function eventBytes(event: ProviderAdapterV2Event): number {
 }
 
 export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
-  readonly driver: ProviderAdapterV2Event["driver"];
+  readonly driver: ProviderAdapterEvent["driver"];
   readonly providerSessionId: ProviderSessionId;
-  readonly accept?: ((event: ProviderAdapterV2Event) => boolean) | undefined;
+  readonly accept?: ((event: ProviderAdapterEvent) => boolean) | undefined;
   readonly maxItems?: number;
   readonly maxBytes?: number;
   readonly pressure?: { items: number; bytes: number; warned: boolean };
@@ -90,13 +90,13 @@ export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
   const wake = yield* Queue.unbounded<void, Cause.Done>();
   const pending = new Map<number, Entry>();
   const replaceable = new Map<string, Entry>();
-  let admit: (event: ProviderAdapterV2Event) => boolean = () => true;
+  let admit: (event: ProviderAdapterEvent) => boolean = () => true;
   let nextId = 0;
   let lookupReady = false;
   let inFlight: Entry | undefined;
   let ended = false;
   let interrupted = false;
-  let failure: Cause.Cause<ProviderAdapterV2Error> | undefined;
+  let failure: Cause.Cause<ProviderAdapterError> | undefined;
   let notified = false;
   const pressure = input.pressure ?? { items: 0, bytes: 0, warned: false };
   const budget = {
@@ -136,7 +136,7 @@ export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
   };
   // The shared pump already has an Effect boundary. It can admit all subscribers
   // synchronously with sanitized events, then evaluate the optional warning in its current fiber.
-  const offerUnsafe = (event: ProviderAdapterV2Event) => {
+  const offerUnsafe = (event: ProviderAdapterEvent) => {
     // The subscription filter tracks ownership in publication order. Never replay it in filter().
     if (ended || input.accept?.(event) === false || !admit(event)) return undefined;
     if (pending.size === 0) lookupReady = false;
@@ -167,7 +167,7 @@ export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
     notify();
     return warn();
   };
-  const offer = (raw: ProviderAdapterV2Event) =>
+  const offer = (raw: ProviderAdapterEvent) =>
     Effect.suspend(() => offerUnsafe(sanitizeProviderEvent(raw)) ?? Effect.void);
   const end = Effect.sync(() => {
     ended = true;
@@ -207,7 +207,7 @@ export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
   return {
     offer,
     offerUnsafe,
-    fail: (cause: Cause.Cause<ProviderAdapterV2Error>) =>
+    fail: (cause: Cause.Cause<ProviderAdapterError>) =>
       Effect.sync(() => {
         if (ended) return;
         ended = true;
@@ -219,7 +219,7 @@ export const makeProviderEventFlowStage = Effect.fnUntraced(function* (input: {
     interrupt,
     // Configure before startTurn. Re-route the small pre-configuration tail too,
     // since inherited-background discovery may yield while the session is busy.
-    filter: (predicate: (event: ProviderAdapterV2Event) => boolean) =>
+    filter: (predicate: (event: ProviderAdapterEvent) => boolean) =>
       Effect.sync(() => {
         admit = predicate;
         lookupReady = true;

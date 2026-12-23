@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Offline validation streams rows through node:sqlite.
+// oxlint-disable effecttsgo/node-builtin-import -- Offline validation streams rows through node:sqlite.
 import * as NodeCrypto from "node:crypto";
 import type * as NodeSqlite from "node:sqlite";
 import * as Schema from "effect/Schema";
@@ -6,6 +6,7 @@ import {
   indexedMessageConditionSql,
   indexedMessageTextSql,
 } from "../orchestration-v2/messageSearchIndex.ts";
+import { BUILD_MIGRATION_HEAD, checkMigrationHistory } from "./Migrations.ts";
 
 const identifier = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const Table = Schema.Struct({ name: Schema.String, type: Schema.String });
@@ -13,22 +14,29 @@ const Column = Schema.Struct({ name: Schema.String, pk: Schema.Number });
 const decodeTables = Schema.decodeUnknownSync(Schema.Array(Table));
 const decodeColumns = Schema.decodeUnknownSync(Schema.Array(Column));
 const messageSearchTable = "orchestration_v2_message_search";
+const messageCjkSearchTable = "orchestration_v2_message_cjk_search";
+const decodeMigrations = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ id: Schema.Number, name: Schema.String })),
+);
 
 function derivedSearchTables(database: NodeSqlite.DatabaseSync): Set<string> {
-  const definition = database
-    .prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?")
-    .get(messageSearchTable)?.sql;
-  if (typeof definition !== "string" || !/\bUSING\s+fts5\s*\(/i.test(definition)) return new Set();
+  const definition = database.prepare(
+    "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?",
+  );
+  const virtualTables: string[] = [messageSearchTable, messageCjkSearchTable].filter((table) => {
+    const sql = definition.get(table)?.sql;
+    return typeof sql === "string" && /\bUSING\s+fts5\s*\(/i.test(sql);
+  });
   const shadows = new Set(
-    ["data", "idx", "content", "docsize", "config"].map(
-      (suffix) => `${messageSearchTable}_${suffix}`,
+    virtualTables.flatMap((table) =>
+      ["data", "idx", "content", "docsize", "config"].map((suffix) => `${table}_${suffix}`),
     ),
   );
   return new Set(
     decodeTables(database.prepare("PRAGMA main.table_list").all())
       .filter(
         (table) =>
-          (table.type === "virtual" && table.name === messageSearchTable) ||
+          (table.type === "virtual" && virtualTables.includes(table.name)) ||
           (table.type === "shadow" && shadows.has(table.name)),
       )
       .map((table) => table.name),
@@ -36,17 +44,42 @@ function derivedSearchTables(database: NodeSqlite.DatabaseSync): Set<string> {
 }
 
 export function rebuildDatabaseMessageSearch(database: NodeSqlite.DatabaseSync): void {
-  if (!derivedSearchTables(database).has(messageSearchTable)) return;
+  const indexes = derivedSearchTables(database);
+  const hasTextIndex = indexes.has(messageSearchTable);
+  const hasCjkIndex = indexes.has(messageCjkSearchTable);
+  if (!hasTextIndex && !hasCjkIndex) return;
+  const storedText = indexedMessageTextSql("messages.payload_json");
+  const hasReadableText =
+    database
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('orchestration_v2_projection_messages') WHERE name = 'search_text'",
+      )
+      .get() !== undefined;
+  const indexedText = hasReadableText
+    ? `COALESCE(replace(replace(messages.search_text, '’', ''''), '‘', ''''), ${storedText})`
+    : storedText;
+  const condition = indexedMessageConditionSql();
+
   database.exec("BEGIN");
   try {
-    database.exec(`
-      INSERT INTO ${messageSearchTable} (${messageSearchTable}) VALUES ('delete-all');
-      INSERT INTO ${messageSearchTable} (rowid, text)
-      SELECT messages.rowid, ${indexedMessageTextSql("messages.payload_json")}
-      FROM orchestration_v2_projection_messages AS messages
-      WHERE ${indexedMessageConditionSql()}
-          AND ${indexedMessageTextSql("messages.payload_json")} IS NOT NULL;
-    `);
+    if (hasTextIndex) {
+      database.exec(`
+        INSERT INTO ${messageSearchTable} (${messageSearchTable}) VALUES ('delete-all');
+        INSERT INTO ${messageSearchTable} (rowid, text)
+        SELECT messages.rowid, ${indexedText}
+        FROM orchestration_v2_projection_messages AS messages
+        WHERE ${condition} AND ${storedText} IS NOT NULL;
+      `);
+    }
+    if (hasCjkIndex) {
+      database.exec(`
+        INSERT INTO ${messageCjkSearchTable} (${messageCjkSearchTable}) VALUES ('delete-all');
+        INSERT INTO ${messageCjkSearchTable} (rowid, text)
+        SELECT messages.rowid, messages.cjk_bigrams
+        FROM orchestration_v2_projection_messages AS messages
+        WHERE ${condition} AND messages.cjk_bigrams IS NOT NULL;
+      `);
+    }
     database.exec("COMMIT");
   } catch (cause) {
     database.exec("ROLLBACK");
@@ -97,32 +130,17 @@ export function requireV2Database(database: NodeSqlite.DatabaseSync): void {
   if (migration?.name !== "OrchestrationV2") {
     throw new Error("Maintenance requires an already migrated orchestration v2 database.");
   }
-  const latest = database
-    .prepare(
-      "SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id DESC LIMIT 1",
-    )
-    .get();
-  const supported = new Map([
-    [56, "RemoveRedundantProjectionIndexes"],
-    [57, "ScheduledTaskWebhooks"],
-    [58, "WebhookRelayDeliveries"],
-    [59, "McpAppModelContext"],
-    [60, "ThreadSnapshotWindowIndexes"],
-    [61, "PullRequestReviewGuides"],
-    [62, "ThreadFailureLookupIndex"],
-    [63, "DropUnusedV1Projections"],
-    [64, "CanonicalizeThreadPullRequestLinks"],
-    [65, "CodexUsageNativeTurnIndex"],
-    [66, "RepairClientSettlementTimestamps"],
-    [67, "WebhookDedupe"],
-    [68, "ShellStopRequestIndex"],
-    [69, "ThreadMessageSearch"],
-  ]);
-  if (
-    typeof latest?.migration_id !== "number" ||
-    supported.get(latest.migration_id) !== latest.name
-  ) {
-    throw new Error("Maintenance requires a supported V2 schema version (migrations 56–69).");
+  const history = decodeMigrations(
+    database
+      .prepare("SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id")
+      .all(),
+  );
+  const checked = checkMigrationHistory(history);
+  if (checked.reason !== undefined || checked.preview || checked.latest < 56) {
+    throw new Error(
+      checked.reason ??
+        `Maintenance requires a supported V2 schema version (migrations 56–${BUILD_MIGRATION_HEAD}).`,
+    );
   }
   for (const name of [
     "orchestration_events",

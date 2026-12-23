@@ -117,6 +117,7 @@ export class WorkspaceFolderFiles extends Context.Service<
       | WorkspaceFileSystem.WorkspaceFileSystemError
       | WorkspacePaths.WorkspacePathOutsideRootError
       | KnownWorkspaces.UnknownWorkspaceError
+      | WorkspaceFileSystem.WorkspaceFileChangedError
     >;
   }
 >()("t3/workspace/WorkspaceFolderFiles") {}
@@ -519,11 +520,12 @@ const make = Effect.gen(function* () {
   const writeFile: WorkspaceFolderFiles["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFolderFiles.writeFile",
   )(function* (input) {
-    const target = yield* resolvePath(input.scope, input.path);
+    const { scope, path: canonicalPath, ...write } = input;
+    const target = yield* resolvePath(scope, canonicalPath);
     yield* workspaceFileSystem.writeFile({
+      ...write,
       cwd: target.cwd,
       relativePath: target.relativePath,
-      contents: input.contents,
     });
     return { relativePath: target.canonicalPath };
   });

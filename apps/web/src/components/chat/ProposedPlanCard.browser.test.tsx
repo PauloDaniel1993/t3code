@@ -75,3 +75,16 @@ it("saves a proposed plan in the thread's mapped primary instead of the current 
     expect.objectContaining({ title: "Plan saved to workspace" }),
   );
 });
+
+it("lays out a right-to-left plan title from the right so truncation keeps its opening words", async () => {
+  await using screen = await render(
+    <ProposedPlanCard
+      planMarkdown={"# خطة ترحيل قاعدة البيانات إلى الإصدار الجديد\n\n- الخطوة الأولى"}
+      environmentId={EnvironmentId.make("environment-local")}
+      cwd="/workspace"
+      workspaceRoot="/workspace"
+    />,
+  );
+
+  await expect.element(screen.getByRole("heading", { level: 3 })).toHaveAttribute("dir", "rtl");
+});

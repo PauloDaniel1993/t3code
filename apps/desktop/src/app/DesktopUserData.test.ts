@@ -11,7 +11,8 @@ it.effect("selects a local profile without reading or migrating any official pro
     const path = yield* Path.Path;
     const profile = yield* resolveUserDataPath({
       appDataDirectory: "local-appdata",
-      isDevelopment: false,
+      isDevelopment: true,
+      userDataDirectoryOverride: "release-profile",
       platform: "win32",
       isLocalIdentity: true,
     });

@@ -2,19 +2,19 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   AuthFilesystemWriteScope,
   EnvironmentId,
-  ProjectId,
   ProjectReadFileError,
   ProjectReadFileInput,
   ThreadId,
   ProjectReadFileResult,
-  type AuthSessionState,
   type ProjectListEntriesResult,
   type ScopedProjectRef,
+  type ProjectWriteFileInput,
+  type ReviewDiffPreviewInput,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { vi } from "vite-plus/test";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -23,31 +23,37 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
-import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import type { EnvironmentProject, EnvironmentThread } from "./models.ts";
 import { createProjectEnvironmentAtoms } from "./projectCommands.ts";
+import { createReviewEnvironmentAtoms } from "./review.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
 import type { EnvironmentRpcInput } from "../rpc/client.ts";
 import { v2Project, v2Projection } from "./orchestrationV2TestFixtures.ts";
 
 const decodeReadFileInput = Schema.decodeUnknownSync(ProjectReadFileInput);
 const decodeReadFileResult = Schema.decodeUnknownSync(ProjectReadFileResult);
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
-vi.mock("./session.ts", () => ({
-  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: sessions }),
-}));
-const sessions = Atom.family((_id: EnvironmentId) =>
-  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.initial()),
-);
-const PROJECT_ID = ProjectId.make("scratch");
-const PROJECT = {
-  id: PROJECT_ID,
-  environmentId: ENVIRONMENT_ID,
-  workspaceRoot: "/scratch",
-} as EnvironmentProject;
+const filesystemWriteGrant = AsyncResult.success({
+  authenticated: true,
+  auth: {
+    policy: "remote-reachable" as const,
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "test",
+  },
+  scopes: [AuthFilesystemWriteScope],
+  permissions: [AuthFilesystemWriteScope],
+});
 const FILE_PROJECT_ID = v2Project.id;
 const FILE_THREAD_ID = ThreadId.make("file-thread");
 const OTHER_FILE_THREAD_ID = ThreadId.make("other-file-thread");
@@ -97,15 +103,15 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* (
     ],
   };
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-    target: new BearerConnectionTarget({
+    target: new PrimaryConnectionTarget({
       environmentId: ENVIRONMENT_ID,
       label: "Test",
-      connectionId: "test",
+      httpBaseUrl: "https://scoped-project.example.test",
+      wsBaseUrl: "wss://scoped-project.example.test",
     }),
     session: yield* SubscriptionRef.make(
       Option.some({
         client: {
-          [WS_METHODS.projectsEnsureScratch]: () => Effect.succeed({ projectId: PROJECT_ID }),
           [WS_METHODS.projectsSearchEntries]: () =>
             readResponse.wait.pipe(Effect.as(entryResponse)),
           [WS_METHODS.projectsListEntries]: () => readResponse.wait.pipe(Effect.as(entryResponse)),
@@ -173,7 +179,6 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* (
       ),
     ),
   );
-  const storedProject = Atom.make<EnvironmentProject | null>(null);
   const fileProjectAtom = Atom.make<EnvironmentProject | null>(FILE_PROJECT);
   const fileThreadAtom = Atom.make<EnvironmentThread | null>(fileThread(FILE_THREAD_ID, "a"));
   const otherFileThreadAtom = Atom.make<EnvironmentThread | null>(
@@ -181,11 +186,9 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* (
   );
   const commands = createProjectEnvironmentAtoms(runtime, {
     projectAtom: (ref: ScopedProjectRef) =>
-      ref.environmentId === ENVIRONMENT_ID && ref.projectId === PROJECT_ID
-        ? storedProject
-        : ref.environmentId === ENVIRONMENT_ID && ref.projectId === FILE_PROJECT_ID
-          ? fileProjectAtom
-          : Atom.make(null),
+      ref.environmentId === ENVIRONMENT_ID && ref.projectId === FILE_PROJECT_ID
+        ? fileProjectAtom
+        : Atom.make(null),
     threadAtom: (ref) =>
       ref.environmentId !== ENVIRONMENT_ID
         ? Atom.make(null)
@@ -195,29 +198,13 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* (
             ? otherFileThreadAtom
             : Atom.make(null),
   });
-  const registry = AtomRegistry.make();
+  const sessionAtom = createEnvironmentSessionAtoms(runtime).sessionStateAtom(ENVIRONMENT_ID);
+  const registry = AtomRegistry.make({
+    initialValues: [Atom.initialValue(sessionAtom, filesystemWriteGrant, { skipInitialRun: true })],
+  });
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-  registry.set(
-    sessions(ENVIRONMENT_ID),
-    AsyncResult.success({
-      authenticated: true,
-      auth: {
-        policy: "remote-reachable" as const,
-        bootstrapMethods: [],
-        sessionMethods: [],
-        sessionCookieName: "test",
-      },
-      scopes: [AuthFilesystemWriteScope],
-      permissions: [AuthFilesystemWriteScope],
-    }),
-  );
-  const openScratch = Effect.exit(
-    commands.openScratch.run(registry, { environmentId: ENVIRONMENT_ID, input: {} }),
-  );
   return {
     registry,
-    storedProject,
-    openScratch,
     commands,
     metadataRequests,
     readResponse,
@@ -228,78 +215,110 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* (
   };
 });
 
-describe("readFile", () => {
-  it.effect("reads the file afresh when it is reopened after another client changed it", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness();
-      const query = h.commands.readFile({
-        environmentId: ENVIRONMENT_ID,
-        input: { cwd: "/repo", relativePath: "foo" },
-      });
-      // Stale-while-revalidate refreshes from a task on the registry scheduler;
-      // queue behind it so the read sees the revalidation instead of racing it.
-      const afterScheduledTasks = Effect.callback<void>((resume) => {
-        h.registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
-      });
-      const readContents = afterScheduledTasks.pipe(
-        Effect.andThen(AtomRegistry.getResult(h.registry, query, { suspendOnWaiting: true })),
-        Effect.map((result) => result.contents),
-      );
-
-      const closeFile = h.registry.mount(query);
-      expect(yield* readContents).toBe("old");
-      closeFile();
-      yield* afterScheduledTasks;
-
-      // Saved on another device; this client did not write it.
-      h.readResponse.contents = "saved elsewhere";
-      h.registry.mount(query);
-      expect(yield* readContents).toBe("saved elsewhere");
-    }),
-  );
+const TARGET = new PrimaryConnectionTarget({
+  environmentId: EnvironmentId.make("project-commands"),
+  label: "Project commands",
+  httpBaseUrl: "https://project-commands.example.test",
+  wsBaseUrl: "wss://project-commands.example.test",
 });
 
-describe("writeFile metadata", () => {
-  it.effect("retires a saved overlay after an equal read succeeds, preserving newer drafts", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness();
-      const target = { environmentId: ENVIRONMENT_ID, cwd: "/repo", relativePath: "foo" };
-      const query = h.commands.readFile({
-        environmentId: ENVIRONMENT_ID,
-        input: { cwd: target.cwd, relativePath: target.relativePath },
-      });
-      h.registry.mount(query);
-      const read = () => AtomRegistry.getResult(h.registry, query, { suspendOnWaiting: true });
-      const original = yield* read();
-      const overlay = h.commands.optimisticFile(target);
-      h.registry.mount(overlay);
-      const saved = { ...original, contents: "saved" };
-      h.registry.set(overlay, { data: saved, saved: true, confirmingQuery: query });
-      h.readResponse.wait = Effect.fail(
-        new ProjectReadFileError({
-          cwd: "/repo",
-          relativePath: "foo",
-          failure: "operation_failed",
-        }),
-      );
-      h.registry.refresh(query);
-      yield* Effect.exit(read());
-      expect(h.registry.get(overlay)?.data.contents).toBe("saved");
+it.effect("saving a file refreshes uncommitted diffs of the repositories that contain it", () =>
+  Effect.gen(function* () {
+    const reads = new Map<string, number>();
+    const rpcSession = {
+      client: {
+        [WS_METHODS.reviewGetDiffPreview]: (input: ReviewDiffPreviewInput) =>
+          Effect.sync(() => {
+            const key = `${input.cwd}@${input.commitSha ?? "working-tree"}`;
+            reads.set(key, (reads.get(key) ?? 0) + 1);
+            return { cwd: input.cwd, generatedAt: DateTime.makeUnsafe(0), sources: [] };
+          }),
+        [WS_METHODS.projectsWriteFile]: (input: ProjectWriteFileInput) =>
+          Effect.succeed({ relativePath: "scope" in input ? input.path : input.relativePath }),
+      },
+    } as unknown as RpcSession;
+    const state: SupervisorConnectionState = {
+      ...AVAILABLE_CONNECTION_STATE,
+      desired: true,
+      network: "online",
+      phase: "connected",
+      attempt: 1,
+      generation: 1,
+    };
+    const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: TARGET,
+      state: yield* SubscriptionRef.make(state),
+      session: yield* SubscriptionRef.make(Option.some(rpcSession)),
+      prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+    const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (
+      _environmentId,
+      effect,
+    ) => Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+    const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+      _environmentId,
+      stream,
+    ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+    const runtime = Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(
+          EnvironmentRegistry.EnvironmentRegistry,
+          EnvironmentRegistry.EnvironmentRegistry.of({
+            run,
+            followStream,
+            stateChanges: () => SubscriptionRef.changes(supervisor.state),
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+        ),
+        Layer.succeed(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size)),
+        ),
+      ),
+    );
+    const projects = createProjectEnvironmentAtoms(runtime, {
+      projectAtom: () => Atom.make(null),
+      threadAtom: () => Atom.make(null),
+    });
+    const review = createReviewEnvironmentAtoms(runtime);
+    const sessionAtom = createEnvironmentSessionAtoms(runtime).sessionStateAtom(
+      TARGET.environmentId,
+    );
+    const registry = AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(sessionAtom, filesystemWriteGrant, { skipInitialRun: true }),
+      ],
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const previews = [
+      { cwd: "/workspace/nested" },
+      { cwd: "/workspace/nested", commitSha: "abc123" },
+      { cwd: "/elsewhere" },
+    ].map((input) => review.diffPreview({ environmentId: TARGET.environmentId, input }));
+    const settle = Effect.forEach(previews, (preview) =>
+      // getResult resumes inside the query's listener and only unsubscribes once this yields.
+      AtomRegistry.getResult(registry, preview, { suspendOnWaiting: true }).pipe(
+        Effect.tap(() => Effect.yieldNow),
+      ),
+    );
+    for (const preview of previews) registry.mount(preview);
+    yield* settle;
 
-      h.readResponse.wait = Effect.void;
-      h.registry.refresh(query);
-      const refreshed = yield* read();
-      // The production query shares equal file values across this failed confirmation.
-      expect(refreshed).toBe(original);
-      expect(h.registry.get(overlay)).toBeNull();
+    yield* projects.writeFile.run(registry, {
+      environmentId: TARGET.environmentId,
+      input: { cwd: "/workspace", relativePath: "nested/src/a.ts", contents: "saved" },
+    });
+    yield* settle;
 
-      h.registry.set(overlay, { data: { ...saved, contents: "newer draft" }, saved: false });
-      h.registry.refresh(query);
-      yield* read();
-      expect(h.registry.get(overlay)?.data.contents).toBe("newer draft");
-    }),
-  );
-});
+    expect(Object.fromEntries(reads)).toEqual({
+      "/workspace/nested@working-tree": 2,
+      "/workspace/nested@abc123": 1,
+      "/elsewhere@working-tree": 1,
+    });
+  }),
+);
 
 describe("scoped file metadata", () => {
   it.effect("does not seed metadata for an absent file in a secondary worktree", () =>
@@ -612,18 +631,5 @@ describe("scoped file metadata", () => {
           "/sets/a/api/./foo",
         ]);
       }).pipe(Effect.scoped),
-  );
-});
-
-describe("openScratch", () => {
-  it.effect("resolves once the created project reaches the client store", () =>
-    Effect.gen(function* () {
-      const { registry, storedProject, openScratch } = yield* makeHarness();
-      const opening = yield* Effect.forkChild(openScratch);
-      yield* Effect.yieldNow;
-      registry.set(storedProject, PROJECT);
-      const result = yield* Fiber.join(opening);
-      expect(result).toMatchObject({ _tag: "Success", value: PROJECT });
-    }),
   );
 });

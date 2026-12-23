@@ -20,8 +20,11 @@ import {
   markPromotedDraftThreadByRef,
   finalizePromotedDraftThreadByRef,
 } from "../../composerDraftStore";
-import { environmentContextRecord, responseContextRecord } from "../../lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { responseContextRecord } from "../../lib/composerContextRecords";
+import {
+  environmentContextRecord,
+  threadContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import { type FailedSendDraft } from "./failedSendRecovery";
 import * as ChatViewLogic from "../ChatView.logic";
 import { createSendHarness, deferred } from "./ChatView.send.testSupport";
@@ -541,8 +544,9 @@ describe("ChatView single-send failures", () => {
     const store = useComposerDraftStore.getState();
     const sync = store.syncPersistedAttachments;
     vi.spyOn(store, "syncPersistedAttachments").mockImplementation(async (...args) => {
-      await sync(...args);
+      const persisted = await sync(...args);
       saved.resolve();
+      return persisted;
     });
     const other = scopeThreadRef(EnvironmentId.make("remote"), threadId);
     writeDraft(makeDraft("failed"));

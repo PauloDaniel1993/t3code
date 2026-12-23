@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synchronous hashing keeps engine decisions pure and deterministic.
+// oxlint-disable effecttsgo/node-builtin-import -- Synchronous hashing keeps engine decisions pure and deterministic.
 import * as NodeCrypto from "node:crypto";
 import {
   FlowStepRunId,

@@ -1,22 +1,44 @@
 import * as NodeModule from "node:module";
-import { msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { mSource, msg } from "gt-react";
+import * as Cause from "effect/Cause";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { countPreparingComposerImages, holdComposerSend } from "./preparingComposerImages";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import * as Runtime from "@t3tools/client-runtime/state/runtime";
 import * as ComposerTrigger from "@t3tools/shared/composerTrigger";
 import * as FreshSession from "./freshSessionArms";
 import * as ComposerSendLogic from "./composerSend.logic";
-import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import {
+  parseCodexFeedbackCommand,
+  submitCodexFeedback,
+} from "@t3tools/client-runtime/state/threads";
+import {
+  declinePendingApprovals,
+  sendApprovalFeedback,
+} from "@t3tools/client-runtime/state/thread-requests";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { runMobileComposerTransition } from "./draftHeroTransition";
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
 import { ProviderInteractionMode } from "@t3tools/contracts";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import * as Model from "@t3tools/shared/model";
+import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
+import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
+import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { truncate } from "@t3tools/shared/String";
 import {
   MessageId,
+  ThreadId,
   AuthOrchestrationOperateScope,
   DEFAULT_MODEL,
   type ScopedThreadRef,
@@ -28,7 +50,7 @@ import { vi } from "vite-plus/test";
 
 import * as DraftStore from "../../composerDraftStore";
 import * as ComposerLogic from "../../composer-logic";
-import * as ContextReferences from "../../lib/composerContextReferences";
+import * as ContextReferences from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import * as ContextRecords from "../../lib/composerContextRecords";
 import * as Uploads from "../../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -43,13 +65,14 @@ import {
   threadContextsOutsideEnvironment,
 } from "@t3tools/shared/composerContextReferences";
 import {
-  environmentFileAttachmentBytes,
+  composerImageDedupKey,
+  environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
 import composerSendSource from "./useComposerSend.ts?raw";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
-import { wasBootstrapThreadDeleted } from "@t3tools/client-runtime/errors";
+import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
   prepareTurnAttachments,
   resolveMultipleModelTargets,
@@ -59,7 +82,7 @@ import {
 // Run the production handler itself, including its awaits and failure branches.
 // Only the surrounding view's hook bindings are supplied by this headless harness;
 // it avoids mounting unrelated timelines, terminals and browser panels.
-const handlerStart = composerSendSource.indexOf("  const onSend = async (");
+const handlerStart = composerSendSource.indexOf("  const writeToEditor = (");
 const handlerEnd = composerSendSource.indexOf("\n  const onSendLatest =", handlerStart);
 if (handlerStart < 0 || handlerEnd < 0) throw new Error("Composer send handler was not found");
 const helperStart = composerSendSource.indexOf("function liveAttachmentCapabilities(");
@@ -127,6 +150,15 @@ export function createSendHarness(
     ...FreshSession,
     ...ComposerSendLogic,
     parseCodexFeedbackCommand,
+    submitCodexFeedback,
+    declinePendingApprovals,
+    sendApprovalFeedback,
+    buildThreadRouteParams,
+    rememberCopiedComposerAttachments,
+    writeTextToClipboard,
+    runMobileComposerTransition,
+    ensureWorktreeLayoutApproved: async () => ({ status: "approved" }),
+    planAdvanceToNextThread: () => null,
     ProviderInteractionMode,
     DEFAULT_INTERACTION_MODE,
     ...Recovery,
@@ -134,16 +166,21 @@ export function createSendHarness(
     ...refs,
     appAtomRegistry,
     msg,
-    m,
+    m: mSource,
     thrownErrorMessage,
     countPreparingComposerImages,
     holdComposerSend,
     toastManager,
     stackedThreadToast,
+    scopeProjectRef,
     scopeThreadRef,
     scopedThreadKey,
     fileAttachmentCapabilityBlockReason,
-    environmentFileAttachmentBytes,
+    composerImageDedupKey,
+    environmentFileUploadLimit,
+    Cause,
+    AsyncResult,
+    wasLaunchThreadIdTaken,
     readPreparedConnection: () => null,
     deriveThreadTitleSeed,
     draftSendGroup,
@@ -152,6 +189,10 @@ export function createSendHarness(
     resolveMultipleModelTargets,
     restoreComposerDraft,
     encodeComposerContextFragment,
+    COMPOSER_CONTEXT_CLIPBOARD_MIME,
+    FORK_UNAVAILABLE,
+    isSkillReloadCommand,
+    isUsageLimitsCommand,
     readPendingEnvironmentChange: () => null,
     readEnvironmentPresentation: (id: ScopedThreadRef["environmentId"]) => ({
       serverConfig: (
@@ -163,6 +204,7 @@ export function createSendHarness(
     }),
     providerInstanceEntries: [],
     planModeEnabled: false,
+    pendingApprovals: [],
     pendingApprovalsRef: { current: [] },
     respondingRequestIdsRef: { current: [] },
     queuedRunEdit: { isEditing: false },
@@ -200,6 +242,7 @@ export function createSendHarness(
     },
     activeProjectDefaultModelSelection: null,
     activeProjectIsScratch: false,
+    isGitRepo: true,
     knownIsGitRepo: true,
     readWorktreeBaseBranch: () => undefined,
     activeThreadBranch: "main",
@@ -215,9 +258,13 @@ export function createSendHarness(
     threadDetailLoading: false,
     needsLoadBalancing: false,
     activeEnvironmentUnavailable: false,
+    environmentUnavailableSendToastSlotRef: { current: 0 },
+    ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE: 3,
     activePendingProgress: null,
     activePendingUserInput: null,
     sideChatDisabledReason: null,
+    worktreeRepositories: [],
+    linkCheckoutPullRequest: vi.fn(),
     onSideChat: undefined,
     editingQueuedRun: null,
     showPlanFollowUpPrompt: false,
@@ -234,6 +281,8 @@ export function createSendHarness(
     settings: { planModeEnabled: false },
     runtimeMode: "full-access",
     environmentServerConfigsAtom: "configs",
+    newThreadId: () => ThreadId.make(`replacement-${threadRef.threadId}`),
+    recordPromptSent: vi.fn(),
     newMessageId: () => MessageId.make(`message-${refs.composerSendGenerationRef.current + 1}`),
     formatOutgoingPrompt: ({ text }: { text: string }) => text,
     buildMessageContext: () => undefined,
@@ -275,6 +324,10 @@ export function createSendHarness(
     composerRef: {
       current: {
         resetCursorState,
+        getAttachmentTargetKey: () =>
+          refs.currentRouteThreadKeyRef.current === routeThreadKey
+            ? DraftStore.composerTargetKey(target)
+            : null,
         validateProviderInput: () => true,
         hasPendingAttachments: () => false,
         getSendContext: () => {

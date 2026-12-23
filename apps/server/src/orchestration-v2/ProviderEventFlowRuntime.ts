@@ -1,9 +1,9 @@
 import type { ThreadId } from "@t3tools/contracts";
 import type {
-  ProviderAdapterV2Error,
-  ProviderAdapterV2Event,
-  ProviderAdapterV2EventSubscription,
-  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterError,
+  ProviderAdapterEvent,
+  ProviderAdapterEventSubscription,
+  ProviderAdapterSessionRuntime,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderAdapterEventStreamError } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";
@@ -15,37 +15,36 @@ import {
   makeProviderEventFlowStage,
   type ProviderEventFlowStage,
 } from "./ProviderEventFlowStage.ts";
-import { sanitizeProviderEvent } from "./ProviderEventPayload.ts";
 import {
   routeProviderEvent,
   type ProviderEventRouteIdentity,
   type ProviderEventRoutingState,
 } from "./RunExecutionService.ts";
 
-const subscriptions = new WeakMap<ProviderAdapterV2EventSubscription, ProviderEventFlowStage>();
-const closures = new WeakMap<ProviderAdapterV2SessionRuntime, Effect.Effect<void>>();
+const subscriptions = new WeakMap<ProviderAdapterEventSubscription, ProviderEventFlowStage>();
+const closures = new WeakMap<ProviderAdapterSessionRuntime, Effect.Effect<void>>();
 const publications = new WeakMap<
-  ProviderAdapterV2SessionRuntime,
-  (event: ProviderAdapterV2Event) => Effect.Effect<void>
+  ProviderAdapterSessionRuntime,
+  (event: ProviderAdapterEvent) => Effect.Effect<void>
 >();
 const endings = new WeakMap<
-  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterSessionRuntime,
   (afterDrain: Effect.Effect<void>) => Effect.Effect<void>
 >();
 const failures = new WeakMap<
-  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterSessionRuntime,
   (
     detail: string,
     afterDrain: Effect.Effect<void>,
-    cause?: Cause.Cause<ProviderAdapterV2Error>,
+    cause?: Cause.Cause<ProviderAdapterError>,
     detachedThreadId?: ThreadId,
   ) => Effect.Effect<void>
 >();
 
 /** One attachment at session creation; raw events never enter an upstream subscriber queue. */
 export const attachProviderEventFlow = Effect.fnUntraced(function* (
-  runtime: ProviderAdapterV2SessionRuntime,
-  decorate: (runtime: ProviderAdapterV2SessionRuntime) => ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapterSessionRuntime,
+  decorate: (runtime: ProviderAdapterSessionRuntime) => ProviderAdapterSessionRuntime,
   scope: Scope.Closeable,
 ) {
   const stages = new Set<ProviderEventFlowStage>();
@@ -54,7 +53,7 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
   let releaseCleanup: Effect.Effect<void> | undefined;
   const seal = Effect.fn("ProviderEventFlowRuntime.seal")(function* (
     afterDrain?: Effect.Effect<void>,
-    cause?: Cause.Cause<ProviderAdapterV2Error>,
+    cause?: Cause.Cause<ProviderAdapterError>,
   ) {
     if (finishStage !== undefined) return;
     finishStage = (stage) => (cause === undefined ? stage.end : stage.fail(cause));
@@ -68,7 +67,7 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
     stages.clear();
   });
   const subscribeEvents = Effect.fn("ProviderEventFlowRuntime.subscribeEvents")(function* (
-    accept?: (event: ProviderAdapterV2Event) => boolean,
+    accept?: (event: ProviderAdapterEvent) => boolean,
   ) {
     const stage = yield* makeProviderEventFlowStage({
       driver: runtime.driver,
@@ -96,14 +95,7 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
     subscriptions.set(subscription, stage);
     return subscription;
   });
-  const stagedRuntime = {
-    ...runtime,
-    get providerSession() {
-      return runtime.providerSession;
-    },
-    events: runtime.events.pipe(Stream.map(sanitizeProviderEvent)),
-  };
-  const decoratedRuntime = decorate(stagedRuntime);
+  const decoratedRuntime = decorate(runtime);
   const exposedRuntime = {
     ...decoratedRuntime,
     get providerSession() {
@@ -126,7 +118,7 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
   const fail = (
     detail: string,
     afterDrain?: Effect.Effect<void>,
-    cause?: Cause.Cause<ProviderAdapterV2Error>,
+    cause?: Cause.Cause<ProviderAdapterError>,
     detachedThreadId?: ThreadId,
   ) =>
     seal(
@@ -151,22 +143,22 @@ export const attachProviderEventFlow = Effect.fnUntraced(function* (
       finishStage === undefined ? fail("Provider session released.") : Effect.void,
     ),
   );
-  return { runtime: stagedRuntime, exposedRuntime };
+  return { runtime, exposedRuntime };
 });
 
 /** Match upstream's explicit shutdown discard; other release paths drain. */
 export function closeProviderEventFlow(
-  runtime: ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapterSessionRuntime,
 ): Effect.Effect<void> {
   return closures.get(runtime) ?? Effect.void;
 }
 
 /** Seal retained events with upstream's specific session-release reason. */
 export function failProviderEventFlow(
-  runtime: ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapterSessionRuntime,
   detail: string,
   afterDrain: Effect.Effect<void>,
-  cause?: Cause.Cause<ProviderAdapterV2Error>,
+  cause?: Cause.Cause<ProviderAdapterError>,
   detachedThreadId?: ThreadId,
 ): Effect.Effect<void> {
   return failures.get(runtime)?.(detail, afterDrain, cause, detachedThreadId) ?? Effect.void;
@@ -174,14 +166,14 @@ export function failProviderEventFlow(
 
 /** Publish only after the session manager has normalized retry terminals. */
 export function publishProviderEventFlow(
-  runtime: ProviderAdapterV2SessionRuntime,
-  event: ProviderAdapterV2Event,
+  runtime: ProviderAdapterSessionRuntime,
+  event: ProviderAdapterEvent,
 ): Effect.Effect<void> {
   return publications.get(runtime)?.(event) ?? Effect.void;
 }
 
 export function endProviderEventFlow(
-  runtime: ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapterSessionRuntime,
   afterDrain: Effect.Effect<void>,
 ): Effect.Effect<void> {
   return endings.get(runtime)?.(afterDrain) ?? Effect.void;
@@ -189,7 +181,7 @@ export function endProviderEventFlow(
 
 /** Admission and consumption use independent copies of the authoritative V2 router. */
 export const configureProviderEventFlow = Effect.fnUntraced(function* (
-  subscription: ProviderAdapterV2EventSubscription,
+  subscription: ProviderAdapterEventSubscription,
   identity: ProviderEventRouteIdentity,
   routing: Ref.Ref<ProviderEventRoutingState>,
 ) {

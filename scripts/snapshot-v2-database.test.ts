@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Snapshot fixtures never open installed databases.
+/* oxlint-disable effecttsgo/node-builtin-import -- Snapshot fixtures never open installed databases. */
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

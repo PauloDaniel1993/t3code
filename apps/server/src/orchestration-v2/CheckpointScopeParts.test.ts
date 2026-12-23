@@ -9,7 +9,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- pure scope planning requires synchronous stable part keys.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- scope planning requires synchronous stable part keys.
 import * as NodeCrypto from "node:crypto";
 
 import {

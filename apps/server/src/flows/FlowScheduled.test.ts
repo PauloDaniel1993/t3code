@@ -94,6 +94,7 @@ it.effect(
         projectId: ProjectId.make("p"),
         threadId: ThreadId.make("ignored-thread"),
         flow: target,
+        sendMode: "auto",
         schedule: { type: "interval", everyMs: 60000 },
         workspaceStrategy: { type: "root" },
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "ignored" },
@@ -101,6 +102,7 @@ it.effect(
         interactionMode: "default",
       });
       expect(task.flow).toEqual(target);
+      expect(task.sendMode).toBe("auto");
       expect(task.prompt).toBe("Run flow: Flow");
       expect(task.threadId).toBeNull();
       expect(
@@ -123,7 +125,9 @@ it.effect(
       const [row] = yield* sql<{
         last_run_error: string;
         last_run_status: string;
-      }>`SELECT last_run_error, last_run_status FROM scheduled_tasks WHERE task_id = ${task.id}`;
+        send_mode: string;
+      }>`SELECT last_run_error, last_run_status, send_mode FROM scheduled_tasks WHERE task_id = ${task.id}`;
+      expect(row?.send_mode).toBe("auto");
       expect(row?.last_run_status).toBe("failed");
       expect(row?.last_run_error).toContain("previous flow run still active");
       missing = true;

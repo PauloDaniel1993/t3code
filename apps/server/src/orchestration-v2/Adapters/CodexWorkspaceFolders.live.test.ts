@@ -35,13 +35,17 @@ import * as Stream from "effect/Stream";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
-  ProviderAdapterV2RuntimePolicy,
-  type ProviderAdapterV2Event,
-  type ProviderAdapterV2SessionRuntime,
-  type ProviderAdapterV2TurnInput,
+  ProviderAdapterRuntimePolicy,
+  type ProviderAdapterEvent,
+  type ProviderAdapterSessionRuntime,
+  type ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
-import { makeReplayServerConfig } from "./CodexAdapterV2.testkit.ts";
+import { ServerConfig } from "../../config.ts";
+import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
+import * as CodexAdapter from "./CodexAdapter.ts";
+import * as CodexAdapterSupport from "./CodexAdapterSupport.ts";
+import { makeReplayServerConfig } from "../../../testkit/ProviderReplayHarness.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 
 const environment = { ...process.env };
 const modelSelection = {
@@ -54,9 +58,10 @@ const encodePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 const liveLayer = Layer.mergeAll(
+  ServerSettings.layerTest(),
   McpProviderSessions.layer,
   IdAllocator.layer,
-  CodexAdapterV2.layerAppServerClientFactory.pipe(
+  CodexAdapterSupport.layerAppServerClientFactory.pipe(
     Layer.provide(PortScanner.layerTest),
     Layer.provide(
       Layer.succeed(
@@ -94,14 +99,15 @@ describe.runIf(environment.T3_CODEX_WORKSPACE_FOLDERS_LIVE === "1")(
             '[windows]\nsandbox = "unelevated"\n',
           );
 
-          const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+          const runtimePolicy = ProviderAdapterRuntimePolicy.make({
             runtimeMode: "auto-accept-edits",
             interactionMode: "default",
             cwd: primary,
             additionalDirectories: [extra],
             approvalPolicy: "never",
           });
-          const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+          const serverConfig = yield* makeReplayServerConfig("workspace-folders-live");
+          const adapter = yield* CodexAdapter.makeCodexAdapter({
             digest: yield* Digest.Digest,
             instanceId: modelSelection.instanceId,
             settings: decodeCodexSettings({
@@ -118,8 +124,12 @@ describe.runIf(environment.T3_CODEX_WORKSPACE_FOLDERS_LIVE === "1")(
             },
             fileSystem: fs,
             idAllocator: yield* IdAllocator.IdAllocatorV2,
-            serverConfig: yield* makeReplayServerConfig("workspace-folders-live"),
-            clientFactory: yield* CodexAdapterV2.CodexAppServerClientFactory,
+            serverConfig,
+            sampleUsage: yield* CodexSampleUsage.CodexSampleUsage.pipe(
+              Effect.provide(CodexSampleUsage.layer),
+              Effect.provideService(ServerConfig, serverConfig),
+            ),
+            clientFactory: yield* CodexAdapterSupport.CodexAppServerClientFactory,
           });
           const sourceThreadId = ThreadId.make("thread:codex-workspace-live:source");
           const open = (threadId: ThreadId, scope: Scope.Scope, suffix: string) =>
@@ -135,12 +145,13 @@ describe.runIf(environment.T3_CODEX_WORKSPACE_FOLDERS_LIVE === "1")(
               .pipe(Effect.provideService(Scope.Scope, scope));
 
           const edit = Effect.fn("CodexWorkspaceFoldersLive.edit")(function* (
-            runtime: ProviderAdapterV2SessionRuntime,
+            runtime: ProviderAdapterSessionRuntime,
             thread: OrchestrationV2ProviderThread,
             threadId: ThreadId,
             ordinal: number,
             phase: string,
-            additionalDirectories: ReadonlyArray<string> = runtimePolicy.additionalDirectories,
+            additionalDirectories: ReadonlyArray<string> = runtimePolicy.additionalDirectories ??
+              [],
             expectedWritable = true,
           ) {
             const file = path.join(extra, `${phase}.txt`);
@@ -149,7 +160,7 @@ describe.runIf(environment.T3_CODEX_WORKSPACE_FOLDERS_LIVE === "1")(
             const now = yield* DateTime.now;
             const messages: Array<string> = [];
             const terminal =
-              yield* Deferred.make<Extract<ProviderAdapterV2Event, { type: "turn.terminal" }>>();
+              yield* Deferred.make<Extract<ProviderAdapterEvent, { type: "turn.terminal" }>>();
             yield* runtime.events.pipe(
               Stream.tap((event) =>
                 Effect.sync(() => {
@@ -171,7 +182,7 @@ describe.runIf(environment.T3_CODEX_WORKSPACE_FOLDERS_LIVE === "1")(
               ),
               Effect.forkScoped,
             );
-            const input: ProviderAdapterV2TurnInput = {
+            const input: ProviderAdapterTurnInput = {
               appThread: {
                 createdBy: "user",
                 creationSource: "web",

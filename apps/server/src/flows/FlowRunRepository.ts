@@ -1,5 +1,4 @@
 import { deleteFlowRunsForThread } from "./FlowCleanup.ts";
-// @effect-diagnostics preferSchemaOverJson:off -- Internal engine records include durable scheduling metadata outside RPC schemas.
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import type { CheckpointServiceV2Shape, FileRestoreRefusal } from "./CheckpointService.ts";
 import { checkpointRestoreParts } from "./CheckpointScopeParts.ts";
-import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
+import type { ProjectionStoreV2, RestoreIsolationThread } from "./ProjectionStore.ts";
 import type * as ProjectStore from "./ProjectStore.ts";
 
 const SHARED_WORKSPACE_RESTORE_REASON =
@@ -139,13 +139,18 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
     }
     if (shared.size === parts.length) return refusal(shared);
 
-    const shell = yield* projections.getShellSnapshot();
-    const threads = [...shell.threads, ...shell.archivedThreads];
+    const { threads, peers } = yield* projections.getRestoreIsolationThreads(
+      thread.id,
+      thread.worktreePath ?? "",
+    );
+    const peersById = new Map(peers.map((peer) => [peer.id, peer]));
+    const scopeCwds = yield* projections.getCheckpointScopeCwds();
+    const sessionCwds = yield* projections.getLiveSessionCwds();
     const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
-    const subagentAncestors = (candidate: OrchestrationV2ThreadShell) => {
+    const subagentAncestors = (candidate: RestoreIsolationThread) => {
       const ancestors: OrchestrationV2AppThread["id"][] = [];
       const seen = new Set<string>();
-      let current: OrchestrationV2ThreadShell | undefined = candidate;
+      let current: RestoreIsolationThread | undefined = candidate;
       while (current !== undefined && !seen.has(current.id)) {
         seen.add(current.id);
         if (current.lineage?.relationshipToParent !== "subagent") return undefined;
@@ -161,131 +166,123 @@ export const restoreIsolationRefusal = Effect.fn("orchestrationV2.restoreIsolati
       OrchestrationV2AppThread["id"],
       ReadonlyArray<OrchestrationV2ProviderThread>
     >();
-    const checkedPaths = new Set<string>();
-    for (const otherThread of threads) {
-      if (otherThread.id === thread.id || otherThread.deletedAt !== null) continue;
+    const isStoppedPeer = Effect.fnUntraced(function* (
+      otherThread: OrchestrationV2ThreadShell,
+      ancestors: ReadonlyArray<OrchestrationV2AppThread["id"]> | undefined,
+    ) {
       // An idle side chat that only answered questions never touched the shared worktree.
-      if (
-        otherThread.lineage?.sideChat === true &&
-        otherThread.activeRunId === null &&
-        isSamePath(otherThread.worktreePath ?? "", thread.worktreePath ?? "")
-      ) {
+      if (otherThread.lineage.sideChat === true && otherThread.activeRunId === null) {
         const { turnItems } = yield* projections.getThreadRecords(otherThread.id, ["turnItems"], {
           turnItemTypes: ["command_execution", "file_change", "dynamic_tool"],
         });
-        if (turnItems.length === 0) continue;
+        if (turnItems.length === 0) return true;
       }
-      const other = yield* projections.getCheckpointContext(otherThread.id);
-      const ancestors = subagentAncestors(otherThread);
-      const nativeSubagent = ancestors !== undefined && isProviderNativeSubagentThread(otherThread);
+      // Only a stopped subagent in this worktree needs its runs.
+      const runs =
+        otherThread.activeRunId === null
+          ? (yield* projections.getCheckpointContext(otherThread.id)).runs
+          : [];
+      const nativeSubagent = isProviderNativeSubagentThread(otherThread);
       // Native children can be runless; their completion lives on the parent's task record.
-      if (
-        otherThread.worktreePath === thread.worktreePath &&
+      if (!(
         (STOPPED_SUBAGENT_STATUSES.has(otherThread.status) ||
-          (nativeSubagent && otherThread.status === "idle" && other.runs.length === 0)) &&
+          (nativeSubagent && otherThread.status === "idle" && runs.length === 0)) &&
         otherThread.activeRunId === null &&
         !isLiveSubagentShell(otherThread) &&
         ancestors !== undefined &&
-        !other.runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
+        !runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
         otherThread.lineage.parentThreadId !== null &&
         otherThread.forkedFrom?.type === "node"
+      )) {
+        return false;
+      }
+      const taskNodeId = otherThread.forkedFrom.nodeId;
+      const { subagents } = yield* projections.getThreadRecords(
+        otherThread.lineage.parentThreadId,
+        ["subagents"],
+        { subagentIds: [taskNodeId] },
+      );
+      const task = subagents.find(
+        (candidate) => candidate.id === taskNodeId && candidate.childThreadId === otherThread.id,
+      );
+      if (
+        task === undefined ||
+        !STOPPED_SUBAGENT_STATUSES.has(task.status) ||
+        task.origin !== (nativeSubagent ? "provider_native" : "app_owned")
       ) {
-        const taskNodeId = otherThread.forkedFrom.nodeId;
-        const { subagents } = yield* projections.getThreadRecords(
-          otherThread.lineage.parentThreadId,
-          ["subagents"],
-          { subagentIds: [taskNodeId] },
-        );
-        const task = subagents.find(
-          (candidate) => candidate.id === taskNodeId && candidate.childThreadId === otherThread.id,
-        );
+        return false;
+      }
+      if (!nativeSubagent && task.status === "completed") return true;
+      // Runless shells omit background work, and a stop can leave tool work unsettled;
+      // inspect the raw records before restoring files.
+      const { providerThreads, turnItems } = yield* projections.getThreadRecords(
+        otherThread.id,
+        ["providerThreads", "turnItems"],
+        {
+          turnItemTypes: ["command_execution", "file_change", "dynamic_tool", "subagent"],
+          turnItemStatuses: ["pending", "running", "waiting"],
+        },
+      );
+      if (
+        turnItems.length > 0 ||
+        providerThreads.some(
+          (providerThread) =>
+            providerThread.status === "active" ||
+            (providerThread.pendingBackgroundTasks?.length ?? 0) > 0,
+        )
+      ) {
+        return false;
+      }
+      // Claude can keep a child's unattributed background commands on an ancestor session.
+      for (const ancestorId of ancestors) {
+        let providers = ancestorProviders.get(ancestorId);
+        if (providers === undefined) {
+          const records = yield* projections.getThreadRecords(ancestorId, ["providerThreads"]);
+          providers = records.providerThreads;
+          ancestorProviders.set(ancestorId, providers);
+        }
         if (
-          task !== undefined &&
-          STOPPED_SUBAGENT_STATUSES.has(task.status) &&
-          task.origin === (nativeSubagent ? "provider_native" : "app_owned")
+          providers.some(
+            (provider) =>
+              provider.providerInstanceId === task.providerInstanceId &&
+              (provider.pendingBackgroundTasks?.length ?? 0) > 0,
+          )
         ) {
-          if (!nativeSubagent && task.status === "completed") continue;
-          // Runless shells omit background work, and a stop can leave tool work unsettled;
-          // inspect the raw records before restoring files.
-          const { providerThreads, turnItems } = yield* projections.getThreadRecords(
-            otherThread.id,
-            ["providerThreads", "turnItems"],
-            {
-              turnItemTypes: ["command_execution", "file_change", "dynamic_tool", "subagent"],
-              turnItemStatuses: ["pending", "running", "waiting"],
-            },
-          );
-          if (
-            turnItems.length === 0 &&
-            !providerThreads.some(
-              (providerThread) =>
-                providerThread.status === "active" ||
-                (providerThread.pendingBackgroundTasks?.length ?? 0) > 0,
-            )
-          ) {
-            // Claude can keep a child's unattributed background commands on an ancestor session.
-            let pendingAncestorWork = false;
-            for (const ancestorId of ancestors) {
-              let providers = ancestorProviders.get(ancestorId);
-              if (providers === undefined) {
-                const records = yield* projections.getThreadRecords(ancestorId, [
-                  "providerThreads",
-                ]);
-                providers = records.providerThreads;
-                ancestorProviders.set(ancestorId, providers);
-              }
-              if (
-                providers.some(
-                  (provider) =>
-                    provider.providerInstanceId === task.providerInstanceId &&
-                    (provider.pendingBackgroundTasks?.length ?? 0) > 0,
-                )
-              ) {
-                pendingAncestorWork = true;
-                break;
-              }
-            }
-            if (!pendingAncestorWork) continue;
-          }
+          return false;
         }
       }
-      const providerContext = yield* projections.getThreadProviderContext(otherThread.id);
+      return true;
+    });
+    const checkedPaths = new Set<string>();
+    const projectRows = new Map<
+      RestoreIsolationThread["projectId"],
+      Option.Option<ProjectStore.ProjectRow>
+    >();
+    for (const otherThread of threads) {
+      if (otherThread.id === thread.id) continue;
+      const peer = peersById.get(otherThread.id);
+      if (peer !== undefined && (yield* isStoppedPeer(peer, subagentAncestors(otherThread)))) {
+        continue;
+      }
       const paths = [
         otherThread.worktreePath,
         ...(otherThread.worktrees ?? []).map((member) => member.path),
-        // Where its latest run checkpoints, part by part. Older runs' places
-        // are history: a later thread may own them now.
-        ...other.checkpointScopes.flatMap((scope) => [
-          scope.cwd,
-          ...(scope.parts?.map((part) => part.cwd) ?? []),
-        ]),
-        // A failed turn can leave an errored session with a live event stream.
-        // A session shared across threads keeps the cwd and extra directories
-        // it was opened with, often another thread's, even this one's; each
-        // turn runs in the thread's own places, which this list already covers.
-        ...providerContext.providerSessions.flatMap((session) =>
-          session.status === "stopped" ||
-          session.capabilities.sessions.supportsMultipleProviderThreadsPerSession
-            ? []
-            : [session.cwd, ...(session.additionalDirectories ?? [])],
-        ),
+        ...(scopeCwds.get(otherThread.id) ?? []).map((scope) => scope.cwd),
+        ...(sessionCwds.get(otherThread.id) ?? []).map((session) => session.cwd),
       ].filter((value): value is string => value !== null);
       if (otherThread.worktreePath === null) {
         // A thread without a worktree works in its project's folders.
-        const project = yield* projects.get(otherThread.projectId, { includeDeleted: true });
+        let project = projectRows.get(otherThread.projectId);
+        if (project === undefined) {
+          project = yield* projects.get(otherThread.projectId, { includeDeleted: true });
+          projectRows.set(otherThread.projectId, project);
+        }
         if (Option.isNone(project)) return refusal(new Set(parts.keys()));
-        const workspaceThread =
-          (otherThread.workspaceFolderCount ?? 0) > 1
-            ? yield* projections.getThread(otherThread.id)
-            : otherThread;
-        if (
-          otherThread.workspaceFolderCount === undefined &&
-          project.value.workspaceFile === null
-        ) {
+        if (otherThread.workspaceFolders === undefined && project.value.workspaceFile === null) {
           paths.push(...(project.value.trackedFolders ?? []).map((folder) => folder.path));
         }
         for (const folder of resolveThreadWorkspace({
-          thread: workspaceThread,
+          thread: otherThread,
           project: project.value,
         }).folders) {
           if (folder.effectivePath !== null) paths.push(folder.effectivePath);

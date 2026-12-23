@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../state/entities", () => ({
-  useQuietThreadShell: mocks.shell,
+  useThreadWorkspace: mocks.shell,
   useProject: mocks.project,
 }));
 vi.mock("../../state/threads", () => ({

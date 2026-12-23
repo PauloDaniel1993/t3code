@@ -21,7 +21,6 @@ import { plural, part, T, Var, msg, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, GitBranchIcon, FileDiffIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useOpenLink } from "../../browser/useOpenLink";
-import { m } from "../../i18n/messages";
 import { usePaginatedBranches } from "../../state/queries";
 import { useWorkspaceStatuses } from "../../state/workspaceVcs";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -212,7 +211,9 @@ export function WorkspaceVersionControl(props: {
           setMessage("");
         } catch (cause) {
           setError(
-            cause instanceof Error ? cause.message : m(msg("Could not run the workspace action.")),
+            cause instanceof Error
+              ? cause.message
+              : resolveMessage(msg("Could not run the workspace action.")),
           );
         }
       },

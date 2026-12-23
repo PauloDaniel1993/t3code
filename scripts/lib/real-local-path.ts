@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Synchronous filesystem identity checks before local install/profile selection.
+// oxlint-disable effecttsgo/node-builtin-import -- The installer and desktop bootstrap share synchronous filesystem identity checks before profile selection.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

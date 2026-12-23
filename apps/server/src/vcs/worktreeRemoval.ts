@@ -13,6 +13,8 @@ import type * as GitVcsDriver from "./GitVcsDriver.ts";
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STATUS_CHECK_MAX_BYTES = 64 * 1024;
 const STDERR_TAIL_CHARS = 2000;
+const CREATION_LOCK_REASON =
+  /^t3-create-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // Git's own removal and the checks that mirror it share one bound.
 export const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
 
@@ -91,25 +93,19 @@ const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktr
     : stderr.trim().slice(-STDERR_TAIL_CHARS) || `exited with code ${exitCode}`;
 }, Effect.scoped);
 
-/**
- * Git drops a worktree's metadata even when it fails to delete the folder partway, leaving a
- * folder no repository lists; Git for Windows before 2.54 also follows NTFS junctions. So mirror
- * Git's removal checks, remove the folder whole or not at all, without following junctions, and
- * only then let Git remove the metadata.
- */
-export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorktree")(function* <
-  A,
-  E,
-  R,
->(input: {
+interface LinkedWorktreeRemovalInput {
   readonly operation: string;
   readonly cwd: string;
   readonly worktreePath: string;
   readonly force: boolean;
   readonly allowUntracked?: boolean;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
-  readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
-}) {
+}
+
+const prepareLinkedWorktreeRemoval = Effect.fn("WorktreeRemoval.prepare")(function* (
+  input: LinkedWorktreeRemovalInput,
+  validateOnly = false,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // Deleting through a symlink would only unlink the alias and leave the checkout.
@@ -127,7 +123,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       ...(cause === undefined ? {} : { cause }),
     });
   const annexed = yield* annexedAdminDir(worktreePath);
-  if (Option.isSome(annexed)) {
+  if (Option.isSome(annexed) && !validateOnly) {
     const adminDir = annexed.value;
     const writeGitFile = fileSystem.writeFileString(gitFile, `gitdir: ${adminDir}\n`);
     // A kept worktree's annexed files resolve only through the symlink; a gitdir
@@ -150,25 +146,13 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       Effect.mapError((cause) => refuse(`failed to replace '${gitFile}'`, cause)),
     );
   }
-  const linked = yield* fileSystem.stat(gitFile).pipe(
-    Effect.map((info) => info.type === "File"),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!linked) {
-    return yield* input.run(
-      [
-        // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
-        "-c",
-        "status.showUntrackedFiles=normal",
-        "worktree",
-        "remove",
-        ...(input.force ? ["--force"] : []),
-        "--",
-        worktreePath,
-      ],
-      input.cwd,
-    );
-  }
+  const linked =
+    Option.isSome(annexed) ||
+    (yield* fileSystem.stat(gitFile).pipe(
+      Effect.map((info) => info.type === "File"),
+      Effect.orElseSucceed(() => false),
+    ));
+  if (!linked) return { worktreePath, commonDir: null, refuse };
 
   const gitOutput = (cwd: string, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) =>
     input
@@ -203,9 +187,13 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   // A registered worktree of this repository: its `.git` file names an admin
   // directory under the common `worktrees/`, whose `gitdir` points back.
   const notAWorktree = refuse(`'${worktreePath}' is not a working tree`);
+  const annexEnv =
+    validateOnly && Option.isSome(annexed)
+      ? { GIT_DIR: annexed.value, GIT_WORK_TREE: worktreePath }
+      : undefined;
   const adminDir = path.resolve(
     worktreePath,
-    (yield* gitOutput(worktreePath, ["rev-parse", "--absolute-git-dir"]).pipe(
+    (yield* gitOutput(worktreePath, ["rev-parse", "--absolute-git-dir"], annexEnv).pipe(
       Effect.mapError(() => notAWorktree),
     )).replace(/\n$/, ""),
   );
@@ -213,7 +201,10 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   // so the common directory comes from the worktree, and `cwd` only has to be or discover it.
   const commonDir = path.resolve(
     worktreePath,
-    (yield* gitOutput(worktreePath, ["rev-parse", "--git-common-dir"])).replace(/\n$/, ""),
+    (yield* gitOutput(worktreePath, ["rev-parse", "--git-common-dir"], annexEnv)).replace(
+      /\n$/,
+      "",
+    ),
   );
   if (!(yield* samePath(input.cwd, commonDir))) {
     const cwdCommonDir = path.resolve(
@@ -251,6 +242,12 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       Option.map((text) => text.trim()),
       Option.getOrElse(() => ""),
     );
+    // Storage cleanup reports only the first line. The reason alone cannot prove the lock is stale.
+    if (CREATION_LOCK_REASON.test(reason)) {
+      return yield* refuse(
+        `cannot remove a locked working tree (${reason}). If T3 worktree creation was interrupted, confirm this is still your lock and that Git and all hooks have stopped. Save any local work, run 'git worktree unlock -- .' from the worktree root, then retry cleanup.`,
+      );
+    }
     return yield* refuse(
       reason === ""
         ? "cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first"
@@ -259,7 +256,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   }
   if (!input.force) {
     // Bound like Git's own check, so `core.worktree` can't point it elsewhere.
-    const boundEnv = { GIT_DIR: gitFile, GIT_WORK_TREE: worktreePath };
+    const boundEnv = annexEnv ?? { GIT_DIR: gitFile, GIT_WORK_TREE: worktreePath };
     const submodules = refuse("working trees containing submodules cannot be moved or removed");
     // An unreadable path counts as present, so a doubt refuses.
     const present = (target: string) =>
@@ -290,6 +287,49 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       return yield* refuse(
         `'${worktreePath}' contains modified or untracked files, use --force to delete it`,
       );
+  }
+
+  return { worktreePath, commonDir, refuse };
+});
+
+// Check every member of a set before any folder or metadata is removed.
+export const validateLinkedWorktreeRemoval = Effect.fn(
+  "WorktreeRemoval.validateLinkedWorktreeRemoval",
+)(function* (input: LinkedWorktreeRemovalInput) {
+  const { commonDir, refuse } = yield* prepareLinkedWorktreeRemoval(input, true);
+  if (commonDir === null) return yield* refuse("not a linked working tree");
+}, Effect.scoped);
+
+/**
+ * Git drops metadata even on partial deletion and Git for Windows before 2.54 may follow
+ * junctions. Remove the folder first with the worker, then let Git drop its metadata.
+ */
+export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorktree")(function* <
+  A,
+  E,
+  R,
+>(
+  input: LinkedWorktreeRemovalInput & {
+    readonly requireLinked?: boolean;
+    readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
+  },
+) {
+  const { worktreePath, commonDir, refuse } = yield* prepareLinkedWorktreeRemoval(input);
+  if (commonDir === null) {
+    if (input.requireLinked) return yield* refuse("not a linked working tree");
+    return yield* input.run(
+      [
+        // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
+        "-c",
+        "status.showUntrackedFiles=normal",
+        "worktree",
+        "remove",
+        ...(input.force ? ["--force"] : []),
+        "--",
+        worktreePath,
+      ],
+      input.cwd,
+    );
   }
 
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);

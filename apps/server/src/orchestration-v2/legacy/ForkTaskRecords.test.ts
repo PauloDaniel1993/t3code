@@ -12,7 +12,7 @@ import { OrchestratorV2 } from "../Orchestrator.ts";
 import { ProviderAdapterRegistryV2 } from "../ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../ProjectionStore.ts";
 import { ProjectionMaintenanceV2 } from "../ProjectionMaintenance.ts";
-import { layerWithRegistry } from "../testkit/ProviderReplayHarness.ts";
+import { layerWithRegistry } from "../../../testkit/ProviderReplayHarness.ts";
 import { LegacyV1ThreadImporter } from "./LegacyV1ThreadImporter.ts";
 import { repairForkTaskLinks } from "./ForkTaskLinkRepair.ts";
 import { TestLayer, seedThreads, stamp } from "./ForkDataCarryOver.testkit.ts";

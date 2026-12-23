@@ -1,5 +1,5 @@
-import { msg } from "gt-react";
-import { m } from "../i18n/messages";
+import { getMessages, msg } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import { ProjectMutationError, type EnvironmentId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
@@ -16,7 +16,7 @@ import { toastManager } from "../components/ui/toast";
 
 const isProjectMutationError = Schema.is(ProjectMutationError);
 
-export function workspaceFileErrorMessage(error: unknown): string {
+export function workspaceFileErrorMessage(error: unknown, m: MessageResolver): string {
   if (isProjectMutationError(error) && error.diagnostic) {
     const diagnostic = error.diagnostic;
     if (diagnostic.line === undefined) return diagnostic.message;
@@ -51,19 +51,25 @@ export function useImportWorkspaceFile() {
         throw error;
       }
     }
-    const project = await waitForProject(scopeProjectRef(environmentId, projectId)).catch(() => {
-      toastManager.add({
-        type: "info",
-        title: m(msg("The project is ready on the environment")),
-        description: m(msg("It will appear in the sidebar once this client catches up.")),
-      });
-      return null;
-    });
+    const project = await waitForProject(scopeProjectRef(environmentId, projectId)).catch(
+      async () => {
+        const m = await getMessages();
+        toastManager.add({
+          type: "info",
+          title: m(msg("The project is ready on the environment")),
+          description: m(msg("It will appear in the sidebar once this client catches up.")),
+        });
+        return null;
+      },
+    );
     if (project === null) return null;
     const others = readProjects().filter(
       (candidate) => candidate.environmentId === environmentId && candidate.id !== projectId,
     );
-    for (const overlapping of listProjectFolderOverlaps(others, project)) {
+    const overlaps = listProjectFolderOverlaps(others, project);
+    if (overlaps.length === 0) return projectId;
+    const m = await getMessages();
+    for (const overlapping of overlaps) {
       toastManager.add({
         type: "info",
         title: m(

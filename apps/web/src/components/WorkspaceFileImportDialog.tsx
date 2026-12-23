@@ -1,5 +1,4 @@
-import { msg, T, useGT } from "gt-react";
-import { m } from "../i18n/messages";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ScopedProjectRef } from "@t3tools/contracts";
 import { useState } from "react";
@@ -20,6 +19,7 @@ export function WorkspaceFileImportDialog(props: {
   readonly onImported: (ref: ScopedProjectRef) => void | Promise<void>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const importFile = useImportWorkspaceFile();
   const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const plainProjects = useProjects().filter(
@@ -54,7 +54,7 @@ export function WorkspaceFileImportDialog(props: {
           toastManager.add({
             type: "error",
             title: m(msg("The project was saved, but could not be opened")),
-            description: workspaceFileErrorMessage(error),
+            description: workspaceFileErrorMessage(error, m),
           });
         }
       }}

@@ -42,6 +42,10 @@ import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import { RunFinalizationObserver } from "./RunFinalizationService.ts";
 import { TurnItemPositionStoreV2 } from "./TurnItemPositionStore.ts";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DelegateLaunches from "./DelegateLaunches.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ThreadViewers from "./ThreadViewers.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { layer as idLayer } from "@t3tools/provider-core/server/IdAllocator";
 import {
@@ -52,19 +56,19 @@ import {
 } from "./ProviderEventFlowRuntime.ts";
 import { makeProviderEventFlowStage } from "./ProviderEventFlowStage.ts";
 import {
-  ProviderAdapterV2Event,
-  type ProviderAdapterV2SessionRuntime,
+  ProviderAdapterEvent,
+  type ProviderAdapterSessionRuntime,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const providerSessionId = ProviderSessionId.make("session");
 const unused = () => Effect.die("Unused provider operation");
-const decodeEvent = Schema.decodeUnknownSync(ProviderAdapterV2Event);
+const decodeEvent = Schema.decodeUnknownSync(ProviderAdapterEvent);
 
-function makeSession(now: DateTime.Utc): ProviderAdapterV2SessionRuntime {
+function makeSession(now: DateTime.Utc): ProviderAdapterSessionRuntime {
   return {
     instanceId: providerInstanceId,
     providerSessionId,
@@ -75,7 +79,7 @@ function makeSession(now: DateTime.Utc): ProviderAdapterV2SessionRuntime {
       status: "ready",
       cwd: process.cwd(),
       model: "test",
-      capabilities: CodexProviderCapabilitiesV2,
+      capabilities: CodexProviderCapabilities,
       createdAt: now,
       updatedAt: now,
       lastError: null,
@@ -126,7 +130,7 @@ it.effect("filters before coalescing and drains the run before reporting a detac
         createdAt: now,
         updatedAt: now,
       },
-    } satisfies ProviderAdapterV2Event;
+    } satisfies ProviderAdapterEvent;
     const rejected = { ...snapshot, message: { ...snapshot.message, text: "rejected" } };
     let snapshots = 0;
     const filtered = yield* runtime.subscribeEvents(
@@ -150,13 +154,13 @@ it.effect("filters before coalescing and drains the run before reporting a detac
       status: "completed",
       failure: null,
       threadDisposition: "reusable",
-    } satisfies ProviderAdapterV2Event;
+    } satisfies ProviderAdapterEvent;
     yield* publishProviderEventFlow(runtime, terminal);
     const wake = {
       type: "provider_session.updated",
       driver,
       providerSession: runtime.providerSession,
-    } satisfies ProviderAdapterV2Event;
+    } satisfies ProviderAdapterEvent;
     yield* publishProviderEventFlow(runtime, wake);
     const swept = yield* Deferred.make<void>();
     yield* failProviderEventFlow(
@@ -166,7 +170,7 @@ it.effect("filters before coalescing and drains the run before reporting a detac
       undefined,
       identity.threadId,
     );
-    const seen: ProviderAdapterV2Event[] = [];
+    const seen: ProviderAdapterEvent[] = [];
     const failure = yield* filtered.events.pipe(
       Stream.runForEach((event) => Effect.sync(() => seen.push(event))),
       Effect.flip,
@@ -210,6 +214,9 @@ it.effect(
             Layer.mock(CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
             idLayer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             ThreadCommandExecutor.layer,
+            NodeServices.layer,
+            DelegateLaunches.layer,
+            ThreadViewers.layer,
             McpAppModelContext.layerEmpty,
             PreviewAgentActivity.layer,
             ServerSettings.layerTest(),
@@ -250,6 +257,7 @@ it.effect(
             }),
           ),
         ),
+        Layer.provide(ProviderInstanceRegistry.layerEmpty),
       );
       yield* Effect.gen(function* () {
         const service = yield* RunExecutionServiceV2;

@@ -47,9 +47,9 @@ export function ProjectWorkspaceFileSettings(props: {
         environmentId: project.environmentId,
         input: { projectId: project.id, workspaceFilePath },
       });
-      workspaceFileMutationOutcome(result, false);
+      workspaceFileMutationOutcome(result, false, m);
       setPicking(false);
-    });
+    }, m);
     if (error !== null) setError(error);
     setBusy(false);
   };

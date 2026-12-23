@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Content addressing uses Node SHA-256.
+// oxlint-disable effecttsgo/node-builtin-import -- Content addressing uses Node SHA-256.
 import * as NodeCrypto from "node:crypto";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 import * as ServerConfig from "../config.ts";
@@ -9,7 +9,6 @@ import {
   resolveAttachmentPathById,
 } from "../attachmentStore.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-// @effect-diagnostics preferSchemaOverJson:off -- Stable pretty-printing and snapshot comparison preserve file formatting.
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";

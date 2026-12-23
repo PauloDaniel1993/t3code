@@ -23,6 +23,7 @@ import {
   readThreadShell,
   useProjects,
   useQuietThreadShells,
+  useServerConfigEnvironmentIds,
   useServerConfigs,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -93,6 +94,7 @@ export function setupTaskSidebar(
       ) ?? null,
   );
   vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([environmentId]));
   vi.mocked(useServerConfigs).mockReturnValue(
     new Map([
       [
@@ -142,6 +144,7 @@ export function setupTaskSidebar(
     unpinThread: unexpectedAction,
     confirmAndUnpinThread: unexpectedAction,
     requestThreadGroupUnpinConfirmation: unexpectedAction,
+    requestThreadsUnpinConfirmation: vi.fn().mockResolvedValue(true),
     reorderPinnedThread: unexpectedAction,
     reorderActiveThread: unexpectedAction,
     markThreadUnread: unexpectedAction,

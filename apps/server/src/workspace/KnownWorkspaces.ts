@@ -103,14 +103,18 @@ export const make = Effect.gen(function* () {
 
       const threads = yield* sql<{ readonly worktreePath: string; readonly projectId: string }>`
         SELECT DISTINCT
-          json_extract(payload_json, '$.worktreePath') AS "worktreePath",
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END AS "worktreePath",
           project_id AS "projectId"
         FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND json_extract(payload_json, '$.worktreePath') IS NOT NULL
+        WHERE deleted_at IS NULL
+          AND CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.worktreePath') END = 'text'
         UNION
         SELECT json_extract(member.value, '$.path') AS "worktreePath", project_id AS "projectId"
-        FROM orchestration_v2_projection_threads, json_each(payload_json, '$.worktrees') AS member
-        WHERE deleted_at IS NULL AND json_type(member.value, '$.path') = 'text'
+        FROM orchestration_v2_projection_threads, json_each(
+          CASE WHEN json_valid(payload_json) THEN payload_json END, '$.worktrees'
+        ) AS member
+        WHERE deleted_at IS NULL
+          AND CASE WHEN member.type = 'object' THEN json_type(member.value, '$.path') END = 'text'
       `.pipe(
         NodeSqliteClient.readOnly,
         Effect.orElseSucceed(() => []),

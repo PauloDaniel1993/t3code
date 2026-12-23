@@ -1,7 +1,6 @@
 import type { MessageId, ScopedThreadRef } from "@t3tools/contracts";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
-import { msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { getMessages, mSource, msg, type M } from "gt-react";
 
 import {
   composerDraftHasUserContent,
@@ -67,6 +66,7 @@ function mergeTerminalContexts(
 
 /** Runs only after a single send fails. Plain empty composers retain upstream's restore path. */
 export function recoverFailedSendDraft(options: {
+  readonly resolve?: M;
   target: ComposerThreadTarget;
   threadRef: ScopedThreadRef;
   messageId: MessageId;
@@ -208,6 +208,7 @@ export function recoverFailedSendDraft(options: {
           result.status === "rejected" ? [draft!.images[index]!.name] : [],
         );
         if (unreadableNames.length > 0) {
+          const m = await getMessages();
           toastManager.add(
             stackedThreadToast({
               type: "error",
@@ -224,6 +225,7 @@ export function recoverFailedSendDraft(options: {
     })();
   }
   if (dropped.length > 0) {
+    const m = options.resolve ?? mSource;
     toastManager.add(
       stackedThreadToast({
         type: "error",

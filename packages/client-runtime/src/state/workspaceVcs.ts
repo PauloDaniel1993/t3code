@@ -14,7 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type { VcsBranchStatus };
@@ -148,7 +148,7 @@ export function workspaceBranchState(
 
 export function workspaceActionOutcomeText(
   result: VcsRunWorkspaceActionResult["results"][number],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   switch (result.outcome._tag) {
     case "completed":

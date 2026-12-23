@@ -25,7 +25,7 @@ import * as Stream from "effect/Stream";
 
 import {
   ProviderAdapterEventStreamError,
-  ProviderAdapterV2Event,
+  ProviderAdapterEvent,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderEventFlowStage } from "./ProviderEventFlowStage.ts";
 import { makeProviderEventRoutingState, routeProviderEvent } from "./RunExecutionService.ts";
@@ -41,7 +41,7 @@ const driver = ProviderDriverKind.make("codex");
 const providerSessionId = ProviderSessionId.make("session");
 const NOW = DateTime.makeUnsafe("2026-09-29T00:00:00Z");
 const options = { driver, providerSessionId };
-const isProviderEvent = Schema.is(ProviderAdapterV2Event);
+const isProviderEvent = Schema.is(ProviderAdapterEvent);
 
 function progress(
   index: number,
@@ -70,10 +70,10 @@ function progress(
       completedAt: status === "completed" ? NOW : null,
       updatedAt: NOW,
     },
-  } satisfies ProviderAdapterV2Event;
+  } satisfies ProviderAdapterEvent;
 }
 
-function terminal(): ProviderAdapterV2Event {
+function terminal(): ProviderAdapterEvent {
   return {
     type: "turn.terminal",
     driver,
@@ -101,7 +101,7 @@ describe("provider event flow stage", () => {
           attachments: [],
           streaming: true,
         },
-      } satisfies ProviderAdapterV2Event;
+      } satisfies ProviderAdapterEvent;
       const stage = yield* makeProviderEventFlowStage(options);
       yield* stage.offer(event);
       expect(yield* stage.usage).toEqual({ items: 1, bytes: 0 });
@@ -192,7 +192,7 @@ describe("provider event flow stage", () => {
   it.effect("drains accepted finals before reporting a provider stream failure", () =>
     Effect.gen(function* () {
       const stage = yield* makeProviderEventFlowStage(options);
-      const seen: ProviderAdapterV2Event[] = [];
+      const seen: ProviderAdapterEvent[] = [];
       yield* stage.offer(progress(1, "tool", "completed"));
       yield* stage.offer(terminal());
       yield* stage.fail(
@@ -346,12 +346,12 @@ describe("provider event flow stage", () => {
         for (const event of [
           { type: "node.updated", driver, node },
           progress(index),
-        ] satisfies ProviderAdapterV2Event[]) {
+        ] satisfies ProviderAdapterEvent[]) {
           rawRouting = routeProviderEvent(event, identity, rawRouting)[1];
           yield* stage.offer(event);
         }
       }
-      const changed: ProviderAdapterV2Event = {
+      const changed: ProviderAdapterEvent = {
         type: "node.updated",
         driver,
         node: { ...node, providerThreadId: ProviderThreadId.make("new-provider-thread") },
@@ -405,7 +405,7 @@ describe("provider event flow stage", () => {
             updatedAt: NOW,
           },
         },
-      ] satisfies ProviderAdapterV2Event[];
+      ] satisfies ProviderAdapterEvent[];
       for (const event of events) yield* stage.offer(event);
       yield* stage.end;
       expect(yield* stage.events.pipe(Stream.runCollect)).toHaveLength(events.length);
@@ -430,7 +430,7 @@ describe("provider event flow stage", () => {
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       const stage = yield* makeProviderEventFlowStage({ ...options, maxItems: 1, maxBytes: 100 });
-      const seen: ProviderAdapterV2Event[] = [];
+      const seen: ProviderAdapterEvent[] = [];
       yield* stage.offer(progress(1));
       const consumer = yield* stage.events.pipe(
         Stream.runForEach((event) =>
@@ -532,7 +532,7 @@ describe("provider tool payloads", () => {
           rawOutput: '{"secret":"hidden-secret"}\nAuthorization: Bearer hidden-bearer',
         },
       },
-    } satisfies ProviderAdapterV2Event;
+    } satisfies ProviderAdapterEvent;
     const sanitized = sanitizeProviderEvent(tool);
     const json = testJson(sanitized);
     expect(json).not.toContain("hidden-input");

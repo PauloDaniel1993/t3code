@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - links can only be created through the native fs.
+// oxlint-disable effecttsgo/node-builtin-import -- links can only be created through the native fs.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

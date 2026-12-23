@@ -11,13 +11,14 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const sqlLayer = ProjectionStore.layer.pipe(
   Layer.provide(NodeCrypto.layerDigest),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
 it.effect.each([{ name: "SQL", layer: sqlLayer }])(
@@ -32,7 +33,17 @@ it.effect.each([{ name: "SQL", layer: sqlLayer }])(
         { path: "/repo", name: "Repo", label: "repo", checkoutRoot: "/repo" },
       ];
       const worktrees = [{ repositoryRoot: "/repo", path: "/worktrees/repo", branch: "topic" }];
-      for (const state of ["active", "archived", "deleted", "plain", "root", "other-project"]) {
+      for (const state of [
+        "active",
+        "archived",
+        "deleted",
+        "legacy",
+        "legacy-root",
+        "malformed",
+        "plain",
+        "root",
+        "other-project",
+      ]) {
         const threadId = ThreadId.make(state);
         yield* store.apply({
           id: EventId.make(`created:${state}`),
@@ -50,8 +61,9 @@ it.effect.each([{ name: "SQL", layer: sqlLayer }])(
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: "topic",
-            worktreePath: state === "root" ? null : "/worktrees/repo",
-            ...(state === "plain" ? {} : { workspaceFolders, worktrees }),
+            worktreePath: state.endsWith("root") ? null : "/worktrees/repo",
+            ...(state === "plain" || state.startsWith("legacy") ? {} : { workspaceFolders }),
+            ...(state === "plain" ? {} : { worktrees }),
             activeProviderThreadId: null,
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
             forkedFrom: null,
@@ -65,8 +77,16 @@ it.effect.each([{ name: "SQL", layer: sqlLayer }])(
           },
         });
       }
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = '{' WHERE thread_id = 'malformed'`;
       const bindings = yield* store.getWorkspaceWorktreeBindings(projectId);
-      expect(bindings.map((binding) => binding.id)).toEqual(["active", "archived"]);
+      expect(bindings.map((binding) => binding.id)).toEqual([
+        "active",
+        "archived",
+        "legacy",
+        "legacy-root",
+      ]);
       expect(bindings[0]).toEqual({
         id: ThreadId.make("active"),
         projectId,
@@ -75,9 +95,19 @@ it.effect.each([{ name: "SQL", layer: sqlLayer }])(
         workspaceFolders,
         worktrees,
       });
+      expect(bindings[2]).toEqual({
+        id: ThreadId.make("legacy"),
+        projectId,
+        branch: "topic",
+        worktreePath: "/worktrees/repo",
+        worktrees,
+      });
+      expect(bindings[3]).toMatchObject({ worktreePath: null, worktrees });
       expect((yield* store.getWorkspaceWorktreeBindings()).map((binding) => binding.id)).toEqual([
         "active",
         "archived",
+        "legacy",
+        "legacy-root",
         "other-project",
       ]);
 

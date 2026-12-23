@@ -4,8 +4,7 @@
  * The requested parent stream is mounted only while its dialog is open; it need
  * not be the route thread. Header, palette, shortcut, sidebar and map share this host.
  */
-import { msg, T, useGT } from "gt-react";
-import { m } from "../i18n/messages";
+import { msg, T, useGT, useMessages, type M } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -46,6 +45,7 @@ import { readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "../state/presentation";
 import { useAtomCommand } from "../state/use-atom-command";
+import { useStableCallback } from "../hooks/useStableCallback";
 import { NewThreadTaskDialog } from "./NewThreadTaskDialog";
 import {
   getNewThreadTaskUnavailableReason,
@@ -69,24 +69,29 @@ import {
   DialogFooter,
 } from "./ui/dialog";
 
-function currentParentProblem(threadRef: ScopedThreadRef) {
+function currentParentProblem(threadRef: ScopedThreadRef, m: M) {
   if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope))
     return m(NEW_THREAD_TASK_NO_ACCESS);
   const environment = appAtomRegistry.get(
     environmentPresentations.presentationAtom(threadRef.environmentId),
   );
-  return getNewThreadTaskUnavailableReason({
-    projection:
-      appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection ?? null,
-    status: appAtomRegistry.get(environmentThreadDetails.statusAtom(threadRef)),
-    connected: environment?.connection.phase === "connected",
-    providers:
-      appAtomRegistry.get(serverEnvironment.configValueAtom(threadRef.environmentId))?.providers ??
-      [],
-  });
+  return getNewThreadTaskUnavailableReason(
+    {
+      projection:
+        appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection ?? null,
+      status: appAtomRegistry.get(environmentThreadDetails.statusAtom(threadRef)),
+      connected: environment?.connection.phase === "connected",
+      providers:
+        appAtomRegistry.get(serverEnvironment.configValueAtom(threadRef.environmentId))
+          ?.providers ?? [],
+    },
+    m,
+  );
 }
 
 export function NewThreadTaskHost() {
+  const m = useMessages();
+  const resolve = useStableCallback(m);
   const [request, setRequest] = useState<OpenNewThreadTaskRequest | null>(null);
   const openRef = useRef(false);
   const routeTarget = useParams({ strict: false, select: resolveThreadRouteTarget });
@@ -98,8 +103,8 @@ export function NewThreadTaskHost() {
       onOpenNewThreadTaskDialog((next) => {
         if (openRef.current) {
           toastManager.add({
-            title: m(msg("A task draft is already open")),
-            description: m(msg("Finish or close it before opening another task.")),
+            title: resolve(msg("A task draft is already open")),
+            description: resolve(msg("Finish or close it before opening another task.")),
             type: "info",
           });
           return;
@@ -111,7 +116,7 @@ export function NewThreadTaskHost() {
           ...(next.initialDraft ? { initialDraft: { ...next.initialDraft } } : {}),
         });
       }),
-    [],
+    [resolve],
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Register the global task shortcut and remove it on unmount.
@@ -155,10 +160,12 @@ export function NewThreadTaskHost() {
       if (command !== "thread.newTask" || document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       event.stopPropagation();
-      const problem = threadRef ? currentParentProblem(threadRef) : m(NEW_THREAD_TASK_NO_PARENT);
+      const problem = threadRef
+        ? currentParentProblem(threadRef, resolve)
+        : resolve(NEW_THREAD_TASK_NO_PARENT);
       if (problem !== null)
         toastManager.add({
-          title: m(msg("New task unavailable")),
+          title: resolve(msg("New task unavailable")),
           description: problem,
           type: "info",
         });
@@ -166,7 +173,7 @@ export function NewThreadTaskHost() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [routeTarget, keybindings, composerHandle]);
+  }, [routeTarget, keybindings, composerHandle, resolve]);
 
   return request ? (
     <NewThreadTaskSession
@@ -187,6 +194,7 @@ function NewThreadTaskSession({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { threadRef } = request;
   const parent = useNewThreadTaskParent(threadRef);
   const status = useAtomValue(environmentThreadDetails.statusAtom(threadRef));
@@ -198,7 +206,7 @@ function NewThreadTaskSession({
   if (initialModel === null && parent !== null) setInitialModel(parent.modelSelection);
 
   async function submit(draft: NewThreadTaskDraft, childModelSelection: ModelSelection) {
-    const problem = currentParentProblem(threadRef);
+    const problem = currentParentProblem(threadRef, m);
     const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection
       .thread;
     if (problem !== null || !thread) return problem ?? m(msg("The thread is unavailable."));

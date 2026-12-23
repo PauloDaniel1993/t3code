@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - tests create symlinks within isolated fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- tests create symlinks within isolated fixtures.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFSP from "node:fs/promises";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";

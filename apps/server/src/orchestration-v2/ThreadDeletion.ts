@@ -23,7 +23,7 @@ const planThreadCancellation = Effect.fn("ThreadDeletion.planThreadCancellation"
     };
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
-      "runs" | "attempts" | "nodes" | "runtimeRequests"
+      "runs" | "attempts" | "nodes" | "providerTurns" | "runtimeRequests"
     >;
     readonly runStatuses: ReadonlyArray<OrchestrationV2ThreadProjection["runs"][number]["status"]>;
     readonly cancelRuntimeRequests: boolean;
@@ -86,6 +86,33 @@ const planThreadCancellation = Effect.fn("ThreadDeletion.planThreadCancellation"
         payload: { ...node, status: "cancelled", completedAt: now },
       });
     }
+    const activeRunByAttemptId = new Map(
+      projection.attempts.flatMap((attempt) => {
+        const run = activeRunById.get(attempt.runId);
+        return run === undefined ? [] : [[attempt.id, run] as const];
+      }),
+    );
+    for (const providerTurn of projection.providerTurns) {
+      const run =
+        providerTurn.runAttemptId === null
+          ? undefined
+          : activeRunByAttemptId.get(providerTurn.runAttemptId);
+      if (
+        run === undefined ||
+        (providerTurn.status !== "pending" && providerTurn.status !== "running")
+      ) {
+        continue;
+      }
+      yield* emitEvent({
+        type: "provider-turn.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        nodeId: providerTurn.nodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...providerTurn, status: "cancelled", completedAt: now },
+      });
+    }
     for (const request of (input.cancelRuntimeRequests ? projection.runtimeRequests : []).filter(
       (request) => request.status === "pending",
     )) {
@@ -112,7 +139,14 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
     OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "attempts" | "nodes" | "runtimeRequests" | "subagents" | "providerSessions"
+    | "thread"
+    | "runs"
+    | "attempts"
+    | "nodes"
+    | "providerTurns"
+    | "runtimeRequests"
+    | "subagents"
+    | "providerSessions"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;

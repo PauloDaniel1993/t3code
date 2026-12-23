@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Installed identity must resolve synchronously before Clerk acquires the profile lock.
+// oxlint-disable effecttsgo/node-builtin-import -- Installed identity must resolve synchronously before Clerk acquires the profile lock.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";

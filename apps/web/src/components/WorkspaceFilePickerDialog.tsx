@@ -1,5 +1,4 @@
-import { T, useGT } from "gt-react";
-import { m } from "../i18n/messages";
+import { T, useGT, useMessages } from "gt-react";
 import {
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
@@ -42,6 +41,7 @@ export function WorkspaceFilePickerDialog(props: {
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environments } = useEnvironments();
   const environment = environments.find(
     (candidate) => candidate.environmentId === props.environmentId,
@@ -99,7 +99,7 @@ export function WorkspaceFilePickerDialog(props: {
           await props.onSelect(resolved.path);
           props.onOpenChange(false);
         } catch (cause) {
-          setError(workspaceFileErrorMessage(cause));
+          setError(workspaceFileErrorMessage(cause, m));
         }
       },
       () => {
@@ -119,7 +119,7 @@ export function WorkspaceFilePickerDialog(props: {
             (browse.data?.parentPath ?? browsePath.directoryPath) || props.cwd || "~/",
           );
         } catch (cause) {
-          setError(workspaceFileErrorMessage(cause));
+          setError(workspaceFileErrorMessage(cause, m));
         }
       },
       () => {

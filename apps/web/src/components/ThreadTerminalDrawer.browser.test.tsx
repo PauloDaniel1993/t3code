@@ -1,3 +1,5 @@
+import "~/index.css";
+
 import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
@@ -11,15 +13,27 @@ import {
   type ResolvedKeybindingsConfig,
   type TerminalSummary,
 } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { Cause } from "effect";
 import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { Atom, AsyncResult } from "effect/reactivity";
-import type { GhosttyTerminalSurfaceOptions } from "~/terminal/ghostty/surface";
+import type {
+  GhosttyTerminalSurface,
+  GhosttyTerminalSurfaceOptions,
+} from "@t3tools/terminal-ghostty/surface";
+import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../appearanceFonts";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  ensureClientSettingsHydrated,
+  updateClientSettings,
+} from "../hooks/useSettings";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { extractTerminalLinks } from "../terminal-links";
+import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
@@ -27,6 +41,7 @@ const fixture = vi.hoisted(() => ({
   statusByThreadId: new Map<string, "starting" | "running" | "exited">(),
   supportsConditionalWrites: true,
   pendingSurfaces: [] as Array<() => void>,
+  emitFocusInput: false,
   typeIntoSurface: null as ((data: string) => void) | null,
   pressKey: null as ((event: KeyboardEvent) => boolean) | null,
   writes: [] as Array<{ threadId: string; data: string; expectedPid?: number }>,
@@ -68,6 +83,8 @@ const fixture = vi.hoisted(() => ({
   ) => {},
   surfaceOptions: [] as GhosttyTerminalSurfaceOptions[],
   surfaceMounts: [] as HTMLElement[],
+  realSurface: null as { current: GhosttyTerminalSurface | null } | null,
+  readClientSettings: (): Promise<ClientSettings | null> => Promise.resolve(null),
   reportedSize: null as { cols: number; rows: number } | null,
   resizeCommand: {},
   runWrite: (_input?: {
@@ -87,10 +104,13 @@ const fixture = vi.hoisted(() => ({
 }));
 
 // Every other surface method is a no-op; `then` stays undefined so awaiting the surface resolves to it.
-const createFakeSurface = (): object =>
+const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
   new Proxy(
     {
       input: document.createElement("textarea"),
+      focus: () => {
+        if (fixture.emitFocusInput) options.onData("\u001b[I");
+      },
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
@@ -106,18 +126,27 @@ const createFakeSurface = (): object =>
         key === "then" ? undefined : key in target ? Reflect.get(target, key) : () => undefined,
     },
   );
-vi.mock("~/terminal/ghostty/surface", () => ({
+vi.mock("@t3tools/terminal-ghostty/surface", (original) => ({
   GhosttyTerminalSurface: {
-    create: (mount: HTMLElement, options: GhosttyTerminalSurfaceOptions) =>
-      new Promise((resolve) => {
-        fixture.surfaceOptions.push(options);
-        fixture.surfaceMounts.push(mount);
+    create: async (mount: HTMLElement, options: GhosttyTerminalSurfaceOptions) => {
+      fixture.surfaceOptions.push(options);
+      fixture.surfaceMounts.push(mount);
+      const realSurface = fixture.realSurface;
+      if (realSurface) {
+        const { GhosttyTerminalSurface } =
+          await original<typeof import("@t3tools/terminal-ghostty/surface")>();
+        const surface = await GhosttyTerminalSurface.create(mount, options);
+        realSurface.current = surface;
+        return surface;
+      }
+      return new Promise((resolve) => {
         fixture.pendingSurfaces.push(() => {
           fixture.typeIntoSurface = options.onData;
           fixture.pressKey = options.beforeKey ?? null;
-          resolve(createFakeSurface());
+          resolve(createFakeSurface(options));
         });
-      }),
+      });
+    },
   },
 }));
 vi.mock("../state/terminalSessions", async () => {
@@ -287,7 +316,10 @@ vi.mock("../state/use-atom-command", () => ({
 vi.mock("../state/server", async () => {
   const Atom = await import("effect/reactivity/Atom");
   const config = Atom.make(null);
-  return { serverEnvironment: { configValueAtom: () => config } };
+  return {
+    serverEnvironment: { configValueAtom: () => config },
+    themeServerEnvironmentThemesAtom: Atom.make(null),
+  };
 });
 vi.mock("../state/terminal", () => ({
   terminalEnvironment: {
@@ -324,16 +356,15 @@ vi.mock("../state/projects", async () => {
 });
 vi.mock("../editorPreferences", () => ({ useOpenInPreferredEditor: () => () => {} }));
 vi.mock("./preview/openTerminalLinkInPreview", () => ({ openTerminalLinkInPreview: () => {} }));
-vi.mock("~/localApi", () => ({ readLocalApi: () => null }));
-vi.mock("../hooks/useSettings", async () => {
-  const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
-  return {
-    useClientSettings: <T,>(select: (settings: typeof DEFAULT_CLIENT_SETTINGS) => T) =>
-      select(DEFAULT_CLIENT_SETTINGS),
-    ensureClientSettingsHydrated: async () => {},
-    getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
-  };
-});
+vi.mock("~/localApi", () => ({
+  readLocalApi: () => null,
+  ensureLocalApi: () => ({
+    persistence: {
+      getClientSettings: () => fixture.readClientSettings(),
+      setClientSettings: async () => {},
+    },
+  }),
+}));
 
 function Drawer(props: {
   threadRef: ScopedThreadRef;
@@ -372,6 +403,8 @@ function Drawer(props: {
 
 function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.resetSessions();
+  __resetClientSettingsPersistenceForTests();
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   const original: ScopedThreadRef = {
     environmentId: EnvironmentId.make(`environment-a-${expect.getState().currentTestName}`),
     threadId: ThreadId.make("thread-a"),
@@ -385,6 +418,7 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
     [other.threadId, "running"],
   ]);
   fixture.pendingSurfaces = [];
+  fixture.emitFocusInput = false;
   fixture.typeIntoSurface = null;
   fixture.pressKey = null;
   fixture.writes = [];
@@ -394,6 +428,8 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.sharedGrids = [];
   fixture.surfaceOptions = [];
   fixture.surfaceMounts = [];
+  fixture.realSurface = null;
+  fixture.readClientSettings = () => Promise.resolve(null);
   fixture.reportedSize = null;
   fixture.runResize = () => Promise.resolve(AsyncResult.success(undefined));
   fixture.runWrite = () => Promise.resolve({ _tag: "Success" });
@@ -403,6 +439,102 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   useTerminalUiStateStore.setState(useTerminalUiStateStore.getInitialState());
   return { original, other };
 }
+
+it.each([
+  { advanced: false, font: { family: '"Iosevka", monospace', size: 15 } },
+  { advanced: true, font: { family: '"Berkeley Mono", monospace', size: 18 } },
+])(
+  "creates the terminal with the configured font (advanced: $advanced)",
+  async ({ advanced, font }) => {
+    const { other: threadRef } = setup();
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      fontFamilyCode: '"Iosevka", monospace',
+      fontFamilyTerminal: '"Berkeley Mono", monospace',
+      fontSizeCode: 15,
+      fontSizeTerminal: 18,
+    });
+    const getItem = Storage.prototype.getItem;
+    using _typography = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+      this: Storage,
+      key,
+    ) {
+      return key === TYPOGRAPHY_ADVANCED_STORAGE_KEY ? String(advanced) : getItem.call(this, key);
+    });
+    await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+
+    expect(fixture.surfaceOptions[0]?.font).toStrictEqual(font);
+  },
+);
+
+it("updates the existing terminal and resizes its PTY when font settings hydrate", async () => {
+  const { other: threadRef } = setup();
+  __resetClientSettingsPersistenceForTests();
+  const persisted = Promise.withResolvers<ClientSettings>();
+  fixture.readClientSettings = () => persisted.promise;
+  const realSurface = { current: null as GhosttyTerminalSurface | null };
+  fixture.realSurface = realSurface;
+  fixture.sessionEvent(threadRef, "snapshot", 123, { sessionGeneration: "font-test", sequence: 1 });
+  const resize = vi.fn(fixture.runResize);
+  fixture.runResize = resize;
+  await using screen = await render(
+    <Drawer threadRef={threadRef} visible onCloseTerminal={() => {}} />,
+  );
+
+  await vi.waitFor(() => expect(resize).toHaveBeenCalled());
+  expect(fixture.surfaceOptions[0]?.font).toStrictEqual({
+    size: DEFAULT_CLIENT_SETTINGS.fontSizeCode,
+  });
+  const surface = realSurface.current;
+  if (!surface) throw new Error("Expected a mounted Ghostty surface");
+  const initialGrid = { cols: surface.cols, rows: surface.rows };
+  expect(screen.container.querySelector("canvas")).toBe(surface.canvas);
+  using setFont = vi.spyOn(surface, "setFont");
+  resize.mockClear();
+
+  await act(async () => {
+    persisted.resolve({
+      ...DEFAULT_CLIENT_SETTINGS,
+      fontFamilyCode: '"Courier New", monospace',
+      fontSizeCode: 24,
+    });
+    await ensureClientSettingsHydrated();
+  });
+
+  expect(setFont).toHaveBeenCalledExactlyOnceWith({ family: '"Courier New", monospace', size: 24 });
+  await vi.waitFor(() => {
+    expect(surface.rows).toBeLessThan(initialGrid.rows);
+    expect(resize).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        terminalId: "term-1",
+        cols: surface.cols,
+        rows: surface.rows,
+      },
+    });
+  });
+  expect(screen.container.querySelector("canvas")).toBe(surface.canvas);
+  expect(fixture.surfaceOptions).toHaveLength(1);
+
+  await act(() => updateClientSettings({ fontSizeTerminal: 24 }));
+  expect(setFont).toHaveBeenCalledTimes(1);
+});
+
+it("accepts focus reports when a terminal finishes loading while focused", async () => {
+  const { other: threadRef } = setup();
+  fixture.emitFocusInput = true;
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  const mount = fixture.surfaceMounts.at(-1)!;
+  mount.focus();
+  expect(mount.ownerDocument.activeElement).toBe(mount);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  await vi.waitFor(() =>
+    expect(fixture.writes).toContainEqual(expect.objectContaining({ data: "\u001b[I" })),
+  );
+});
 
 it("closes an exited terminal on its own thread after navigating to one reusing its ID", async () => {
   const { original, other } = setup();
@@ -456,6 +588,40 @@ it("hands thread navigation shortcuts from a focused terminal back to the app", 
     true,
     true,
   ]);
+});
+
+it("refocuses and selects the find query when the find shortcut is pressed inside the find bar", async () => {
+  const { other: threadRef } = setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const findShortcut = () =>
+    new KeyboardEvent("keydown", {
+      key: "F",
+      code: "KeyF",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+  await act(async () => {
+    fixture.surfaceOptions.at(-1)!.beforeKey(findShortcut());
+  });
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Find in terminal"]')!;
+  await userEvent.type(input, "needle");
+  const next = document.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+  next.focus();
+
+  const event = findShortcut();
+  await act(async () => {
+    next.dispatchEvent(event);
+  });
+
+  expect(event.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(input);
+  expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["needle", 0, 6]);
 });
 
 it("only activates terminal paths confirmed to exist on their environment", async () => {

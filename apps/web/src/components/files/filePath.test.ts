@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildFileTreePathUpdates, fileTreeSearchEntries } from "./fileTreePathReconciliation";
-import { fileBreadcrumbChildren, fileBreadcrumbs } from "./filePath";
+import { fileBreadcrumbChildren, fileBreadcrumbs, joinHostPath } from "./filePath";
 
 describe("fileBreadcrumbs", () => {
   it("starts host paths outside the workspace at the filesystem root", () => {
@@ -19,6 +19,16 @@ describe("fileBreadcrumbs", () => {
       "\\\\server",
       "\\\\server\\share",
       "\\\\server\\share\\report.md",
+    ]);
+  });
+});
+
+describe("literal tilde project folders", () => {
+  it("keeps breadcrumb labels plain and project navigation workspace-relative", () => {
+    expect(fileBreadcrumbs("project", "./~/notes.txt")).toEqual([
+      { label: "project", path: "", kind: "project" },
+      { label: "~", path: "~", kind: "directory" },
+      { label: "notes.txt", path: "./~/notes.txt", kind: "file" },
     ]);
   });
 });
@@ -60,4 +70,11 @@ it("shows only scoped file search matches and the ancestors needed to reach them
       narrowed.map((entry) => entry.path),
     ),
   ).toContainEqual({ type: "remove", path: "ui/readme.md" });
+});
+
+describe("joinHostPath", () => {
+  it("joins a slash-spelled Windows drive root with one separator", () => {
+    expect(joinHostPath("C:/", "src/index.ts")).toBe("C:\\src\\index.ts");
+    expect(joinHostPath("/home/a\\b", "c.ts")).toBe("/home/a\\b/c.ts");
+  });
 });

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Offline maintenance owns its SQLite connections.
+// oxlint-disable effecttsgo/node-builtin-import -- Offline maintenance owns its SQLite connections.
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";

@@ -3,7 +3,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -196,15 +195,8 @@ export const makeKimiAcpRuntime = Effect.fn("makeKimiAcpRuntime")(function* (
         : transformed;
     },
   } satisfies AcpSessionRuntime.AcpSessionRuntimeOptions;
-  const context = yield* Layer.build(
-    AcpSessionRuntime.layer(runtimeOptions).pipe(
-      Layer.provide(
-        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, input.childProcessSpawner),
-      ),
-    ),
-  );
-  const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
-    Effect.provide(context),
+  const runtime = yield* AcpSessionRuntime.make(runtimeOptions).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.childProcessSpawner),
   );
   const initialize = Effect.fn("KimiAcpRuntime.initialize")(function* () {
     const initialized = yield* runtime.initialize();

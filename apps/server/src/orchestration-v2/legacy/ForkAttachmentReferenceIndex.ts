@@ -189,8 +189,9 @@ const rebuilders = new WeakMap<
   SqlClient.SqlClient,
   {
     requests: Queue.Queue<void>;
-    completion: Deferred.Deferred<void>;
+    completion: Deferred.Deferred<void, AttachmentReferenceIndexUnavailable>;
     running: boolean;
+    failing: boolean;
   }
 >();
 
@@ -199,10 +200,14 @@ export const readAttachmentReferenceIndexState = Effect.fnUntraced(function* () 
   const state = yield* readState();
   const sql = yield* SqlClient.SqlClient;
   const rebuilder = rebuilders.get(sql);
-  if (state?.complete !== 1 && rebuilder !== undefined) {
-    const finished = Deferred.isDoneUnsafe(rebuilder.completion);
-    if (finished) rebuilder.completion = Deferred.makeUnsafe();
-    if (finished || !rebuilder.running) yield* Queue.offer(rebuilder.requests, undefined);
+  if (
+    rebuilder !== undefined &&
+    !rebuilder.running &&
+    (state?.complete !== 1 || rebuilder.failing)
+  ) {
+    if (Deferred.isDoneUnsafe(rebuilder.completion)) rebuilder.completion = Deferred.makeUnsafe();
+    rebuilder.failing = false;
+    yield* Queue.offer(rebuilder.requests, undefined);
   }
   return state;
 });
@@ -332,6 +337,12 @@ export const rebuildAttachmentReferenceIndexPass = Effect.fnUntraced(function* (
     );
 });
 
+// About 36 seconds of backoff per operation, including transient SQLite locks.
+const rebuildRetry = {
+  times: 12,
+  schedule: Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced("5 seconds")]),
+};
+
 /** Drainable by tests; each failed pass retries with Clock-driven, capped backoff. */
 export const rebuildAttachmentReferenceIndex = Effect.fnUntraced(function* () {
   while (
@@ -339,13 +350,11 @@ export const rebuildAttachmentReferenceIndex = Effect.fnUntraced(function* () {
       Effect.tapError((error) =>
         Effect.logWarning("Attachment reference rebuild pass failed; retrying", { error }),
       ),
-      Effect.retry(
-        Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced("5 seconds")]),
-      ),
+      Effect.retry(rebuildRetry),
     ))
   )
     yield* Effect.yieldNow;
-  yield* resumeAttachmentCleanup();
+  yield* resumeAttachmentCleanup().pipe(Effect.retry(rebuildRetry));
   const sql = yield* SqlClient.SqlClient;
   const rebuilder = rebuilders.get(sql);
   if (rebuilder !== undefined) {
@@ -369,7 +378,8 @@ const resumeAttachmentCleanup = Effect.fnUntraced(function* () {
     }),
   );
   const outbox = yield* Effect.serviceOption(EffectOutboxV2);
-  if (rows.length > 0 && Option.isSome(outbox)) yield* outbox.value.notifyAvailable(rows.length);
+  if (rows.length > 0 && Option.isSome(outbox))
+    yield* outbox.value.notifyAvailable(["housekeeping"], rows.length);
 });
 
 /** Park without spending an attempt, atomically checking for completion that raced the failure. */
@@ -411,8 +421,9 @@ export const startAttachmentReferenceIndex = Effect.fnUntraced(function* () {
   if (rebuilders.has(sql)) return;
   const rebuilder = {
     requests: yield* Queue.dropping<void>(1),
-    completion: Deferred.makeUnsafe<void>(),
+    completion: Deferred.makeUnsafe<void, AttachmentReferenceIndexUnavailable>(),
     running: false,
+    failing: false,
   };
   rebuilders.set(sql, rebuilder);
   yield* Effect.addFinalizer(() =>
@@ -426,11 +437,19 @@ export const startAttachmentReferenceIndex = Effect.fnUntraced(function* () {
       yield* Queue.take(rebuilder.requests);
       rebuilder.running = true;
       yield* rebuildAttachmentReferenceIndex().pipe(
-        Effect.retry(
-          Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced("5 seconds")]),
+        Effect.catch((cause) =>
+          Effect.gen(function* () {
+            yield* Effect.logWarning("Attachment reference rebuild did not finish", { cause });
+            rebuilder.failing = true;
+            yield* Deferred.fail(rebuilder.completion, new AttachmentReferenceIndexUnavailable());
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            rebuilder.running = false;
+          }),
         ),
       );
-      rebuilder.running = false;
     }
   }).pipe(Effect.forkScoped);
 });

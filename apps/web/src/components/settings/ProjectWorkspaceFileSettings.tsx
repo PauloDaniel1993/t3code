@@ -1,5 +1,4 @@
-import { msg, T, useGT } from "gt-react";
-import { m } from "../../i18n/messages";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { listProjectsUsingFolder } from "@t3tools/client-runtime/operations/projects";
 import {
   isAtomCommandInterrupted,
@@ -25,6 +24,7 @@ export function ProjectWorkspaceFileSettings({
   readonly project: SidebarProjectGroupMember;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environments } = useEnvironments();
   const environment = environments.find(
     (candidate) => candidate.environmentId === project.environmentId,
@@ -63,7 +63,7 @@ export function ProjectWorkspaceFileSettings({
     try {
       await changeLink(workspaceFilePath);
     } catch (cause) {
-      setError(workspaceFileErrorMessage(cause));
+      setError(workspaceFileErrorMessage(cause, m));
     }
   };
   const unlink = async () => {
@@ -82,7 +82,7 @@ export function ProjectWorkspaceFileSettings({
         return;
       await runChange(null);
     } catch (cause) {
-      setError(workspaceFileErrorMessage(cause));
+      setError(workspaceFileErrorMessage(cause, m));
     }
   };
   const status = project.workspaceFileStatus;

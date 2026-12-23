@@ -22,10 +22,10 @@ import * as Stream from "effect/Stream";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
-  ProviderAdapterV2RuntimePolicy,
-  type ProviderAdapterV2Event,
+  ProviderAdapterRuntimePolicy,
+  type ProviderAdapterEvent,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 
 export const workspaceFolderModelSelection = {
   instanceId: ProviderInstanceId.make("claude-personal"),
@@ -34,8 +34,8 @@ export const workspaceFolderModelSelection = {
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (input: {
-  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
-  readonly queryRunner: ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerShape;
+  readonly runtimePolicy: ProviderAdapterRuntimePolicy;
+  readonly queryRunner: ClaudeAdapter.ClaudeAgentSdkQueryRunnerShape;
   readonly settings?: ClaudeSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly modelSelection?: ModelSelection;
@@ -45,7 +45,7 @@ export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (inp
     prefix: "t3-claude-folders-attachments-",
   });
   const modelSelection = input.modelSelection ?? workspaceFolderModelSelection;
-  const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+  const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
     random: yield* SecureRandom.SecureRandom,
     instanceId: modelSelection.instanceId,
     settings: input.settings ?? decodeClaudeSettings({ binaryPath: process.execPath }),
@@ -70,11 +70,11 @@ export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (inp
     runtimePolicy: input.runtimePolicy,
   });
   const terminals =
-    yield* Queue.unbounded<Extract<ProviderAdapterV2Event, { type: "turn.terminal" }>>();
+    yield* Queue.unbounded<Extract<ProviderAdapterEvent, { type: "turn.terminal" }>>();
   const sessions =
-    yield* Queue.unbounded<Extract<ProviderAdapterV2Event, { type: "provider_session.updated" }>>();
+    yield* Queue.unbounded<Extract<ProviderAdapterEvent, { type: "provider_session.updated" }>>();
   const startedTurns = yield* Queue.unbounded<void>();
-  const messages: Array<Extract<ProviderAdapterV2Event, { type: "message.updated" }>> = [];
+  const messages: Array<Extract<ProviderAdapterEvent, { type: "message.updated" }>> = [];
   yield* runtime.events.pipe(
     Stream.runForEach((event) =>
       event.type === "turn.terminal"
@@ -94,7 +94,7 @@ export const makeClaudeWorkspaceFolderHarness = Effect.fnUntraced(function* (inp
   const startTurn = Effect.fnUntraced(function* (turn: {
     readonly ordinal: number;
     readonly modelSelection?: ModelSelection;
-    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy: ProviderAdapterRuntimePolicy;
     readonly providerThread?: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;
     readonly text?: string;

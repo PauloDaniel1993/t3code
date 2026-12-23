@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 
 import {
   runtimeWorkspaceExtraRoots,
-  type ProviderAdapterV2RuntimePolicy,
+  type ProviderAdapterRuntimePolicy,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import {
@@ -47,7 +47,7 @@ export interface ProviderSwitchServiceV2Shape {
     readonly targetModelSelection: ModelSelection;
     /** The target's resolved folder scope; without it the thread's own primary and the installed folders. */
     readonly targetScope?: Pick<
-      ProviderAdapterV2RuntimePolicy,
+      ProviderAdapterRuntimePolicy,
       "cwd" | "workspace" | "additionalDirectories"
     >;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;

@@ -1,3 +1,4 @@
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
@@ -48,7 +49,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import { layerRealGit } from "./ProviderTurnStartService.testkit.ts";
+import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
@@ -76,6 +77,7 @@ const layerTest = Layer.mergeAll(
   ),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provideMerge(layerRealGit),
+  Layer.provide(AgentSourceControlEnvironment.layerNone),
 );
 
 const threadId = ThreadId.make("rewind-folders");
@@ -216,9 +218,9 @@ const fixture = Effect.gen(function* () {
   yield* apply({ type: "run.created", payload: run });
   yield* apply({ type: "checkpoint.captured", payload: later });
 
-  const opened: ProviderAdapter.ProviderAdapterV2RuntimePolicy[] = [];
+  const opened: ProviderAdapter.ProviderAdapterRuntimePolicy[] = [];
   let rewinds = 0;
-  const rollbackThread: ProviderAdapter.ProviderAdapterV2SessionRuntime["rollbackThread"] = ({
+  const rollbackThread: ProviderAdapter.ProviderAdapterSessionRuntime["rollbackThread"] = ({
     providerThread,
   }) =>
     Effect.sync(() => {
@@ -228,7 +230,7 @@ const fixture = Effect.gen(function* () {
   const open: ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"] = (input) =>
     Effect.sync(() => {
       opened.push(input.runtimePolicy);
-      return { rollbackThread } as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      return { rollbackThread } as ProviderAdapter.ProviderAdapterSessionRuntime;
     });
   const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2.pipe(
     Effect.provide(CheckpointRollbackService.layer),

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Synchronous progress must flush before SQLite blocks.
+// oxlint-disable effecttsgo/node-builtin-import -- Synchronous progress must flush before SQLite blocks.
 import * as NodeFS from "node:fs";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
-import { useEnvironmentPresentation } from "../state/presentation";
+import { useEnvironmentConnection } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
 import { resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -14,7 +14,8 @@ import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import { useCallback } from "react";
 import * as Option from "effect/Option";
 
-import { m } from "../i18n/messages";
+import { useMessages } from "gt-react-native";
+
 import { assetEnvironment } from "../state/assets";
 import { environmentSession, usePreparedConnection } from "../state/session";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -29,16 +30,17 @@ export function useMarkdownImageSource(props: {
   readonly folders?: ReadonlyArray<WorkspaceScopeFolder>;
   readonly documentPath?: string;
 }): MarkdownImageSourceResolver {
+  const m = useMessages();
   const { environmentId, threadId, workspaceRoot, captured, scope, folders, documentPath } = props;
   const bindingKey = useWorkspaceFileBindingKey(environmentId, scope ?? null);
   const connection = usePreparedConnection(environmentId);
-  const environment = useEnvironmentPresentation(environmentId);
-  const connectionPhase = environment.presentation?.connection.phase;
+  const environment = useEnvironmentConnection(environmentId);
+  const connectionPhase = environment.connection?.phase;
   const session = useEnvironmentQuery(environmentSession.sessionStateAtom(environmentId));
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: environment.isReady,
-      connection: environment.presentation?.connection ?? null,
+      connection: environment.connection,
       session: session.data,
       sessionError: session.error,
     },

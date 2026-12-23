@@ -17,7 +17,7 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import { ServerConfig } from "../../config.ts";
 import { withAgentDeviceEnvironment } from "@t3tools/provider-core/server/mcpSession";
 import { IdAllocatorV2 } from "@t3tools/provider-core/server/IdAllocator";
-import { makeKimiAdapterV2 } from "../../orchestration-v2/Adapters/KimiAdapterV2.ts";
+import { makeKimiAdapter } from "../../orchestration-v2/Adapters/KimiAdapter.ts";
 import { makeKimiTextGeneration } from "../../textGeneration/KimiTextGeneration.ts";
 import { makeKimiAcpRuntime, type KimiAcpRuntimeInput } from "../acp/KimiAcpSupport.ts";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
@@ -302,7 +302,7 @@ export const KimiDriver: ProviderDriver<KimiSettings, KimiDriverEnv> = {
           }),
       ),
     );
-    const orchestrationAdapter = yield* makeKimiAdapterV2({
+    const orchestrationAdapter = yield* makeKimiAdapter({
       instanceId,
       selfInvocation,
       makeRuntime,

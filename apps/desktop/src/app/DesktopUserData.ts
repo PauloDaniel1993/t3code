@@ -35,6 +35,7 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
     readonly isLocalIdentity?: boolean;
@@ -44,6 +45,9 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     // Local installs start with their own keys and never inspect a V1 profile.
     if (input.isLocalIdentity)
       return path.join(input.appDataDirectory, LOCAL_DESKTOP_IDENTITY.packageName);
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     const names = input.isDevelopment
       ? { current: "t3code-dev", legacy: "T3 Code (Dev)" }
       : { current: "t3code-v2", legacy: "T3 Code (Alpha)" };

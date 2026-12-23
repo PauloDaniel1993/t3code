@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - another connection changes a fixture's schema.
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -6,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as DateTime from "effect/DateTime";
 import { SqlError, ConnectionError } from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
@@ -236,7 +236,7 @@ describe("attachment reference index", () => {
         ]);
         expect(Option.isNone(yield* outbox.claimNext({ workerId: "worker" }))).toBe(true);
         yield* startAttachmentReferenceIndex();
-        yield* outbox.awaitAvailable;
+        yield* outbox.awaitAvailable("housekeeping");
         yield* awaitAttachmentReferenceIndex();
         const claimed = yield* outbox.claimNext({ workerId: "worker" });
         expect(Option.isSome(claimed)).toBe(true);
@@ -540,47 +540,64 @@ describe("attachment reference index", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("retries failed passes with test-clock backoff capped at five seconds", () =>
-    Effect.gen(function* () {
-      yield* smallFixture;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE fork_v2_attachment_reference_state SET version = 1`;
-      const attempts = yield* Queue.unbounded<number>();
-      let failures = 0;
-      const gated = new Proxy(sql, {
-        get: (target, key, receiver) =>
-          key === "unsafe"
-            ? (query: string, ...args: Array<unknown>) => {
-                if (query.startsWith("SELECT message_id AS id") && failures < 8) {
-                  failures++;
-                  return Queue.offer(attempts, failures).pipe(
-                    Effect.andThen(
-                      new SqlError({
-                        reason: new ConnectionError({ cause: "SQLITE_BUSY_SNAPSHOT" }),
-                      }),
-                    ),
-                  );
+  it.effect.each([8, 13])(
+    "recovers after %s failed passes with five-second capped backoff",
+    (failuresBeforeRecovery) =>
+      Effect.gen(function* () {
+        yield* smallFixture;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE fork_v2_attachment_reference_state SET version = 1`;
+        const attempts = yield* Queue.unbounded<number>();
+        let failures = 0;
+        const gated = new Proxy(sql, {
+          get: (target, key, receiver) =>
+            key === "unsafe"
+              ? (query: string, ...args: Array<unknown>) => {
+                  if (
+                    query.startsWith("SELECT message_id AS id") &&
+                    failures < failuresBeforeRecovery
+                  ) {
+                    failures++;
+                    return Queue.offer(attempts, failures).pipe(
+                      Effect.andThen(
+                        new SqlError({
+                          reason: new ConnectionError({ cause: "SQLITE_BUSY_SNAPSHOT" }),
+                        }),
+                      ),
+                    );
+                  }
+                  return Reflect.apply(target.unsafe, target, [query, ...args]);
                 }
-                return Reflect.apply(target.unsafe, target, [query, ...args]);
-              }
-            : Reflect.get(target, key, receiver),
-      });
-      yield* startAttachmentReferenceIndex().pipe(
-        Effect.provideService(SqlClient.SqlClient, gated),
-      );
-      expect(yield* Queue.take(attempts)).toBe(1);
-      for (const [i, delay] of [100, 200, 400, 800, 1600, 3200, 5000, 5000].entries()) {
-        yield* TestClock.adjust(delay - 1);
-        expect(failures).toBe(i + 1);
-        yield* TestClock.adjust(1);
-        if (i < 7) expect(yield* Queue.take(attempts)).toBe(i + 2);
-      }
-      yield* awaitAttachmentReferenceIndex().pipe(
-        Effect.provideService(SqlClient.SqlClient, gated),
-      );
-      yield* requireCompleteAttachmentReferenceIndex();
-      expect((yield* findReadableAttachment(id(5)))?.threadId).toBe("thread-0");
-    }).pipe(Effect.provide(testLayer)),
+              : Reflect.get(target, key, receiver),
+        });
+        yield* startAttachmentReferenceIndex().pipe(
+          Effect.provideService(SqlClient.SqlClient, gated),
+        );
+        expect(yield* Queue.take(attempts)).toBe(1);
+        const awaitRebuild = awaitAttachmentReferenceIndex().pipe(
+          Effect.provideService(SqlClient.SqlClient, gated),
+        );
+        const waiter = yield* awaitRebuild.pipe(Effect.result, Effect.forkScoped);
+        const delays = [100, 200, 400, 800, 1600, 3200, 5000, 5000, 5000, 5000, 5000, 5000];
+        for (const [i, delay] of delays.slice(0, failuresBeforeRecovery).entries()) {
+          yield* TestClock.adjust(delay - 1);
+          expect(failures).toBe(i + 1);
+          yield* TestClock.adjust(1);
+          if (i + 1 < failuresBeforeRecovery) expect(yield* Queue.take(attempts)).toBe(i + 2);
+        }
+        const result = yield* Fiber.join(waiter);
+        if (failuresBeforeRecovery > delays.length) {
+          expect(result).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "AttachmentReferenceIndexUnavailable" },
+          });
+          yield* awaitRebuild;
+        } else {
+          expect(result._tag).toBe("Success");
+        }
+        yield* requireCompleteAttachmentReferenceIndex();
+        expect((yield* findReadableAttachment(id(5)))?.threadId).toBe("thread-0");
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect.each([
@@ -630,6 +647,8 @@ describe("attachment reference index", () => {
       // These triggers live on the threads table and must not reference the dropped table at rename.
       yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_exclude`;
       yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
+      yield* sql`DROP TRIGGER IF EXISTS orchestration_v2_message_cjk_search_thread_exclude`;
+      yield* sql`DROP TRIGGER IF EXISTS orchestration_v2_message_cjk_search_thread_include`;
       yield* sql`DROP TABLE orchestration_v2_projection_messages`;
       yield* sql`ALTER TABLE messages_next RENAME TO orchestration_v2_projection_messages`;
       yield* recreateMessageSearchTriggers(sql);

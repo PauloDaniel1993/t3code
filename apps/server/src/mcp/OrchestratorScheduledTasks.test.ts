@@ -129,6 +129,7 @@ const external = Layer.mergeAll(
     getThreadShell: () => Effect.succeed(caller),
   }),
   Layer.mock(ThreadLaunch.ThreadLaunchService)({
+    isNonGitProject: () => Effect.succeed(false),
     launch: (input) =>
       Effect.fail(
         new ThreadLaunch.ThreadLaunchError({
@@ -305,7 +306,9 @@ it.effect(
         })
         .pipe(Effect.flip);
       expect(error.code).toBe("invalid_request");
-      expect((yield* mcp.listScheduledTasks(scope, {})).tasks[0]).toEqual(bound);
+      expect(
+        (yield* mcp.listScheduledTasks(scope, { scheduledTaskId: bound.scheduledTaskId })).tasks[0],
+      ).toEqual(bound);
       const unbound = yield* mcp.scheduleTask(scope, {
         ...scheduleInput,
         bindToCurrentThread: false,

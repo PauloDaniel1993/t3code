@@ -1,6 +1,7 @@
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -34,7 +35,7 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { EventSinkV2, EventSinkWriteError, layer as eventSinkLayer } from "./EventSink.ts";
 import { layer as eventStoreLayer } from "./EventStore.ts";
 import {
@@ -43,9 +44,9 @@ import {
 } from "@t3tools/provider-core/server/IdAllocator";
 import { ProjectionStoreV2, layer as projectionStoreLayer } from "./ProjectionStore.ts";
 import type {
-  ProviderAdapterV2RuntimePolicy,
-  ProviderAdapterV2SessionRuntime,
-  ProviderAdapterV2,
+  ProviderAdapterRuntimePolicy,
+  ProviderAdapterSessionRuntime,
+  ProviderAdapter,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { layerSingle as makeProviderAdapterRegistryLayer } from "./ProviderAdapterRegistry.ts";
 import { layer as providerEventIngestorLayer } from "./ProviderEventIngestor.ts";
@@ -66,13 +67,13 @@ const runtimePolicy = {
   interactionMode: "default",
   cwd: process.cwd(),
   additionalDirectories: [],
-} satisfies ProviderAdapterV2RuntimePolicy;
+} satisfies ProviderAdapterRuntimePolicy;
 
 const StoresLayer = Layer.merge(eventStoreLayer, projectionStoreLayer).pipe(
   Layer.provide(SqlitePersistence.layerMemory),
 );
 const EventSinkLayer = eventSinkLayer.pipe(
-  Layer.provide(Layer.mergeAll(StoresLayer, SqlitePersistence.layerMemory)),
+  Layer.provide(Layer.mergeAll(StoresLayer, SqlitePersistence.layerMemory, ThreadViewers.layer)),
 );
 // Fails only the write that persists a release, so the release itself fails.
 const FailingReleaseEventSinkLayer = Layer.effect(
@@ -123,11 +124,11 @@ const unused = (name: string) => () => Effect.die(`${name} is unused in this tes
 function makeAdapter(input: {
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   readonly closes: Ref.Ref<number>;
-}): ProviderAdapterV2["Service"] {
+}): ProviderAdapter["Service"] {
   return {
     instanceId: modelSelection.instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (open) =>
       Effect.gen(function* () {
@@ -144,7 +145,7 @@ function makeAdapter(input: {
             status: "ready",
             cwd: process.cwd(),
             model: modelSelection.model,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
@@ -162,7 +163,7 @@ function makeAdapter(input: {
           readThreadSnapshot: unused("readThreadSnapshot"),
           rollbackThread: unused("rollbackThread"),
           forkThread: unused("forkThread"),
-        } satisfies ProviderAdapterV2SessionRuntime;
+        } satisfies ProviderAdapterSessionRuntime;
       }),
   };
 }
@@ -278,6 +279,7 @@ function scenario<E>(input: {
                 idAllocatorLayer,
                 StoresLayer,
                 ThreadCommandExecutor.layer,
+                ThreadViewers.layer,
                 Layer.mock(GitVcsDriver)({ resolveBranchName: () => Effect.succeed(null) }),
               ),
             ),
@@ -291,6 +293,7 @@ function scenario<E>(input: {
       ),
     );
     const layer = Layer.mergeAll(StoresLayer, sinkLayer, idAllocatorLayer, managerLayer).pipe(
+      Layer.provide(ThreadViewers.layer),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Layer.provide(
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({

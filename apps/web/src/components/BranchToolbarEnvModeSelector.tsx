@@ -13,7 +13,6 @@ import { ComposerContextLabel } from "./ComposerContextLabel";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
 import { T, msg, useGT, useMessages, plural, part, n } from "gt-react";
-import { m as resolveMessage } from "../i18n/messages";
 
 import {
   resolveCurrentWorkspaceLabel,
@@ -122,7 +121,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     event.preventDefault();
     event.stopPropagation();
     void api.contextMenu
-      .show([{ id: "copy-path", label: resolveMessage(msg("Copy full path")), icon: "copy" }], {
+      .show([{ id: "copy-path", label: m(msg("Copy full path")), icon: "copy" }], {
         x: event.clientX,
         y: event.clientY,
       })
@@ -133,7 +132,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             if (didCopy) {
               toastManager.add({
                 type: "success",
-                title: resolveMessage(msg("Path copied")),
+                title: m(msg("Path copied")),
                 description: workspacePath,
               });
             }
@@ -142,11 +141,8 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             toastManager.add(
               stackedThreadToast({
                 type: "error",
-                title: resolveMessage(msg("Failed to copy path")),
-                description:
-                  error instanceof Error
-                    ? error.message
-                    : resolveMessage(msg("An error occurred.")),
+                title: m(msg("Failed to copy path")),
+                description: error instanceof Error ? error.message : m(msg("An error occurred.")),
               }),
             );
           },
@@ -184,11 +180,13 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           />
         )}
         <ComposerContextLabel displayMode={displayMode}>
-          {groupedLabel ??
-            (forceNewWorktree
-              ? resolveEnvModeLabel("worktree", m)
-              : (workspaceDisplayName ??
-                resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)))}
+          <bdi dir="ltr">
+            {groupedLabel ??
+              (forceNewWorktree
+                ? resolveEnvModeLabel("worktree", m)
+                : (workspaceDisplayName ??
+                  resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)))}
+          </bdi>
         </ComposerContextLabel>
         {displayMode === "panel" && repositoryCount === undefined ? (
           <span className="shrink-0 text-3xs font-normal text-muted-foreground/70">
@@ -203,11 +201,13 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         side={displayMode === "panel" ? "left" : "top"}
         label={
-          forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
-            : (workspacePath ??
-              activeWorktreePath ??
-              resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
+          forceNewWorktree ? (
+            gt`Each model starts in its own worktree.`
+          ) : workspacePath || activeWorktreePath ? (
+            <bdi dir="ltr">{workspacePath ?? activeWorktreePath}</bdi>
+          ) : (
+            resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+          )
         }
       />
     );

@@ -58,7 +58,7 @@ import {
   latestStepRunById,
   applyFlowRunsEvent,
 } from "@t3tools/client-runtime/flows";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { Checkbox } from "../ui/checkbox";
 import { reportFlowFailure } from "./flowErrors";
 import { coerceFlowInputs, validateFlowDefinition } from "@t3tools/shared/flow";
@@ -850,7 +850,7 @@ function FlowEditor({
                         </T>
                       </span>
                       <span className="truncate text-2xs text-muted-foreground">
-                        {formatRelativeTimeLabel(run.createdAt, undefined, resolve)}
+                        {formatElapsedDurationLabel(run.createdAt, undefined, resolve)}
                       </span>
                     </div>
                     <div className="mt-1 flex items-center gap-2">
@@ -1017,7 +1017,7 @@ function FlowEditor({
                       )}
                       step={step}
                       onRename={(id) => {
-                        change(renameStep(draft, step.id, id));
+                        change(renameStep(draft, step.id, id, resolve));
                         setSelection({ kind: "step", id });
                       }}
                       onChange={(next) => {

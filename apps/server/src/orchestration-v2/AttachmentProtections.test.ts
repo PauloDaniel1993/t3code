@@ -1,6 +1,6 @@
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-// @effect-diagnostics nodeBuiltinImport:off - tests plant filesystem escapes in isolated fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture creates symlinks in isolated directories.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFSP from "node:fs/promises";

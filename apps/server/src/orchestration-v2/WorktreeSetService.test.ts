@@ -175,6 +175,11 @@ const withCoordinator = <A, E, R>(
                   renameBranch: driver.renameBranch,
                   switchRef: (switchInput) => Effect.scoped(driver.switchRef(switchInput)),
                   invalidateLocalStatus: () => Effect.void,
+                  currentBranch: (cwd) =>
+                    driver.statusDetailsLocal(cwd).pipe(
+                      Effect.map((status) => status.branch),
+                      Effect.orDie,
+                    ),
                   localStatus: (statusInput) =>
                     driver.statusDetailsLocal(statusInput.cwd).pipe(
                       Effect.map(

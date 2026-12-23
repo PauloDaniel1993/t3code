@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This is an offline, synchronous SQLite boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- This is an offline, synchronous SQLite boundary.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";

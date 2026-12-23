@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import { sensitiveField } from "@t3tools/provider-core/server/sensitiveField";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 // Sanitize structured tool fields before persistence and fan-out, without altering provider context or free text.
 // Messages, reasoning, errors and approval/input requests remain intact; redaction is idempotent.
@@ -413,7 +413,7 @@ function sanitizeToolItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnIte
   }
 }
 /** Sanitize once in the runtime before fan-out to subscriber stages. */
-export function sanitizeProviderEvent(event: ProviderAdapterV2Event): ProviderAdapterV2Event {
+export function sanitizeProviderEvent(event: ProviderAdapterEvent): ProviderAdapterEvent {
   if (event.type !== "turn_item.updated") return event;
   switch (event.turnItem.type) {
     case "command_execution":

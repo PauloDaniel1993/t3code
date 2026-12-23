@@ -2,6 +2,7 @@ import {
   ChatAttachment,
   CommandId,
   ThreadId,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -153,38 +154,27 @@ export const referencedAttachmentPaths = Effect.fnUntraced(function* (
   return retained;
 });
 
+export const mayPruneAttachmentReferences = (
+  event: OrchestrationV2DomainEvent,
+): event is OrchestrationV2DomainEvent & {
+  readonly type: "thread.deleted" | "message.updated" | "turn-item.updated";
+} =>
+  event.type === "thread.deleted" ||
+  (event.type === "message.updated" &&
+    (!event.payload.streaming || event.payload.attachments.length > 0)) ||
+  (event.type === "turn-item.updated" &&
+    (event.payload.type === "user_message" ||
+      event.payload.type === "user_input_request" ||
+      (event.payload.type === "assistant_message" &&
+        (!event.payload.streaming || (event.payload.attachments?.length ?? 0) > 0))));
+
 /** Called inside EventSink's transaction so projection changes and cleanup cannot diverge. */
 export const applyWithAttachmentPruning = Effect.fnUntraced(function* (
   stored: OrchestrationV2StoredEvent,
   apply: ReturnType<ProjectionStoreV2Shape["apply"]>,
 ) {
   const event = stored.event;
-  if (
-    event.type !== "message.updated" &&
-    event.type !== "turn-item.updated" &&
-    event.type !== "thread.deleted"
-  ) {
-    yield* apply;
-    return 0;
-  }
-  // Streaming messages with no attachments and non-message items cannot drop paths.
-  if (
-    event.type === "message.updated" &&
-    event.payload.streaming &&
-    event.payload.attachments.length === 0
-  ) {
-    yield* apply;
-    return 0;
-  }
-  if (
-    event.type === "turn-item.updated" &&
-    ((event.payload.type !== "user_message" &&
-      event.payload.type !== "assistant_message" &&
-      event.payload.type !== "user_input_request") ||
-      (event.payload.type === "assistant_message" &&
-        event.payload.streaming &&
-        (event.payload.attachments?.length ?? 0) === 0))
-  ) {
+  if (!mayPruneAttachmentReferences(event)) {
     yield* apply;
     return 0;
   }

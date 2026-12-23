@@ -1,5 +1,4 @@
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { m } from "../i18n/messages";
 import { Field } from "@base-ui/react/field";
 import {
   type ModelSelection,
@@ -127,7 +126,9 @@ export function NewThreadTaskDialog(props: {
           if (error === null) onClose();
           else setFailure(error);
         } catch (error) {
-          setFailure(error instanceof Error ? error.message : m(msg("Could not request a task.")));
+          setFailure(
+            error instanceof Error ? error.message : messages(msg("Could not request a task.")),
+          );
         }
       },
       () => {

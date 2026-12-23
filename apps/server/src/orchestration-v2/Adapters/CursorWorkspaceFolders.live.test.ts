@@ -73,8 +73,8 @@ describe.runIf(process.env.T3_CURSOR_LIVE_WORKSPACE_FOLDERS === "1")(
           yield* Effect.forEach(files, (file) => fileSystem.writeFileString(file, original));
           const threadId = ThreadId.make("cursor-live-workspace-source");
           const exercise = Effect.fnUntraced(function* (
-            runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
-            providerThread: ProviderAdapter.ProviderAdapterV2TurnInput["providerThread"],
+            runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+            providerThread: ProviderAdapter.ProviderAdapterTurnInput["providerThread"],
             ordinal: number,
             phase: string,
             expected: string,

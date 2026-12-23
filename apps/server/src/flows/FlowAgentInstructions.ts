@@ -1,4 +1,3 @@
-// @effect-diagnostics preferSchemaOverJson:off -- Describe declared output fields in the step prompt.
 import type { FlowOutputField } from "@t3tools/contracts";
 
 export const flowReportInstruction = (outputs: ReadonlyArray<FlowOutputField> | undefined) =>

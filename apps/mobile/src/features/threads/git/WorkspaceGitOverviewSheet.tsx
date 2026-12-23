@@ -10,8 +10,7 @@ import { use, useMemo, useState } from "react";
 import { Atom } from "effect/reactivity";
 import { Alert, Pressable, View } from "react-native";
 import * as Cause from "effect/Cause";
-import { msg, part, plural, select, T, useGT, useMessages } from "gt-react-native";
-import { m } from "../../../i18n/messages";
+import { type M, msg, part, plural, select, T, useGT, useMessages } from "gt-react-native";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { AppBar } from "../../../components/ui/AppBar";
@@ -41,7 +40,10 @@ import {
 } from "../LinkedPullRequestList";
 import { useLinkedPullRequestActions } from "../useLinkedPullRequestActions";
 
-function reportFailure(result: { readonly _tag: string; readonly cause?: Cause.Cause<unknown> }) {
+function reportFailure(
+  m: M,
+  result: { readonly _tag: string; readonly cause?: Cause.Cause<unknown> },
+) {
   if (result._tag === "Failure" && result.cause) {
     const error = Cause.squash(result.cause);
     Alert.alert(
@@ -69,6 +71,7 @@ export function RepositoryControls(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const { checkout, status } = props;
   const actionPermission = workspaceVcs.runAction.permissionAtom(props.target.environmentId);
   const branchPermission = workspaceVcs.switchBranch.permissionAtom(props.target.environmentId);
@@ -104,7 +107,7 @@ export function RepositoryControls(props: {
         ...(expectedBranch === undefined ? {} : { expectedBranch }),
         ...(action === "commit" && message.trim() ? { commitMessage: message.trim() } : {}),
       });
-      reportFailure(result);
+      reportFailure(m, result);
       if (result._tag === "Success") {
         setCommitOpen(false);
         Alert.alert(result.value.toast.title, result.value.toast.description);
@@ -168,7 +171,7 @@ export function RepositoryControls(props: {
                   }),
               )
               .then(async (result) => {
-                reportFailure(result);
+                reportFailure(m, result);
                 await refresh({
                   environmentId: props.target.environmentId,
                   input: { cwd: checkout.cwd },
@@ -240,6 +243,7 @@ function PrimaryRepositoryTools(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const pull = useAtomCommand(vcsEnvironment.pull, { reportFailure: false });
   const pullPermission = vcsEnvironment.pull.permissionAtom(props.target.environmentId);
   const canPull = useAtomValue(pullPermission);
@@ -268,7 +272,7 @@ function PrimaryRepositoryTools(props: {
                   environmentId: props.target.environmentId,
                   input: { cwd: props.checkout.cwd },
                 });
-                reportFailure(result);
+                reportFailure(m, result);
                 return result;
               },
             );
@@ -309,7 +313,7 @@ export function WorkspaceGitOverviewSheet(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
-  const resolveMessage = useMessages();
+  const m = useMessages();
   const isInspector = props.presentation === "inspector";
   const workspace = useThreadWorkspace(props.target);
   const closeInspectorSheet = use(InspectorSheetContext);
@@ -419,7 +423,7 @@ export function WorkspaceGitOverviewSheet(props: {
               ...(action === "commit" ? { commitMessage: message.trim() } : {}),
             },
           });
-          reportFailure(result);
+          reportFailure(m, result);
           if (result._tag === "Success") {
             setCommitOpen(false);
             const completed = result.value.results.filter(
@@ -431,7 +435,7 @@ export function WorkspaceGitOverviewSheet(props: {
                 : completed > 0
                   ? gt`Workspace action partially completed`
                   : gt`Workspace action did not complete`,
-              workspaceActionOutcomeSummary(result.value, resolveMessage),
+              workspaceActionOutcomeSummary(result.value, m),
             );
           }
         },
@@ -511,7 +515,7 @@ export function WorkspaceGitOverviewSheet(props: {
                     }),
                 )
                 .then(async (result) => {
-                  reportFailure(result);
+                  reportFailure(m, result);
                   if (result._tag === "Success") setBranchOpen(false);
                   await refreshAll();
                 })
@@ -609,7 +613,7 @@ export function WorkspaceGitOverviewSheet(props: {
       ) : null}
       {outcomes.length ? (
         <Text selectable className="text-sm">
-          {workspaceActionOutcomeSummary({ results: outcomes }, resolveMessage)}
+          {workspaceActionOutcomeSummary({ results: outcomes }, m)}
         </Text>
       ) : null}
       {outcomes.map((member) =>

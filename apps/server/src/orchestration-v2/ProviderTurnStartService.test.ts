@@ -37,20 +37,21 @@ import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts"
 import * as WorktreeRestore from "../workspace/restoreMissingWorktree.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { withCheckpointRestoreReservation } from "../workspace/workspaceLease.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import { makeManagedWorktreeRecreation } from "./managedWorktreeRecreation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import { layerRealGit } from "./ProviderTurnStartService.testkit.ts";
+import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const layerProjectMetadata = ProjectEnrichmentService.layer.pipe(
   Layer.provide(RepositoryIdentityResolver.layer),
@@ -125,6 +126,7 @@ it.effect.each([
   "unavailable",
   "restored after relink",
   "stopped during restore",
+  "task repository restored",
 ] as const)("checks the run's workspace scope before opening a provider (%s)", (kind) =>
   Effect.gen(function* () {
     const { fs, path, workspaceRoot, lib, thread } = yield* fixture(kind === "tracked");
@@ -133,19 +135,24 @@ it.effect.each([
     if (kind !== "unavailable") yield* fs.makeDirectory(lib);
     const threadId = thread.id;
     const restored = kind === "restored after relink";
+    const repositoryRestored = kind === "task repository restored";
+    let repositoryPresent = false;
+    let restoreSteps = 0;
+    const environmentReads: boolean[] = [];
     const restore = yield* WorktreeRestore.ThreadWorktreeRestore;
     const setup: ProjectSetupScriptRunnerInput[] = [];
     if (restored) {
       yield* fs.makeDirectory(thread.worktreePath, { recursive: true });
       yield* restore.markSetupPending(thread.worktreePath);
     }
+    if (repositoryRestored) yield* fs.makeDirectory(thread.worktreePath, { recursive: true });
     const instanceId = ProviderInstanceId.make("codex");
     const driver = ProviderDriverKind.make("codex");
-    const opened: Array<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = [];
+    const opened: Array<ProviderAdapter.ProviderAdapterRuntimePolicy> = [];
     const registry = ProviderAdapterRegistry.layerSingle({
       instanceId,
       driver,
-      getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
       openSession: ({ runtimePolicy, providerSessionId }) => {
         opened.push(runtimePolicy);
@@ -159,10 +166,38 @@ it.effect.each([
       },
     });
     const workspaceFolderAccess =
-      kind === "supported" || kind === "stopped during restore" ? "supported" : "unverified";
+      kind === "supported" || kind === "stopped during restore" || repositoryRestored
+        ? "supported"
+        : "unverified";
+    const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const runtimePolicyLayer = RuntimePolicy.layerFromProjectStore.pipe(
       Layer.provide(
-        Layer.succeed(WorkspaceFolders.WorkspaceFolders, yield* WorkspaceFolders.WorkspaceFolders),
+        Layer.succeed(AgentSourceControlEnvironment.AgentSourceControlEnvironment, {
+          forCheckout: () =>
+            Effect.sync(() => {
+              environmentReads.push(repositoryPresent);
+              return {};
+            }),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(
+          WorkspaceFolders.WorkspaceFolders,
+          repositoryRestored
+            ? {
+                ...workspaceFolders,
+                forThread: () =>
+                  Effect.succeed(
+                    repositoryPresent
+                      ? {
+                          folders: [{ name: "lib", path: lib, isGitRepository: true }],
+                          extraRoots: [lib],
+                        }
+                      : { folders: [], extraRoots: [] },
+                  ),
+              }
+            : workspaceFolders,
+        ),
       ),
       Layer.provide(Layer.succeed(ProjectStore.ProjectStoreV2, yield* ProjectStore.ProjectStoreV2)),
       Layer.provide(
@@ -188,7 +223,12 @@ it.effect.each([
         runtimePolicyLayer,
         settings: { providerInstances: { [instanceId]: { driver, enabled: true } } },
         worktreeSetup: {
-          pending: restore.pendingSetup,
+          // Read right after the restore step, which brings a task folder's repository back.
+          pending: (target) => {
+            repositoryPresent = true;
+            restoreSteps += 1;
+            return restore.pendingSetup(target);
+          },
           run: (input) =>
             Effect.gen(function* () {
               setup.push(input);
@@ -217,8 +257,8 @@ it.effect.each([
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: restored ? thread.branch : null,
-        worktreePath: restored ? thread.worktreePath : null,
-        ...(kind === "tracked"
+        worktreePath: restored || repositoryRestored ? thread.worktreePath : null,
+        ...(kind === "tracked" || repositoryRestored
           ? {}
           : restored
             ? { workspaceFolders: [folder("original", lib)] }
@@ -290,10 +330,20 @@ it.effect.each([
       assert.equal(opened[0]?.cwd, thread.worktreePath);
       return;
     }
+    if (repositoryRestored) {
+      assert.lengthOf(opened, 1);
+      assert.deepEqual(ProviderAdapter.runtimeWorkspaceExtraRoots(opened[0]), [lib]);
+      assert.equal(restoreSteps, 2, "starts again to lease the restored folder");
+      assert.notInclude(environmentReads, false, "reads the login only after the restore");
+      return;
+    }
     if (kind === "supported" || kind === "unavailable") {
       assert.lengthOf(opened, 1);
       assert.equal(opened[0]?.cwd, workspaceRoot);
-      assert.deepEqual(opened[0]?.additionalDirectories, kind === "supported" ? [lib] : []);
+      assert.deepEqual(
+        ProviderAdapter.runtimeWorkspaceExtraRoots(opened[0]),
+        kind === "supported" ? [lib] : [],
+      );
       return;
     }
     assert.isEmpty(opened);

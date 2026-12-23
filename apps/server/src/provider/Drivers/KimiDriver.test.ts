@@ -31,11 +31,10 @@ import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
-import { ServerConfig } from "../../config.ts";
+import * as ServerConfig from "../../config.ts";
 import { layer as idAllocatorLayer } from "@t3tools/provider-core/server/IdAllocator";
-import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
-import { ServerSettingsService } from "../../serverSettings.ts";
-import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as WorkspaceFolderFiles from "../../workspace/WorkspaceFolderFiles.ts";
@@ -71,7 +70,7 @@ const encodeModelChoices = Schema.encodeSync(
 const driverBaseLayer = ServerConfig.layerTest(process.cwd(), { prefix: "t3-kimi-driver-" }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(idAllocatorLayer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
-  Layer.provideMerge(ServerSettingsService.layerTest({ enableProviderUpdateChecks: false })),
+  Layer.provideMerge(ServerSettings.layerTest({ enableProviderUpdateChecks: false })),
   Layer.provideMerge(
     Layer.mock(BackgroundPolicy.BackgroundPolicy)({
       shouldRunScopeWork: () => Effect.succeed(false),
@@ -125,7 +124,7 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
         const h = yield* makeInstance("restart-account", { T3_KIMI_RESUME_NO_CONFIG: "1" });
         const threadId = ThreadId.make("kimi-restart-thread");
         const modelSelection = { instanceId: h.instance.instanceId, model: "kimi-saved" };
-        const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapterRuntimePolicy.make({
           additionalDirectories: [],
           runtimeMode: "approval-required",
           interactionMode: "default",
@@ -234,7 +233,6 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
               mcpLayer.pipe(
                 Layer.provide(
                   Layer.mergeAll(
-                    Layer.mock(ProjectStore.ProjectStoreV2)({}),
                     Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
                     Layer.mock(GitVcsDriver.GitVcsDriver)({}),
                     Layer.mock(ProjectService.ProjectService)({}),
@@ -439,7 +437,7 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
       yield* first.instance.snapshot.refresh;
       yield* second.instance.snapshot.refresh;
       const selection = { instanceId: first.instance.instanceId, model: "kimi-default" };
-      const policy = ProviderAdapterV2RuntimePolicy.make({
+      const policy = ProviderAdapterRuntimePolicy.make({
         additionalDirectories: [],
         runtimeMode: "approval-required",
         interactionMode: "default",

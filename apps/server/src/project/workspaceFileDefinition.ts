@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Use win32 and posix path semantics for workspace files created on either platform.
 // Pure parsing: `path.win32`/`path.posix` follow the server's platform on any OS.
 import type { WorkspaceFileDiagnostic, WorkspaceFolderEntry } from "@t3tools/contracts";
 import * as Result from "effect/Result";

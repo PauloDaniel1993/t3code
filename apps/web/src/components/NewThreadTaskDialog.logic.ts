@@ -1,5 +1,5 @@
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource, msg } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
 import {
@@ -35,7 +35,7 @@ export function deriveTaskTitle(draft: NewThreadTaskDraft): string {
 
 export function validateNewThreadTaskDraft(
   draft: NewThreadTaskDraft,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (!draft.prompt.trim()) return resolve(msg("Describe what the task should do."));
   if (draft.prompt.length > TASK_PROMPT_MAX_LENGTH) {
@@ -57,7 +57,7 @@ export function validateNewThreadTaskDraft(
 export function getNewThreadTaskModeNotice(
   thread: Pick<OrchestrationV2AppThread, "interactionMode" | "runtimeMode">,
   driverKind: ServerProvider["driver"] | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const notices = [];
   if (thread.interactionMode === "plan") {
@@ -102,7 +102,7 @@ export function getNewThreadTaskUnavailableReason(
     readonly connected: boolean;
     readonly providers: ReadonlyArray<ProviderAvailability>;
   },
-  resolve: (message: string) => string = m,
+  resolve: (message: string) => string = mSource,
 ): string | null {
   if (input.status === "deleted" || (input.projection?.thread.deletedAt ?? null) !== null) {
     return resolve(msg("This thread is no longer available."));
@@ -168,7 +168,7 @@ function buildDelegationMessage(input: {
 export function validateNewThreadTaskRequest(
   draft: NewThreadTaskDraft,
   childModelSelection: ModelSelection,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
   locale?: string,
 ): string | null {
   return (

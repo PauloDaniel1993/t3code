@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the path policy is synchronous: lstatSync and realpathSync.native resolve symlinks before containment
-import { runtimeWorkspaceExtraRoots } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { RuntimeMode } from "@t3tools/contracts";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";
@@ -8,7 +7,7 @@ import * as NodePath from "node:path";
 export interface AcpRuntimePolicy {
   readonly runtimeMode: RuntimeMode;
   readonly cwd: string | null;
-  readonly additionalDirectories?: ReadonlyArray<string>;
+  readonly additionalDirectories?: ReadonlyArray<string> | undefined;
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
   readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
@@ -231,7 +230,7 @@ function acpMutationStaysInWorkspace(
   }
   const writableRoots = [
     ...(Array.isArray(sandboxPolicy.writableRoots) ? sandboxPolicy.writableRoots : []),
-    ...runtimeWorkspaceExtraRoots(runtimePolicy),
+    ...(runtimePolicy.workspace?.extraRoots ?? runtimePolicy.additionalDirectories ?? []),
   ];
   for (const writableRoot of writableRoots) {
     if (typeof writableRoot !== "string") continue;

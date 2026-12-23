@@ -1,10 +1,7 @@
 import * as NodeModule from "node:module";
 import * as NodeZlib from "node:zlib";
 
-import { vite as gtCompiler } from "@generaltranslation/compiler";
-import { lowerTaggedTemplates } from "@generaltranslation/compiler/babel";
 import react from "@vitejs/plugin-react";
-import babel from "@rolldown/plugin-babel";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import compression from "compression";
 import { playwright } from "vite-plus/test/browser-playwright";
@@ -93,6 +90,7 @@ const buildSourcemap: boolean | "hidden" =
 
 const unitTestProject = {
   extends: true,
+  resolve: { alias: [{ find: /^gt-react$/, replacement: "gt-react/testing" }] },
   test: {
     name: "unit",
     include: ["src/**/*.test.{ts,tsx}"],
@@ -100,6 +98,7 @@ const unitTestProject = {
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: [
+      "./test/i18n.ts",
       "../../packages/shared/src/testing/longTempDir.ts",
       "../../packages/shared/src/testing/providerEnv.ts",
       "../../packages/shared/src/testing/gitEnv.ts",
@@ -120,8 +119,20 @@ const namesUnitTest = namedTestFiles?.some(
 // Stay below ephemeral ranges: Windows reserves Hyper-V/WSL blocks there and EACCES is not skipped.
 const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 4_000);
 
+// Requests under this path never answer, so a test can hold a download open without CDP Fetch
+// interception (Fetch.enable can reply before the test frame's requests pass through it).
+function pendingResponsePlugin(): Plugin {
+  return {
+    name: "t3code:test-pending-response",
+    configureServer(server) {
+      server.middlewares.use("/__test-pending/", () => {});
+    },
+  };
+}
+
 const browserTestProject = {
   extends: true,
+  plugins: [pendingResponsePlugin()],
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
   optimizeDeps: {
     include: [
@@ -187,31 +198,37 @@ const browserTestProject = {
 } satisfies TestProjectInlineConfiguration;
 
 // The fork's renderer regression also runs with compiler transforms in the test environment.
-const compiledReactBabel = await babel({
-  include: /[/\\]SidebarTaskGroup\.tsx$/,
-  parserOpts: { plugins: ["typescript", "jsx"] },
-  plugins: [
-    lowerTaggedTemplates,
-    [
-      NodeModule.createRequire(import.meta.url).resolve("babel-plugin-react-compiler"),
-      { panicThreshold: "all_errors" },
+async function makeCompiledTestProject() {
+  const [{ default: babel }, { lowerTaggedTemplates }] = await Promise.all([
+    import("@rolldown/plugin-babel"),
+    import("@generaltranslation/compiler/babel"),
+  ]);
+  const compiledReactBabel = await babel({
+    include: /[/\\]SidebarTaskGroup\.tsx$/,
+    parserOpts: { plugins: ["typescript", "jsx"] },
+    plugins: [
+      lowerTaggedTemplates,
+      [
+        NodeModule.createRequire(import.meta.url).resolve("babel-plugin-react-compiler"),
+        { panicThreshold: "all_errors" },
+      ],
     ],
-  ],
-});
-// Babel's compiler needs JSX before the inherited React transform emits jsxDEV calls.
-if (compiledReactBabel.transform && typeof compiledReactBabel.transform !== "function") {
-  compiledReactBabel.transform.order = "pre";
+  });
+  // Babel's compiler needs JSX before the inherited React transform emits jsxDEV calls.
+  if (compiledReactBabel.transform && typeof compiledReactBabel.transform !== "function") {
+    compiledReactBabel.transform.order = "pre";
+  }
+  return {
+    ...unitTestProject,
+    plugins: [compiledReactBabel],
+    test: {
+      ...unitTestProject.test,
+      name: "compiled",
+      include: ["src/**/*.compiled.test.tsx"],
+      exclude: ["src/**/*.browser.test.{ts,tsx}"],
+    },
+  } satisfies TestProjectInlineConfiguration;
 }
-const compiledTestProject = {
-  extends: true,
-  plugins: [compiledReactBabel],
-  test: {
-    ...unitTestProject.test,
-    name: "compiled",
-    include: ["src/**/*.compiled.test.tsx"],
-    exclude: ["src/**/*.browser.test.{ts,tsx}"],
-  },
-};
 
 function resolveDevProxyTarget(
   backendPort: string | undefined,
@@ -427,7 +444,11 @@ const configuredAllowedHosts = (process.env.T3CODE_DEV_ALLOWED_HOSTS ?? "")
   .filter((entry) => entry.length > 0);
 const allowedHosts = [".ts.net", ...configuredAllowedHosts];
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(async ({ command, mode }) => {
+  const compiledTestProject =
+    process.env.VITEST === "true" && namesCompiledTest !== false
+      ? await makeCompiledTestProject()
+      : undefined;
   // `vp dev` and `--built` dev pair this client with a server run from source, which reports the
   // manifest version. Only a production build is paired with a packed server.
   const configuredAppVersion =
@@ -459,8 +480,10 @@ export default defineConfig(({ command, mode }) => {
             ],
           }),
       tanstackRouter({ autoCodeSplitting: true }),
-      // Hashes each <T> and message template before React Compiler reads the file. Builds only until generaltranslation/gt#3093: it doubles dev start, and the runtime computes the same hashes.
-      { ...gtCompiler(), apply: "build" },
+      // Precompute before React Compiler, without loading GT's compiler in dev or tests (generaltranslation/gt#3093).
+      command === "build"
+        ? import("@generaltranslation/compiler").then(({ vite }) => vite())
+        : undefined,
       react({ compiler: true }),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
@@ -581,7 +604,7 @@ export default defineConfig(({ command, mode }) => {
     test: {
       projects: [
         ...(namesUnitTest === false ? [] : [defineProject(unitTestProject)]),
-        ...(namesCompiledTest === false ? [] : [defineProject(compiledTestProject)]),
+        ...(compiledTestProject ? [defineProject(compiledTestProject)] : []),
         ...(namesBrowserTest === false ? [] : [defineProject(browserTestProject)]),
       ],
     },

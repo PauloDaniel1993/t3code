@@ -34,11 +34,11 @@ import * as Stream from "effect/Stream";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import { validateFlowDefinition, flowDefinitionRevision } from "@t3tools/shared/flow";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Worker from "../orchestration-v2/EffectWorker.ts";
 import * as Registry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as Harness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as Harness from "../../testkit/ProviderReplayHarness.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Service from "./FlowService.ts";
 import * as Runtime from "./FlowRuntime.ts";
@@ -56,14 +56,14 @@ it.effect(
       const instanceId = ProviderInstanceId.make("codex");
       const modelSelection = { instanceId, model: "test-model" };
       let turns = 0;
-      const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+      const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
         instanceId,
         driver,
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: (input) =>
           Effect.gen(function* () {
-            const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+            const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
             const now = yield* DateTime.now;
             return {
               instanceId,
@@ -76,7 +76,7 @@ it.effect(
                 status: "ready",
                 cwd,
                 model: modelSelection.model,
-                capabilities: CodexProviderCapabilitiesV2,
+                capabilities: CodexProviderCapabilities,
                 createdAt: now,
                 updatedAt: now,
                 lastError: null,

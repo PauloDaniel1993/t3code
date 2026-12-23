@@ -2,7 +2,7 @@ import { randomUUID } from "../../lib/utils";
 import { useContext, useEffect, useRef, useState, type ContextType } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
-import { T, msg, useGT } from "gt-react";
+import { T, msg, useGT, useMessages } from "gt-react";
 import { Paperclip, X } from "lucide-react";
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -18,8 +18,8 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAssetUrls, resolveAssetUrl } from "../../assets/assetUrls";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { m } from "../../i18n/messages";
 import { isHeicImageFile, prepareImageForAttachment } from "../../lib/imageCompression";
+import type { MessageResolver } from "../../i18n/messages";
 import { uploadBytes } from "../../lib/attachmentByteUpload";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { attachmentEnvironment } from "../../state/attachments";
@@ -50,11 +50,12 @@ interface ImageJob {
 // Outside the component: React Compiler cannot lower try/finally or a throw inside try.
 async function uploadPromptImage(input: {
   readonly source: File;
+  readonly messages: MessageResolver;
   readonly environmentId: NonNullable<ContextType<typeof FlowModelContext>>["environmentId"];
   readonly signal: AbortSignal;
   readonly importUploaded: (attachmentId: string) => Promise<string>;
 }): Promise<{ readonly path: string } | { readonly error: string } | null> {
-  const { source, environmentId, signal } = input;
+  const { source, environmentId, signal, messages: m } = input;
   let attachmentId: string | null = null;
   try {
     let file = source;
@@ -150,6 +151,7 @@ function ImagePrompt({
   projectId,
 }: Props & NonNullable<ContextType<typeof FlowModelContext>>) {
   const gt = useGT();
+  const m = useMessages();
   const project = useAtomValue(environmentProjects.projectAtom({ environmentId, projectId }));
   const canImport = useAtomValue(flowEnvironment.importImage.permissionAtom(environmentId));
   const canUpload = useAtomValue(
@@ -222,6 +224,7 @@ function ImagePrompt({
       setPending((previous) => [...previous, { id, name: job.name, url: job.url, file: source }]);
       const outcome = await uploadPromptImage({
         source,
+        messages: m,
         environmentId,
         signal: job.controller.signal,
         importUploaded,

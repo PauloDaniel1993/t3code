@@ -47,6 +47,9 @@ const readParent = Effect.fn("ForkTaskAliases.readParent")(function* (
   const caller = yield* requireThreadScope(scope, "Task aliases");
   const threads = yield* ThreadManagement.ThreadManagementService;
   return yield* threads.getThreadRecords(caller.thread.threadId, fields, filter).pipe(
+    Effect.tapError((cause) =>
+      Effect.logDebug("Could not read the calling thread task settings", { cause }),
+    ),
     Effect.mapError(
       () =>
         new OrchestratorMcpFailure({

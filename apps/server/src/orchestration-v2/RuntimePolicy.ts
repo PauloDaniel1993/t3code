@@ -25,6 +25,7 @@ import {
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -111,15 +112,27 @@ export const RuntimePolicyV2Override = Schema.Struct({
 export type RuntimePolicyV2Override = typeof RuntimePolicyV2Override.Type;
 
 type WorkspaceScope = Pick<
-  ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  ProviderAdapter.ProviderAdapterRuntimePolicy,
   "cwd" | "additionalDirectories" | "workspace"
 >;
 
 function resolveSnapshotWorkspaceScope(input: Parameters<typeof resolveThreadWorkspace>[0]) {
   const workspace = resolveThreadWorkspace(input);
+  const extraRoots = workspaceAdditionalDirectories(workspace);
+  const folders = workspace.folders.flatMap(({ folder, effectivePath, isPrimary, checkoutRoot }) =>
+    isPrimary || effectivePath === null
+      ? []
+      : [
+          {
+            name: folder.name ?? effectivePath,
+            path: effectivePath,
+            isGitRepository: checkoutRoot != null,
+          },
+        ],
+  );
   return {
     cwd: workspace.primaryPath,
-    additionalDirectories: workspaceAdditionalDirectories(workspace),
+    ...(extraRoots.length === 0 ? {} : { workspace: { folders, extraRoots } }),
   };
 }
 
@@ -144,8 +157,9 @@ export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
+    readonly includeWorkspace?: boolean;
     readonly unavailableFolderPaths?: ReadonlyArray<string> | undefined;
-  }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
+  }) => Effect.Effect<ProviderAdapter.ProviderAdapterRuntimePolicy, RuntimePolicyV2Error>;
   readonly resolveWorkspace: (input: {
     readonly thread: Pick<
       OrchestrationV2AppThread,
@@ -162,7 +176,7 @@ export interface RuntimePolicyV2Shape {
     readonly threadId: ThreadId;
     readonly providerInstanceId: ProviderInstanceId;
     readonly scope: Pick<
-      ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+      ProviderAdapter.ProviderAdapterRuntimePolicy,
       "additionalDirectories" | "workspace"
     >;
   }) => Effect.Effect<void, ProviderWorkspaceFolderAccessError>;
@@ -250,18 +264,22 @@ export const layerFromProjectStore: Layer.Layer<
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
+  | AgentSourceControlEnvironment.AgentSourceControlEnvironment
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
+    const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
-    const resolveWorkspace: RuntimePolicyV2Shape["resolveWorkspace"] = Effect.fn(
-      "RuntimePolicyV2.resolveWorkspace",
-    )(function* (input) {
+    const resolveWorkspace = Effect.fn("RuntimePolicyV2.resolveWorkspace")(function* (
+      input: Parameters<RuntimePolicyV2Shape["resolveWorkspace"]>[0],
+      includeWorkspace = true,
+    ): Effect.fn.Return<WorkspaceScope | undefined, RuntimePolicyResolveError> {
       const project = yield* projects.get(input.thread.projectId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.mapError(
@@ -275,6 +293,7 @@ export const layerFromProjectStore: Layer.Layer<
       );
       const primaryPath = threadPrimaryPath(input.thread, project);
       if (primaryPath === null) return undefined;
+      if (!includeWorkspace) return { cwd: primaryPath };
       if (input.thread.workspaceFolders !== undefined || project?.workspaceFile != null) {
         return resolveSnapshotWorkspaceScope({
           thread: input.thread,
@@ -296,7 +315,6 @@ export const layerFromProjectStore: Layer.Layer<
         );
       return {
         cwd: primaryPath,
-        additionalDirectories: [],
         ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
       };
     });
@@ -309,11 +327,14 @@ export const layerFromProjectStore: Layer.Layer<
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        const scope = yield* resolveWorkspace({
-          thread: input.thread,
-          providerInstanceId: input.modelSelection.instanceId,
-          unavailableFolderPaths: input.unavailableFolderPaths,
-        });
+        const scope = yield* resolveWorkspace(
+          {
+            thread: input.thread,
+            providerInstanceId: input.modelSelection.instanceId,
+            unavailableFolderPaths: input.unavailableFolderPaths,
+          },
+          input.includeWorkspace !== false,
+        );
         if (scope === undefined) {
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
@@ -321,11 +342,35 @@ export const layerFromProjectStore: Layer.Layer<
             cause: "Project not found.",
           });
         }
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          ...scope,
+        const policy = {
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
+          cwd: scope.cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+        };
+        if (input.includeWorkspace === false)
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);
+        // A GitHub token set on the provider instance itself names who that agent is.
+        const readEnvironment = serverSettings.getSettings.pipe(
+          Effect.map((settings) =>
+            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
+              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+            ),
+          ),
+          Effect.orElseSucceed(() => false),
+          Effect.flatMap((instanceSetsToken) =>
+            instanceSetsToken
+              ? Effect.succeed({})
+              : scope.cwd === null
+                ? Effect.succeed({})
+                : agentEnvironment.forCheckout(scope.cwd),
+          ),
+        );
+        const environment = yield* readEnvironment;
+        return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          ...policy,
+          ...scope,
+          ...(Object.keys(environment).length === 0 ? {} : { environment }),
         });
       }),
       requireWorkspaceFolderAccess: Effect.fn("RuntimePolicyV2.requireWorkspaceFolderAccess")(
@@ -366,7 +411,7 @@ export function layerWithOverride(
         resolve: (input) =>
           base.resolve(input).pipe(
             Effect.map((policy) =>
-              ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              ProviderAdapter.ProviderAdapterRuntimePolicy.make({
                 ...policy,
                 ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined

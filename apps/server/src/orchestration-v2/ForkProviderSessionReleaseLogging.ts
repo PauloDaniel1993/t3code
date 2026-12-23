@@ -6,11 +6,11 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 
-import type { ProviderAdapterV2SessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
 
 export interface IdleSessionReleaseCandidate {
-  readonly runtime: Pick<ProviderAdapterV2SessionRuntime, "instanceId" | "driver"> & {
-    readonly providerSession: Pick<ProviderAdapterV2SessionRuntime["providerSession"], "status">;
+  readonly runtime: Pick<ProviderAdapterSessionRuntime, "instanceId" | "driver"> & {
+    readonly providerSession: Pick<ProviderAdapterSessionRuntime["providerSession"], "status">;
   };
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly busyTurns: ReadonlySet<string>;

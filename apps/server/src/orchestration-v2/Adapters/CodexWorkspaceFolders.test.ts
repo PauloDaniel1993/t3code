@@ -10,19 +10,19 @@ import {
   ThreadId,
   type ModelSelection,
 } from "@t3tools/contracts";
-import * as CodexClient from "effect-codex-app-server/client";
-import * as CodexReplay from "effect-codex-app-server/replay";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { buildWorkspaceFolderInventory } from "@t3tools/provider-core/server/workspaceFolderInventory";
-import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { decideProviderSessionTransition } from "../ProviderSessionTransitionPolicy.ts";
-import { buildCodexTurnStartParams, makeCodexAdapterV2 } from "./CodexAdapterV2.ts";
-import { makeReplayServerConfig } from "./CodexAdapterV2.testkit.ts";
+import { buildCodexTurnStartParams, makeCodexAdapter } from "./CodexAdapter.ts";
+import { makeReplayServerConfig } from "../../../testkit/ProviderReplayHarness.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import { makeFakeCodexClient } from "./CodexFakeClient.ts";
 
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -30,14 +30,14 @@ const modelSelection = {
 } satisfies ModelSelection;
 const settings = Schema.decodeSync(CodexSettings)({});
 
-const policy = ProviderAdapterV2RuntimePolicy.make({
+const policy = {
   runtimeMode: "auto-accept-edits",
   interactionMode: "default",
   cwd: "/workspace/primary",
   additionalDirectories: ["/workspace/second", "/workspace/third"],
-});
+} satisfies ProviderAdapterRuntimePolicy;
 
-const build = (runtimePolicy: ProviderAdapterV2RuntimePolicy, hasT3Mcp = false) =>
+const build = (runtimePolicy: ProviderAdapterRuntimePolicy, hasT3Mcp = false) =>
   buildCodexTurnStartParams({
     nativeThreadId: "native-workspace-folders",
     codexInput: [{ type: "text", text: "work in the workspace" }],
@@ -49,7 +49,8 @@ const build = (runtimePolicy: ProviderAdapterV2RuntimePolicy, hasT3Mcp = false) 
 describe("Codex workspace folders", () => {
   it.effect("records the session scope so a model change reuses it and reopening clears it", () =>
     Effect.gen(function* () {
-      const adapter = yield* makeCodexAdapterV2({
+      const { client } = yield* makeFakeCodexClient();
+      const adapter = yield* makeCodexAdapter({
         digest: yield* Digest.Digest,
         instanceId: modelSelection.instanceId,
         settings,
@@ -57,25 +58,10 @@ describe("Codex workspace folders", () => {
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
         serverConfig: yield* makeReplayServerConfig("workspace-folder-scope"),
-        clientFactory: {
-          open: () =>
-            Layer.build(
-              CodexReplay.layerReplay({
-                provider: "codex",
-                protocol: "codex.app-server",
-                version: "0.161.0",
-                scenario: "workspace-folder-scope",
-                entries: [],
-              }),
-            ).pipe(
-              Effect.flatMap((context) =>
-                Effect.service(CodexClient.CodexAppServerClient).pipe(Effect.provide(context)),
-              ),
-              Effect.orDie,
-            ),
-        },
+        sampleUsage: { record: () => Effect.void },
+        clientFactory: { open: () => Effect.succeed(client) },
       });
-      const open = (runtimePolicy: ProviderAdapterV2RuntimePolicy, suffix: string) =>
+      const open = (runtimePolicy: ProviderAdapterRuntimePolicy, suffix: string) =>
         adapter.openSession({
           threadId: ThreadId.make("thread:workspace-folder-scope"),
           providerSessionId: ProviderSessionId.make(
@@ -113,9 +99,11 @@ describe("Codex workspace folders", () => {
       assert.deepEqual(cleared.providerSession.additionalDirectories, []);
     }).pipe(
       Effect.provide(
-        Layer.merge(IdAllocator.layer, McpProviderSessions.layer).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ServerSettings.layerTest(),
+        ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
       ),
     ),
   );

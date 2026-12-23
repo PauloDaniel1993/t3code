@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - Integration tests only open databases they create.
+import { BUILD_MIGRATION_HEAD } from "./Migrations.ts";
+// oxlint-disable effecttsgo/node-builtin-import -- Integration tests only open databases they create.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";
@@ -57,10 +58,22 @@ describe("physical maintenance", () => {
     const db = new NodeSqlite.DatabaseSync(databasePath);
     try {
       const insert = db.prepare(`INSERT INTO orchestration_v2_projection_messages
-        (rowid, message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
-        VALUES (?, ?, 'search-thread', 'user', 0, '2026-10-01', '2026-10-01', ?)`);
-      insert.run(101, "discarded", JSON.stringify({ text: "discarded", createdBy: "user" }));
-      insert.run(202, "kept", JSON.stringify({ text: "search needle", createdBy: "user" }));
+        (rowid, message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text, cjk_bigrams)
+        VALUES (?, ?, 'search-thread', 'user', 0, '2026-10-01', '2026-10-01', ?, ?, ?)`);
+      insert.run(
+        101,
+        "discarded",
+        JSON.stringify({ text: "discarded", createdBy: "user" }),
+        null,
+        null,
+      );
+      insert.run(
+        202,
+        "kept",
+        JSON.stringify({ text: "raw", createdBy: "user" }),
+        "search needle",
+        "\u65e5\u672c",
+      );
       db.exec("DELETE FROM orchestration_v2_projection_messages WHERE message_id = 'discarded'");
     } finally {
       db.close();
@@ -71,14 +84,19 @@ describe("physical maintenance", () => {
       const compacted = new NodeSqlite.DatabaseSync(path, { readOnly: true });
       try {
         expect(fingerprintDatabase(compacted)).toBe(before);
-        expect(
-          compacted
-            .prepare(`SELECT message_id
-          FROM orchestration_v2_message_search AS search
-          JOIN orchestration_v2_projection_messages AS messages ON messages.rowid = search.rowid
-          WHERE orchestration_v2_message_search MATCH 'needle'`)
-            .all(),
-        ).toEqual([{ message_id: "kept" }]);
+        for (const [table, query] of [
+          ["orchestration_v2_message_search", "needle"],
+          ["orchestration_v2_message_cjk_search", "日本"],
+        ] as const) {
+          expect(
+            compacted
+              .prepare(`SELECT message_id
+                FROM ${table} AS search
+                JOIN orchestration_v2_projection_messages AS messages ON messages.rowid = search.rowid
+                WHERE ${table} MATCH ?`)
+              .all(query),
+          ).toEqual([{ message_id: "kept" }]);
+        }
       } finally {
         compacted.close();
       }
@@ -102,7 +120,7 @@ describe("physical maintenance", () => {
         "original-moved",
       );
       expect(db.prepare("SELECT count(*) AS count FROM effect_sql_migrations").get()?.count).toBe(
-        69,
+        BUILD_MIGRATION_HEAD,
       );
     } finally {
       db.close();
