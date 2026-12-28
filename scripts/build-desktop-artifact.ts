@@ -1095,7 +1095,7 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
 
 export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;
 // The limit keeps NSIS installs fast. Local-identity builds are copied as a folder, and the fork's server splits into more cached chunks.
-const LOCAL_IDENTITY_WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 160;
+const LOCAL_IDENTITY_WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 400;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
