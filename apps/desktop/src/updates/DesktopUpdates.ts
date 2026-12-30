@@ -1312,7 +1312,8 @@ export const make = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.
-    if (!(yield* alwaysOn.isAlwaysOn())) {
+    // A fork build is meant to have each push ready to install, wherever it runs.
+    if (!environment.isLocalIdentity && !(yield* alwaysOn.isAlwaysOn())) {
       yield* logUpdaterInfo("skipping background download on a machine that is not always on", {
         version: state.availableVersion,
       });

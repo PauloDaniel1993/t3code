@@ -3,7 +3,8 @@
 Every push to `dev`, including a force-push after a rebase, runs
 `.github/workflows/fork-desktop-release.yml`. It builds the Windows installer for `T3 v2.local` and
 publishes it as a prerelease on the fork. Installed copies find it within about five minutes,
-download it, and show the usual update button. Nothing installs until you press it.
+download it unless the network is metered, and show the usual update button. Nothing installs until
+you press it.
 
 ## Setup
 
