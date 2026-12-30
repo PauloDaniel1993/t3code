@@ -475,6 +475,8 @@ export interface AcpApprovalPresentation {
 export interface AcpAdapterFlavor {
   /** Kimi installs workspace roots only on session/new, so changed scopes need T3 history handoff. */
   readonly workspaceDirectoriesOnNewSessionOnly?: boolean;
+  /** Copilot fixes workspace roots when its process starts, so a changed scope replaces the process. */
+  readonly workspaceDirectoriesAtLaunch?: boolean;
   readonly buildAttachmentPrompt?: (input: {
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -11825,6 +11827,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             }
             latestRuntimePolicy = turnInput.runtimePolicy;
             const requestedSessionId = yield* nativeThreadId(driver, turnInput.providerThread);
+            if (scopeChanged && flavor.workspaceDirectoriesAtLaunch === true) {
+              yield* Ref.set(runtimeRestartRequired, true);
+            }
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
@@ -12891,6 +12896,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   const restorePreviousItemIdentity = Effect.sync(() => {
                     itemIdentityVersion = previousItemIdentityVersion;
                   });
+                  if (scopeChanged && flavor.workspaceDirectoriesAtLaunch === true) {
+                    yield* Ref.set(runtimeRestartRequired, true);
+                  }
                   const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
                     targetThreadId,
                   ).pipe(Effect.tapError(() => restorePreviousItemIdentity));

@@ -53,6 +53,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
 
+const decodeArgs = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeRegistrySettings = Schema.decodeUnknownEffect(AcpRegistryDriver.configSchema);
 const layerTest = Layer.mergeAll(
   DocumentText.layer,
@@ -922,6 +923,70 @@ describe("AcpRegistryAdapter", () => {
           .turnItems()
           .some((i) => i.type === "dynamic_tool" && i.nativeItemRef?.nativeId === "agent-1"),
       );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("launches only Copilot with the thread's other folders", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-copilot-args-" });
+      const log = path.join(directory, "args.json");
+      const extraRoots = [path.join(directory, "second repo"), path.join(directory, "third")];
+      const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+      const launch = Effect.fn("launch")(function* (config: Record<string, unknown>) {
+        const instanceId = ProviderInstanceId.make("acp-registry-launch-args");
+        const adapter = yield* makeAcpRegistryAdapter({
+          selfInvocation: yield* resolveSelfInvocation(),
+          instanceId,
+          settings: yield* decodeRegistrySettings(config),
+          environment: {},
+        }).pipe(
+          Effect.provideService(
+            AcpRegistrySupport.AcpRegistryCatalog,
+            AcpRegistrySupport.AcpRegistryCatalog.of({
+              ...catalog,
+              resolve: () =>
+                Effect.succeed({
+                  distribution: "local" as const,
+                  spawn: {
+                    command: process.execPath,
+                    // Records its arguments and exits, so the session never opens.
+                    args: [
+                      "-e",
+                      "require('node:fs').writeFileSync(process.env.ARGS_LOG, JSON.stringify(process.argv.slice(1)))",
+                      "--",
+                      "--acp",
+                    ],
+                    env: { ARGS_LOG: log },
+                  },
+                }),
+            }),
+          ),
+        );
+        yield* AdapterHarness.open(adapter, {
+          cwd: directory,
+          runtimePolicy: { additionalDirectories: extraRoots },
+        }).pipe(Effect.flip);
+        const capabilities = yield* adapter.getCapabilities();
+        return {
+          args: decodeArgs(yield* fileSystem.readFileString(log)),
+          access: capabilities.runtimePolicy.workspaceFolderAccess,
+        };
+      });
+      const copilot = {
+        args: ["--acp", "--add-dir", extraRoots[0]!, "--add-dir", extraRoots[1]!],
+        access: "supported" as const,
+      };
+      assert.deepEqual(yield* launch({ agentId: "github-copilot-cli" }), copilot);
+      assert.deepEqual(
+        yield* launch({ source: "local", commandPath: "/opt/bin/copilot" }),
+        copilot,
+      );
+      assert.deepEqual(yield* launch({ agentId: "gemini" }), {
+        args: ["--acp"],
+        access: "unverified",
+      });
     }).pipe(Effect.provide(layerTest)),
   );
 

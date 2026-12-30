@@ -1,4 +1,5 @@
 import { WORKSPACE_FOLDER_ACCESS } from "@t3tools/provider-core/server/workspaceFolderAccess";
+import { isCopilotAgent } from "./copilotAcp.ts";
 import {
   officialAcpRegistryIconUrlForAgentId,
   ProviderDriverKind,
@@ -336,7 +337,9 @@ function baseSnapshot(
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     ...(iconUrl ? { iconUrl } : {}),
     continuation: { groupKey: input.continuationKey },
-    workspaceFolderAccess: WORKSPACE_FOLDER_ACCESS.acpRegistry,
+    workspaceFolderAccess: isCopilotAgent(input.settings)
+      ? WORKSPACE_FOLDER_ACCESS.copilot
+      : WORKSPACE_FOLDER_ACCESS.acpRegistry,
     enabled: input.settings.enabled,
     installed: input.installed,
     version: input.version,

@@ -8,6 +8,22 @@ import type {
   AcpAdapterSubagentUpdate,
 } from "@t3tools/provider-acp/server/adapter";
 
+import type { AcpRegistrySettings } from "../settings.ts";
+
+/** Local installs launch the `copilot` binary directly with no registry id. */
+export function isCopilotAgent(
+  settings: Pick<AcpRegistrySettings, "source" | "agentId" | "commandPath">,
+): boolean {
+  return settings.source === "local"
+    ? /^copilot(\.exe|\.cmd)?$/i.test(settings.commandPath.split(/[\\/]/).pop() ?? "")
+    : settings.agentId === "github-copilot-cli";
+}
+
+/** Copilot (1.0.129) has no ACP field for extra folders; its process takes them at launch. */
+export function copilotWorkspaceArgs(extraRoots: ReadonlyArray<string>): ReadonlyArray<string> {
+  return extraRoots.flatMap((root) => ["--add-dir", root]);
+}
+
 // The opt-in raw feed identifies each chunk by the preceding assistant.*_delta task call id.
 
 const COPILOT_META_KEY = "github.com/copilot";

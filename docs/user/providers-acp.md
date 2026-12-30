@@ -50,6 +50,7 @@ Checkpoint rollback restores workspace files as usual. Because ACP agents cannot
 
 ## Multi-root projects
 
-Choose Codex or Claude for [multi-root threads](./project-settings.md#vs-code-workspace-files) that
-reach outside their primary folder. ACP Registry agents can run threads whose workspace folders are all
-inside the primary folder.
+GitHub Copilot can read and edit every available folder of a
+[multi-root thread](./project-settings.md#vs-code-workspace-files). It also trusts the skills and
+agents in those folders' `.github` directories. Other ACP Registry agents can run threads whose
+workspace folders are all inside the primary folder; choose Codex, Claude or Copilot for the rest.

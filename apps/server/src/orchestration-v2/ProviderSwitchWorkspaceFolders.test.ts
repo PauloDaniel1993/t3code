@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  MessageId,
   type ModelSelection,
   PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE,
   ProjectId,
@@ -168,6 +169,90 @@ it.layer(testLayer)("provider switches on a thread spanning workspace folders", 
         yield* fs.remove(lib, { recursive: true });
         yield* switchTo("one-folder", unverified);
         assert.equal(yield* currentInstance, unverified);
+      }),
+  );
+
+  it.effect.each(["legacy", "tracked"] as const)(
+    "delegates only to a provider that reaches all %s folders",
+    (kind) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-delegate-folders-" });
+        const app = path.join(root, "app");
+        const lib = kind === "tracked" ? app + "-lib" : path.join(root, "lib");
+        yield* fs.makeDirectory(app);
+        yield* fs.makeDirectory(lib);
+        const threadId = ThreadId.make("thread:delegate-folders:" + kind);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:delegate-folders:" + kind),
+          threadId,
+          projectId: ProjectId.make("project:delegate-folders"),
+          title: "Delegate",
+          modelSelection: selection(supported),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: kind === "tracked" ? app : null,
+          ...(kind === "legacy"
+            ? {
+                workspaceFolders: [
+                  { path: app, name: "app", label: "app", checkoutRoot: null },
+                  { path: lib, name: "lib", label: "lib", checkoutRoot: null },
+                ],
+              }
+            : {}),
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start:delegate-folders:" + kind),
+          threadId,
+          messageId: MessageId.make("message:delegate-folders:" + kind),
+          text: "Delegate the research",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const parentRun = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+        const delegate = (name: string, instanceId: ProviderInstanceId) =>
+          orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(`delegate:${kind}:${name}`),
+            parentThreadId: threadId,
+            parentRunId: parentRun.id,
+            parentNodeId: parentRun.rootNodeId!,
+            task: "Research the sources",
+            completionWake: "settled_only",
+            modelSelection: selection(instanceId),
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+        const taskProviders = projections
+          .getThreadProjection(threadId)
+          .pipe(Effect.map(({ subagents }) => subagents.map((task) => task.providerInstanceId)));
+
+        const refused = yield* delegate("unverified", unverified).pipe(Effect.flip);
+        assert.equal(
+          userFacingDispatchErrorMessage(refused),
+          PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE,
+        );
+        assert.deepEqual(yield* taskProviders, []);
+
+        yield* delegate("supported", supported);
+        assert.deepEqual(yield* taskProviders, [supported]);
+
+        // Once the other folder is gone, the scope is one folder and any provider runs it.
+        yield* fs.remove(lib, { recursive: true });
+        yield* delegate("one-folder", unverified);
+        assert.sameMembers([...(yield* taskProviders)], [supported, unverified]);
       }),
   );
 });

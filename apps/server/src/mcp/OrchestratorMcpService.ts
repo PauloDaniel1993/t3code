@@ -1,6 +1,7 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
+  PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -326,6 +327,16 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
     case "ThreadManagementProviderInstanceDisabledError":
       return failure("invalid_request", error.message);
   }
+}
+
+/** Names the providers that would be accepted, since the agent can't see folder access elsewhere. */
+function workspaceFolderRefusal(providers: ReadonlyArray<ServerProvider>): string {
+  const supported = providers
+    .filter((provider) => provider.enabled && provider.workspaceFolderAccess === "supported")
+    .map((provider) => provider.instanceId);
+  return supported.length === 0
+    ? PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE
+    : `${PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE} Supported here: ${supported.join(", ")}.`;
 }
 
 // Without a reason, a Stop reads as the user's (see RUN_STOPPED_BY_USER_REASON).
@@ -3543,14 +3554,17 @@ const make = Effect.gen(function* () {
               completionWake: input.mode === "wait" ? "settled_only" : "always",
             })
             .pipe(
-              Effect.mapError((error) =>
-                error._tag === "ThreadManagementProviderInstanceDisabledError"
-                  ? threadManagementFailure(error)
+              Effect.mapError((error) => {
+                if (error._tag === "ThreadManagementProviderInstanceDisabledError")
+                  return threadManagementFailure(error);
+                const message = userFacingDispatchErrorMessage(error);
+                return message === PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE
+                  ? failure("invalid_request", workspaceFolderRefusal(providers))
                   : failure(
                       "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-              ),
+                      `Unable to create delegated task: ${message ?? errorMessage(error)}`,
+                    );
+              }),
             );
           const taskEvent = result.storedEvents.find(
             (stored) =>

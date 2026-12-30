@@ -264,6 +264,7 @@ import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   isRuntimePolicyAboveCeilingError,
+  probeUnavailableFolderPaths,
   RuntimePolicyV2,
   workspaceScopeAtBinding,
 } from "./RuntimePolicy.ts";
@@ -12033,6 +12034,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
       };
+      // Refuse before the child exists, so the agent can pick another provider. A task folder's
+      // tracked folders are only known once launch preparation plans it, which checks them there.
+      if (command.workspaceStrategy === undefined || childThread.workspaceFolders !== undefined) {
+        yield* Effect.gen(function* () {
+          const providerInstanceId = command.modelSelection.instanceId;
+          const scope = yield* runtimePolicy.resolveWorkspace({
+            thread: childThread,
+            providerInstanceId,
+            unavailableFolderPaths: yield* probeUnavailableFolderPaths(childThread).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
+          });
+          if (scope === undefined) return;
+          yield* runtimePolicy.requireWorkspaceFolderAccess({
+            threadId: command.parentThreadId,
+            providerInstanceId,
+            scope,
+          });
+        }).pipe(mapDispatchError(command));
+      }
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,
         threadId: command.parentThreadId,

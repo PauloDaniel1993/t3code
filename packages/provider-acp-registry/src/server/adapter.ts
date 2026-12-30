@@ -14,7 +14,9 @@ import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import { extractAcpSubagentSessionEvent } from "./subagentSessions.ts";
 import {
   copilotClientCapabilitiesMeta,
+  copilotWorkspaceArgs,
   extractCopilotSubagentUpdate,
+  isCopilotAgent,
   isCopilotLostSessionError,
   makeCopilotSubagentRouting,
 } from "./copilotAcp.ts";
@@ -158,16 +160,19 @@ function makeAcpRegistryRuntime(
               }),
           ),
         );
+      const spawn = isCopilotAgent(options.settings)
+        ? {
+            ...resolved.spawn,
+            args: [...resolved.spawn.args, ...copilotWorkspaceArgs(input.extraRoots ?? [])],
+          }
+        : resolved.spawn;
       return yield* AcpSessionRuntime.make({
         ...runtimeInput,
         clientCapabilities: { ...runtimeInput.clientCapabilities, plan: {} },
         spawn:
           processEnvironment === undefined
-            ? resolved.spawn
-            : {
-                ...resolved.spawn,
-                env: { ...resolved.spawn.env, ...processEnvironment },
-              },
+            ? spawn
+            : { ...spawn, env: { ...spawn.env, ...processEnvironment } },
         ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
         customModels: readCustomModelEntries(options.settings.customModels).map(
           (entry) => entry.slug,
@@ -206,11 +211,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
       /^opencode(?:-v2)?(\.exe|\.cmd)?$/i.test(
         options.settings.commandPath.split(/[\\/]/).pop() ?? "",
       ));
-  // Local installs launch the `copilot` binary directly with no registry id.
-  const isCopilot =
-    registryAgentId === "github-copilot-cli" ||
-    (options.settings.source === "local" &&
-      /^copilot(\.exe|\.cmd)?$/i.test(options.settings.commandPath.split(/[\\/]/).pop() ?? ""));
+  const isCopilot = isCopilotAgent(options.settings);
   const isKimi =
     registryAgentId === "kimi-code" ||
     (options.settings.source === "local" &&
@@ -267,7 +268,9 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
         : {}),
       runtimePolicy: {
         ...AcpProviderCapabilities.runtimePolicy,
-        workspaceFolderAccess: WORKSPACE_FOLDER_ACCESS.acpRegistry,
+        workspaceFolderAccess: isCopilot
+          ? WORKSPACE_FOLDER_ACCESS.copilot
+          : WORKSPACE_FOLDER_ACCESS.acpRegistry,
       },
     },
     customModels: readCustomModelEntries(options.settings.customModels).map((entry) => entry.slug),
@@ -333,6 +336,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
       : {
           clientCapabilitiesMeta: copilotClientCapabilitiesMeta,
           deferMcpTools: true,
+          workspaceDirectoriesAtLaunch: true,
           registerExtensions: copilotRouting.registerExtensions,
           normalizeSessionUpdate: copilotRouting.normalizeSessionUpdate,
           extractSubagentUpdate: extractCopilotSubagentUpdate,

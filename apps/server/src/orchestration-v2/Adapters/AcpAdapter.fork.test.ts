@@ -279,4 +279,64 @@ it.layer(AdapterHarness.testLayer())("ACP workspace session lifecycle", (it) => 
       assert.notInclude(JSON.stringify(prompts[1]?.payload), "<workspace_folders>");
     }),
   );
+
+  it.effect("replaces the process when folders fixed at launch change", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const fixture = yield* path.fromFileUrl(
+        new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+      );
+      const launches: ReadonlyArray<string>[] = [];
+      const loads: string[] = [];
+      const adapter = yield* makeAcpAdapter({
+        instanceId: ProviderInstanceId.make("acp-launch-folders"),
+        selfInvocation: yield* resolveSelfInvocation(),
+        nativeLogging: () => ({
+          requestLogger: (event) =>
+            Effect.sync(() => {
+              if (event.status === "started" && event.method === "session/load") {
+                loads.push(event.method);
+              }
+            }),
+        }),
+        flavor: {
+          driver: ProviderDriverKind.make("acp-launch-folders"),
+          capabilities: AcpProviderCapabilities,
+          workspaceDirectoriesAtLaunch: true,
+          makeRuntime: (input) => {
+            launches.push(input.extraRoots ?? []);
+            return AcpSessionRuntime.make({
+              ...input,
+              spawn: {
+                command: process.execPath,
+                args: [fixture],
+                env: { T3_ACP_SESSION_LIFECYCLE: "1" },
+              },
+            });
+          },
+        },
+      });
+      const folders = (...names: ReadonlyArray<string>) => ({
+        additionalDirectories: names.map((name) => path.join(cwd, name)),
+      });
+      const h = yield* AdapterHarness.open(adapter, {
+        cwd,
+        model: "default",
+        runtimePolicy: folders("a"),
+      });
+      const thread = yield* h.ensureThread();
+      yield* thread.turn("Use the first folder");
+      yield* thread.turn("Same folders");
+      assert.lengthOf(launches, 1);
+      yield* thread.turn("Use both folders", { runtimePolicy: folders("a", "b") });
+      yield* thread.resume({ runtimePolicy: folders("b") });
+      assert.deepEqual(
+        launches,
+        [folders("a"), folders("a", "b"), folders("b")].map((f) => f.additionalDirectories),
+      );
+      // Each new process continues the conversation instead of starting over.
+      assert.lengthOf(loads, 2);
+    }),
+  );
 });

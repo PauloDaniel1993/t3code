@@ -2,7 +2,9 @@ import * as WorkspaceFolderFiles from "../workspace/WorkspaceFolderFiles.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ProviderWorkspaceFolderAccessError } from "../orchestration-v2/RuntimePolicy.ts";
 import {
+  PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -3696,6 +3698,73 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         }
       }),
   );
+
+  it.effect("names the providers that can take a task spanning workspace folders", () => {
+    const supportedInstanceId = ProviderInstanceId.make("codex-supported");
+    return Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const error = yield* service
+        .delegateTask(scope, {
+          task: "Summarize the diff.",
+          target: { providerInstanceId: codexInstanceId },
+          mode: "async",
+          clientRequestId: "delegate-workspace-folders",
+        })
+        .pipe(Effect.flip);
+      assert.equal(error.code, "invalid_request");
+      assert.equal(
+        error.message,
+        `${PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE} Supported here: ${supportedInstanceId}.`,
+      );
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorMcp({
+          providers: [
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+            {
+              ...providerSnapshot({
+                instanceId: supportedInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+              }),
+              workspaceFolderAccess: "supported",
+            },
+            {
+              ...providerSnapshot({
+                instanceId: ProviderInstanceId.make("codex-disabled"),
+                driver: ProviderDriverKind.make("codex"),
+                enabled: false,
+              }),
+              workspaceFolderAccess: "supported",
+            },
+          ],
+          adapterInstanceIds: [codexInstanceId, supportedInstanceId],
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              hasReceipt: () => Effect.succeed(false),
+              assertProviderInstanceEnabled: () => Effect.void,
+              isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+              getThreadRecords: () => Effect.succeed(parentProjection([])),
+              dispatch: (command) =>
+                Effect.fail(
+                  new Orchestrator.OrchestratorDispatchError({
+                    commandId: command.commandId,
+                    commandType: command.type,
+                    cause: new ProviderWorkspaceFolderAccessError({
+                      threadId: parentThreadId,
+                      providerInstanceId: codexInstanceId,
+                    }),
+                  }),
+                ),
+            }),
+        }),
+      ),
+    );
+  });
 
   describe("scheduled tasks at modes above the caller's", () => {
     const projectId = ProjectId.make("project:scheduled");

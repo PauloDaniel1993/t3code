@@ -54,8 +54,8 @@ Each thread keeps its folder list until you move it to a different workspace. Re
 or unlinking leaves existing thread lists in place. A turn skips an unavailable secondary folder
 until it returns. If the primary folder is missing, new threads and turns wait for it.
 
-Agents start in the primary folder. Codex and Claude can also access available folders outside
-it. Other providers are available when all available folders are inside the primary folder.
+Agents start in the primary folder. Codex, Claude and GitHub Copilot can also access available folders
+outside it. Other providers are available when all available folders are inside the primary folder.
 See [threads in multi-root projects](./thread-sidebar.md#threads-in-multi-root-projects) for
 worktrees and per-folder controls.
 
