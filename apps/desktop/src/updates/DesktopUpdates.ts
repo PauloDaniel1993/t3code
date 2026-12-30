@@ -46,6 +46,7 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import { backUpLocalDatabase } from "./localDatabaseBackup.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
@@ -71,6 +72,8 @@ const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
 const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
 const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
+// Fork builds release on every push to dev, and one install checks them.
+const LOCAL_IDENTITY_AUTO_UPDATE_POLL_INTERVAL = "5 minutes";
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
 const DOWNLOAD_RETRY_DELAY_MS = 24 * 60 * 60_000;
 const DOWNLOAD_HISTORY_LIMIT = 8;
@@ -1156,6 +1159,12 @@ export const make = Effect.gen(function* () {
             yield* handleUpdaterError(preparation.error.value);
             return { accepted: true, completed: false, failed: true };
           }
+          if (environment.isLocalIdentity) {
+            yield* backUpLocalDatabase.pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+            );
+          }
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
             isForceRunAfter: true,
@@ -1163,6 +1172,16 @@ export const make = Effect.gen(function* () {
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({
+            DesktopUpdateDatabaseBackupError: Effect.fn("desktop.updates.handleBackupFailure")(
+              function* (error) {
+                yield* recoverFailedInstall(error.message);
+                yield* logUpdaterError(error.message, {
+                  errorTag: error._tag,
+                  cause: describeUpdateErrorCause(error.cause),
+                });
+                return { accepted: true, completed: false, failed: true };
+              },
+            ),
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
                 yield* recoverFailedInstall(error.message);
@@ -1332,7 +1351,11 @@ export const make = Effect.gen(function* () {
       Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(Effect.andThen(poll)),
     );
     yield* forkPoller("poll", (poll) =>
-      Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(Effect.andThen(poll), Effect.forever),
+      Effect.sleep(
+        environment.isLocalIdentity
+          ? LOCAL_IDENTITY_AUTO_UPDATE_POLL_INTERVAL
+          : AUTO_UPDATE_POLL_INTERVAL,
+      ).pipe(Effect.andThen(poll), Effect.forever),
     );
     // A machine that slept through releases checks when it wakes, not at the next interval.
     const resumes = yield* Queue.sliding<void>(1);

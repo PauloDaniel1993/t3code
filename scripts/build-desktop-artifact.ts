@@ -2873,6 +2873,7 @@ export function resolveDesktopRuntimeDependencies(
 
 export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
   updateChannel: "latest" | "nightly",
+  localIdentity = false,
 ) {
   const env = yield* Config.all({
     updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
@@ -2880,7 +2881,8 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   });
   const rawRepo = (
     Option.getOrUndefined(env.updateRepository)?.trim() ||
-    Option.getOrUndefined(env.githubRepository)?.trim() ||
+    // A local build updates only from a repository named for it, never from the one CI runs in.
+    (localIdentity ? undefined : Option.getOrUndefined(env.githubRepository)?.trim()) ||
     ""
   ).trim();
   if (!rawRepo) return undefined;
@@ -3016,11 +3018,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!localIdentity && !isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+  if (!isDesktopPreviewVersion(version)) {
+    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel, localIdentity);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
-    } else if (mockUpdates) {
+    } else if (mockUpdates && !localIdentity) {
       buildConfig.publish = [
         {
           provider: "generic",
