@@ -6,6 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as References from "effect/References";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -918,6 +919,73 @@ describe("DesktopUpdates", () => {
         assert.deepEqual(starts, [wsl.id]);
         assert.isFalse((yield* primary.snapshot).desiredRunning);
         assert.isTrue((yield* wsl.snapshot).desiredRunning);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("a fork build checks every five minutes and backs up its database to install", () => {
+    const harness = makeHarness({
+      localIdentity: true,
+      stopBackend: Effect.sync(() => harness.installSteps.push("stopBackend")),
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("15 seconds");
+        assert.equal(harness.checkCount(), 1);
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(harness.checkCount(), 2);
+
+        assert.isTrue((yield* updates.install).accepted);
+        assert.deepEqual(harness.installSteps.toSorted(), [
+          "closeSshTunnels",
+          "copy statev2.sqlite",
+          "copy statev2.sqlite-wal",
+          "quitAndInstall",
+          "stopBackend",
+        ]);
+        assert.isBelow(
+          harness.installSteps.indexOf("stopBackend"),
+          harness.installSteps.indexOf("copy statev2.sqlite"),
+        );
+        assert.equal(harness.installSteps.at(-1), "quitAndInstall");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("a fork build keeps running when its database cannot be backed up", () => {
+    const harness = makeHarness({
+      localIdentity: true,
+      copyFile: Effect.fail(
+        PlatformError.systemError({
+          module: "FileSystem",
+          method: "copyFile",
+          _tag: "Unknown",
+          description: "no space left on device",
+        }),
+      ),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const desktopState = yield* DesktopState.DesktopState;
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        const result = yield* updates.install;
+        assert.isTrue(result.accepted);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.equal(harness.installSteps.at(-1), "startBackend");
+        assert.isFalse(yield* Ref.get(desktopState.quitting));
+        const state = yield* updates.getState;
+        assert.equal(state.errorContext, "install");
+        assert.include(state.message ?? "", "could not be backed up");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

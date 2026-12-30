@@ -87,7 +87,9 @@ export function applyInstalledDesktopBootstrap(
   delete input.env.T3CODE_LOCAL_BOOTSTRAP_VERSION;
   input.env.T3CODE_DESKTOP_DISPLAY_NAME = LOCAL_DESKTOP_IDENTITY.productName;
   input.env.T3CODE_DESKTOP_APP_USER_MODEL_ID = LOCAL_DESKTOP_IDENTITY.appId;
-  input.env.T3CODE_DISABLE_AUTO_UPDATE = "true";
+  // Only a build packaged with the fork's own feed can update; without one the updater stays off.
+  // Launchers of older installs and shells inside alpha.local still export this.
+  delete input.env.T3CODE_DISABLE_AUTO_UPDATE;
   delete input.env.VITE_DEV_SERVER_URL;
   if (input.platform === "win32") input.env.APPDATA = path.join(t3Home, "appdata");
   if (input.platform === "linux") input.env.XDG_CONFIG_HOME = path.join(t3Home, "appdata");

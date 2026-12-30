@@ -82,7 +82,7 @@ describe("installed local identity", () => {
       APPDATA: "C:\\Users\\alice\\.t3.local\\appdata",
       T3CODE_DESKTOP_LOCAL_IDENTITY: "true",
       T3CODE_DESKTOP_APP_USER_MODEL_ID: "com.t3tools.t3code.alpha.local",
-      T3CODE_DISABLE_AUTO_UPDATE: "false",
+      T3CODE_DISABLE_AUTO_UPDATE: "true",
       VITE_DEV_SERVER_URL: "http://localhost:5173",
     };
     assert.isTrue(applyInstalledDesktopBootstrap({ ...defaults, env, readFileString: read }));
@@ -92,7 +92,7 @@ describe("installed local identity", () => {
     assert.equal(env.T3CODE_DESKTOP_APP_USER_MODEL_ID, localMetadata.windowsAppUserModelId);
     assert.isUndefined(env.T3CODE_DESKTOP_LOCAL_IDENTITY);
     assert.isUndefined(env.T3CODE_LOCAL_BOOTSTRAP_VERSION);
-    assert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "true");
+    assert.isUndefined(env.T3CODE_DISABLE_AUTO_UPDATE);
     assert.isUndefined(env.VITE_DEV_SERVER_URL);
   });
 

@@ -52,6 +52,9 @@ export interface UpdatesHarnessOptions {
   readonly wslBackend?: boolean;
   readonly metered?: boolean;
   readonly alwaysOn?: boolean;
+  /** Runs as the fork's own `T3 v2.local` build. */
+  readonly localIdentity?: boolean;
+  readonly copyFile?: Effect.Effect<void, PlatformError.PlatformError>;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -207,6 +210,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     isPackaged: true,
     resourcesPath: "/missing/resources",
     runningUnderArm64Translation: false,
+    isLocalIdentity: options.localIdentity ?? false,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -304,6 +308,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     },
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
+    copyFile: (from) =>
+      Effect.sync(() => {
+        installSteps.push(`copy ${from.split(/[\\/]/).at(-1)}`);
+      }).pipe(Effect.andThen(options.copyFile ?? Effect.void)),
     writeFileString: (path, data) =>
       Effect.sync(() => {
         if (isInstallRecord(path)) installRecords.set(path, data);

@@ -469,6 +469,51 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect.each([
+    { name: "the repository named for it", T3CODE_DESKTOP_UPDATE_REPOSITORY: "someone/t3code" },
+    { name: "no feed when only CI names a repository" },
+  ])("gives a local build $name", ({ T3CODE_DESKTOP_UPDATE_REPOSITORY }) =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "0.1.18-nightly.20261230.7",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "x64",
+        true,
+      );
+      assert.deepEqual(
+        config.publish,
+        T3CODE_DESKTOP_UPDATE_REPOSITORY === undefined
+          ? null
+          : [
+              {
+                provider: "github",
+                owner: "someone",
+                repo: "t3code",
+                releaseType: "prerelease",
+                channel: "nightly",
+              },
+            ],
+      );
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              GITHUB_REPOSITORY: "pingdotgg/t3code",
+              ...(T3CODE_DESKTOP_UPDATE_REPOSITORY ? { T3CODE_DESKTOP_UPDATE_REPOSITORY } : {}),
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>

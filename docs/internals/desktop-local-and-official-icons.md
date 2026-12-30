@@ -54,7 +54,7 @@ These values keep the local app isolated from the official app:
 - `APPDATA` points at local Electron profile data.
 - `T3CODE_DESKTOP_DISPLAY_NAME` changes the app display name.
 - `T3CODE_DESKTOP_APP_USER_MODEL_ID` changes the Windows taskbar identity.
-- `T3CODE_DISABLE_AUTO_UPDATE` prevents local builds from updating as if they were official builds.
+- `T3CODE_DISABLE_AUTO_UPDATE` is ignored by `T3 v2.local`. It updates only when packaged with the fork's own feed ([fork desktop updates](../operations/06_fork-desktop-updates.md)).
 
 ## Shortcut
 
@@ -99,7 +99,6 @@ T3CODE_HOME
 APPDATA
 T3CODE_DESKTOP_DISPLAY_NAME
 T3CODE_DESKTOP_APP_USER_MODEL_ID
-T3CODE_DISABLE_AUTO_UPDATE
 ```
 
 This keeps direct taskbar launches on the same local identity and local state directory even when the `.cmd` launcher is bypassed.
