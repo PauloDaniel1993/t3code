@@ -926,6 +926,7 @@ describe("DesktopUpdates", () => {
   it.effect("a fork build checks every five minutes and backs up its database to install", () => {
     const harness = makeHarness({
       localIdentity: true,
+      alwaysOn: false,
       stopBackend: Effect.sync(() => harness.installSteps.push("stopBackend")),
       checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
       downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
@@ -939,6 +940,7 @@ describe("DesktopUpdates", () => {
         assert.equal(harness.checkCount(), 1);
         yield* TestClock.adjust("5 minutes");
         assert.equal(harness.checkCount(), 2);
+        assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
 
         assert.isTrue((yield* updates.install).accepted);
         assert.deepEqual(harness.installSteps.toSorted(), [
