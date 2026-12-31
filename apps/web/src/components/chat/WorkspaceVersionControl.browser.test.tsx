@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId, type VcsStatusResult } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";

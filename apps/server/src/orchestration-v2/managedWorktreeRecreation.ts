@@ -1,4 +1,4 @@
-import type { OrchestrationV2AppThread } from "@t3tools/contracts";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { isPathWithin } from "@t3tools/shared/workspaceFolders";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";

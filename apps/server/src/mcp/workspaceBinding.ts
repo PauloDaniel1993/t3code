@@ -1,4 +1,4 @@
-import type { WorkspaceMcpBinding } from "@t3tools/contracts";
+import type { WorkspaceMcpBinding } from "@t3tools/contracts/workspaceMcp";
 import {
   type ResolvedWorkspaceFolder,
   type WorkspaceProject,

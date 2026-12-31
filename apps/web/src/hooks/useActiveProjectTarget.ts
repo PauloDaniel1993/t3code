@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import {
   useWorkspaceFileContext,
@@ -10,6 +10,7 @@ import { useEnvironment } from "~/state/environments";
 import { useThreadProjection, useProjects } from "~/state/entities";
 
 import { useHandleNewThread } from "./useHandleNewThread";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 
 export interface ActiveProjectTarget {
   readonly environmentId: EnvironmentId;

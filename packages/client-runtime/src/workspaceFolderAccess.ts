@@ -1,8 +1,5 @@
-import type {
-  ProjectTrackedFolder,
-  ProjectWorkspaceFolder,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { ProjectTrackedFolder, ProjectWorkspaceFolder } from "@t3tools/contracts/project";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   isPathWithin,
   isSamePath,

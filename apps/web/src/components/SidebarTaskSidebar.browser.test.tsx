@@ -1,7 +1,7 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, render } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import { useThreadSelectionStore } from "../threadSelectionStore";

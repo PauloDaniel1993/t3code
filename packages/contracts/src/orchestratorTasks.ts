@@ -14,7 +14,7 @@ import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpTaskCancelInput,
-  TASK_TITLE_MAX_LENGTH,
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
 } from "./orchestratorMcp.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
@@ -29,7 +29,10 @@ export type ForkTaskStatus = typeof ForkTaskStatus.Type;
 
 // Keep the fork's task-tool inputs, independently of V2's native delegation API.
 export const ForkTaskCreateInput = Schema.Struct({
-  title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_TITLE_MAX_LENGTH)),
+  title: Schema.String.check(
+    Schema.isNonEmpty(),
+    Schema.isMaxLength(ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
+  ),
   prompt: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100_000)),
   context: Schema.Literals(["full-thread", "selected-messages", "none"]).annotate({
     description: "Only 'none' is supported on V2; conversation slices return an explicit error.",

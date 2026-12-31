@@ -1,4 +1,4 @@
-import { type WayfinderMapsFailure, WayfinderMapsError } from "@t3tools/contracts";
+import { WayfinderMapsError, type WayfinderMapsFailure } from "@t3tools/contracts/wayfinder";
 
 import type * as WayfinderMaps from "./WayfinderMaps.ts";
 

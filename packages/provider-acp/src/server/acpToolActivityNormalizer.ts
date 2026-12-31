@@ -2,7 +2,7 @@
  * Redact structured credentials without searching free text or truncating final
  * results. The event-flow stage owns the persisted output limit.
  */
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Predicate from "effect/Predicate";
 import { sensitiveField as isSensitiveAcpField } from "@t3tools/provider-core/server/sensitiveField";
 

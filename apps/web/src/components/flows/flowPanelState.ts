@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import type { FlowId, FlowRunId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FlowId } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunId } from "@t3tools/contracts/flowRun";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useRightPanelStore } from "../../rightPanelStore";
 import type { createFlowDraft } from "@t3tools/client-runtime/flows";

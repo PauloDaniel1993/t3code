@@ -1,5 +1,4 @@
-import { CheckpointScopeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
-import { isPathWithin, isSamePath } from "@t3tools/shared/workspaceFolders";
+import { CheckpointScopeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
@@ -17,6 +16,7 @@ import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as CheckpointCapture from "./CheckpointCaptureService.ts";
 import { runFolderPaths } from "./CheckpointScopeParts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { isPathWithin, isSamePath } from "@t3tools/shared/workspaceFolders";
 
 const REPOSITORY_REFRESH_CONCURRENCY = 4;
 

@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -137,8 +137,11 @@ export const makeWayfinderFiles = Effect.fn("WayfinderFiles.make")(function* (
 
   const logProbeFailure = (operation: string, relativePath: string, reason: string) =>
     Effect.logWarning("Wayfinder filesystem probe failed", { operation, relativePath, reason });
-  const logPlatformFailure = (operation: string, relativePath: string, cause: PlatformError) =>
-    logProbeFailure(operation, relativePath, cause.reason._tag);
+  const logPlatformFailure = (
+    operation: string,
+    relativePath: string,
+    cause: PlatformError.PlatformError,
+  ) => logProbeFailure(operation, relativePath, cause.reason._tag);
 
   /** Lexical relative path plus its real path, or null when absent or reached by a link. */
   const contain = Effect.fn("WayfinderFiles.contain")(function* (

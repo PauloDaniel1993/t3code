@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import type { WayfinderMapsInput } from "@t3tools/contracts";
+import type { WayfinderMapsInput } from "@t3tools/contracts/wayfinder";
 
 import * as WayfinderMaps from "./WayfinderMaps.ts";
 import { toWayfinderMapsRpcError } from "./WayfinderRpcError.ts";

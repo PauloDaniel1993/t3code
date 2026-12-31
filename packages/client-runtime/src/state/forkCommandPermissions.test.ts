@@ -2,8 +2,8 @@ import {
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { it } from "@effect/vitest";
 
 import * as Story from "../../testkit/story/Story.ts";

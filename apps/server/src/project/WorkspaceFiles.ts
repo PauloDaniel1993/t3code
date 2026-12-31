@@ -1,8 +1,5 @@
-import {
-  type ProjectId,
-  WorkspaceFileDiagnostic,
-  type WorkspaceFolderEntry,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { WorkspaceFileDiagnostic, type WorkspaceFolderEntry } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

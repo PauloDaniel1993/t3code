@@ -1,17 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthFilesystemWriteScope,
-  EnvironmentId,
+  type ProjectListEntriesResult,
   ProjectReadFileError,
   ProjectReadFileInput,
-  ThreadId,
   ProjectReadFileResult,
-  type ProjectListEntriesResult,
-  type ScopedProjectRef,
   type ProjectWriteFileInput,
-  type ReviewDiffPreviewInput,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/project";
+import type { ReviewDiffPreviewInput } from "@t3tools/contracts/review";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -21,8 +18,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+
 import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
@@ -39,6 +37,10 @@ import { createReviewEnvironmentAtoms } from "./review.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 import type { EnvironmentRpcInput } from "../rpc/client.ts";
 import { v2Project, v2Projection } from "./orchestrationV2TestFixtures.ts";
+import { AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import * as Stream from "effect/Stream";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 const decodeReadFileInput = Schema.decodeUnknownSync(ProjectReadFileInput);
 const decodeReadFileResult = Schema.decodeUnknownSync(ProjectReadFileResult);

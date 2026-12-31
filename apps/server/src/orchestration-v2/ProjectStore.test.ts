@@ -1,11 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import {
-  type ApplicationProjectCreatedPayload,
-  type ApplicationProjectEvent,
-  type ApplicationProjectMetaUpdatedPayload,
-  EventId,
-  ProjectId,
-} from "@t3tools/contracts";
+import { EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +9,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import type {
+  ApplicationProjectCreatedPayload,
+  ApplicationProjectEvent,
+  ApplicationProjectMetaUpdatedPayload,
+} from "@t3tools/contracts/applicationEvent";
 
 const now = "2026-03-24T00:00:00.000Z";
 const eventBase = (projectId: ProjectId, eventId: string) => ({

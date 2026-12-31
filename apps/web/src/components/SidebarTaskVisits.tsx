@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isSidebarTaskThread } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { useEffect } from "react";

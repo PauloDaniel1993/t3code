@@ -18,7 +18,7 @@ import {
   type WorkspaceScope,
   WorkspaceScopeError,
   type WorkspaceScopeFolder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/project";
 import {
   isPathWithin,
   isSamePath,
@@ -513,6 +513,7 @@ const make = Effect.gen(function* () {
       cwd: target.cwd,
       relativePath: target.relativePath,
       ...(input.allowMissing !== undefined ? { allowMissing: input.allowMissing } : {}),
+      ...(input.encoding === undefined ? {} : { encoding: input.encoding }),
     });
     return { ...result, relativePath: target.canonicalPath };
   });

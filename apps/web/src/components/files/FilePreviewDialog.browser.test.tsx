@@ -1,15 +1,11 @@
 import { useAtomInitialValues } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type AuthSessionState,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

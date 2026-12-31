@@ -3,7 +3,7 @@ import type {
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderFailureClass,
   OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   latestExecutedRun,
   latestRootProviderFailure,

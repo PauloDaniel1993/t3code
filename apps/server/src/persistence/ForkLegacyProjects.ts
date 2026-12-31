@@ -1,9 +1,6 @@
-import {
-  ModelSelection,
-  ProjectIconOverride,
-  ProjectScript,
-  ThreadEnvMode,
-} from "@t3tools/contracts";
+import { ThreadEnvMode } from "@t3tools/contracts/environment";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProjectIconOverride, ProjectScript } from "@t3tools/contracts/project";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

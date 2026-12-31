@@ -4,7 +4,7 @@ import {
   getFilesystemBrowsePath,
 } from "@t3tools/client-runtime/state/filesystem";
 import { resolveAddProjectPath } from "@t3tools/client-runtime/operations/projects";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { FileIcon, FolderIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useWorkspaceFileNativePicker } from "../hooks/useWorkspaceFileNativePicker";

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OrchestrationV2TurnItem, TurnItemId, ThreadId } from "@t3tools/contracts";
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { formatSearchToolLabel, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";

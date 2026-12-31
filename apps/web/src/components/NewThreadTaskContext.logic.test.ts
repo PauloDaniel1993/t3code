@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { CommandId, MessageId, PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
+import { CommandId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import { buildDelegationTurnInput, TASK_PROMPT_MAX_LENGTH } from "./NewThreadTaskDialog.logic";
 import { prepareNewThreadTaskRequest } from "./NewThreadTaskHost.logic";

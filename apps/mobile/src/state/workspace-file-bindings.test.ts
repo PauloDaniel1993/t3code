@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: null }));
 vi.mock("./shell", () => ({ environmentSnapshotAtom: vi.fn() }));

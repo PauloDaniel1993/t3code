@@ -13,11 +13,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  ProjectMutationError,
-  type FilesystemBrowseResult,
-  type Project,
-} from "@t3tools/contracts";
+import type { FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
+import { type Project, ProjectMutationError } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 import { type M, msg } from "gt-react-native";
 

@@ -1,5 +1,7 @@
 import { T, useGT } from "gt-react";
-import type { EditorId, EnvironmentId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
 import { useState } from "react";
 import { withAsyncCleanup } from "../../lib/withAsyncCleanup";

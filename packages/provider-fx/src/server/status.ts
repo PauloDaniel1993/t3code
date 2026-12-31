@@ -1,9 +1,8 @@
-import { WORKSPACE_FOLDER_ACCESS } from "@t3tools/provider-core/server/workspaceFolderAccess";
-import {
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSubProvider,
-} from "@t3tools/contracts";
+import type {
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@t3tools/contracts/server";
 import type { FxSettings } from "../settings.ts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -41,6 +40,7 @@ import {
   resolveProviderProbeTimeoutMs,
   spawnAndCollect,
 } from "@t3tools/provider-core/server/snapshotProbe";
+import { WORKSPACE_FOLDER_ACCESS } from "@t3tools/provider-core/server/workspaceFolderAccess";
 
 const fxPresentation = (fullAccess: boolean) => ({
   displayName: "fx",

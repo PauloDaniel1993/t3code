@@ -106,7 +106,7 @@ it.effect.each(["message", "thread"])(
             message_id, thread_id, role, streaming, created_at, updated_at, payload_json
           )
           VALUES
-            ('corrupt', 'thread-1', 'assistant', 0, ${timestamp}, ${timestamp}, '{not json'),
+            ('corrupt', 'thread-1', 'assistant', 0, ${timestamp}, ${timestamp}, ${"{not json &#93; `"}),
             ('corrupt-user', 'thread-1', 'user', 0, ${timestamp}, ${timestamp}, '{not json')
         `;
       }
@@ -121,6 +121,17 @@ it.effect.each(["message", "thread"])(
           INNER JOIN orchestration_v2_projection_messages AS messages ON messages.rowid = search.rowid
           ORDER BY messages.message_id
         `.pipe(Effect.map((rows) => rows.map((row) => row.messageId)));
+      assert.deepEqual(yield* indexed(), ["valid"]);
+
+      yield* sql`
+        UPDATE orchestration_v2_projection_threads
+        SET archived_at = ${timestamp} WHERE thread_id = 'thread-1'
+      `;
+      assert.deepEqual(yield* indexed(), []);
+      yield* sql`
+        UPDATE orchestration_v2_projection_threads
+        SET archived_at = NULL WHERE thread_id = 'thread-1'
+      `;
       assert.deepEqual(yield* indexed(), ["valid"]);
 
       yield* sql`

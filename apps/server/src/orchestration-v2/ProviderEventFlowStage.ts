@@ -2,7 +2,7 @@
 // Memory remains unbounded by design: upstream queues prevent backpressure, so a hard cap needs disk spooling.
 // Count bytes only after a backlog forms; warn at 1,000 events or 8 MiB without failing a run.
 // Provider failure drains accepted events; explicit close discards them. No extra queue or flush timer.
-import type { ProviderSessionId } from "@t3tools/contracts";
+import type { ProviderSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";

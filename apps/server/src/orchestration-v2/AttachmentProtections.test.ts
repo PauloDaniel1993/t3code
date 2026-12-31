@@ -8,18 +8,19 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  ChatAttachmentId,
   CommandId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type ChatAttachment,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type ChatAttachment, ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -37,8 +38,8 @@ import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import { base64UrlEncode } from "../auth/utils.ts";
-import { ServerConfig } from "../config.ts";
 import * as ServerConfiguration from "../config.ts";
+import { ServerConfig } from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import { TerminalManager } from "../terminal/Manager.ts";

@@ -1,11 +1,6 @@
-import type { EditorWorkspace } from "@t3tools/client-runtime/editor-target";
-import { useEditorTarget } from "./useEditorTarget";
-import {
-  buildRemoteOpenUrl,
-  type EditorId,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts/editor";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { useMessages, msg } from "gt-react";
 import { useEffect } from "react";
 
@@ -19,6 +14,8 @@ import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useEditorTarget } from "./useEditorTarget";
+import type { EditorWorkspace } from "@t3tools/client-runtime/editor-target";
 
 /** Marks an OpenInPicker's primary button as the target of `editor.openFavorite`. */
 export const OPEN_FAVORITE_EDITOR_ATTRIBUTE = "data-open-favorite-editor";

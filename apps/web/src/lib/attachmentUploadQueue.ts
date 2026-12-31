@@ -1,15 +1,15 @@
-import { mSource, getMessages, msg, type Msg } from "gt-react";
+import { mSource, msg, type Msg } from "gt-react";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatAttachment,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { translatableError, errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { translatableError, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
+  ATTACHMENT_UPLOADS_PER_ENVIRONMENT,
   attachmentUploadError,
   createAttachmentUploadRegistry,
 } from "@t3tools/client-runtime/state/attachment-uploads";
@@ -24,7 +24,7 @@ import { create } from "zustand";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   DraftId,
@@ -41,8 +41,6 @@ import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import { uploadBytes } from "./attachmentByteUpload";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 import { forgetVoiceRecording, readVoiceRecording } from "./voiceRecordingStore";
-
-const MAX_UPLOADS_PER_ENVIRONMENT = 3;
 
 interface AttachmentUploadStore {
   readonly uploadsByImageId: Readonly<Record<string, AttachmentUploadState>>;
@@ -289,7 +287,6 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     }
     return result.attachmentId;
   }
-  const m = yield* Effect.promise(() => getMessages());
   return yield* failUpload(
     job,
     result.step === "mint"
@@ -299,7 +296,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
           ? msg("Not connected")
           : msg("This connection cannot upload attachments.")
         : result.error instanceof Error
-          ? msg`${{ reason: errorDisplayMessage(result.error, m) ?? result.error.message }}`
+          ? (errorI18nMessage(result.error)?.[0] ?? msg`${{ reason: result.error.message }}`)
           : msg("Upload failed"),
     result.attachmentId ?? undefined,
   ).pipe(
@@ -321,7 +318,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
 const uploads = createAttachmentUploadRegistry<UploadJob>({
   key: jobKey,
   environmentId: (job) => job.environmentId,
-  concurrencyPerEnvironment: MAX_UPLOADS_PER_ENVIRONMENT,
+  concurrencyPerEnvironment: ATTACHMENT_UPLOADS_PER_ENVIRONMENT,
   upload: (job) =>
     uploadJob(job).pipe(
       Effect.catchDefect((defect) =>

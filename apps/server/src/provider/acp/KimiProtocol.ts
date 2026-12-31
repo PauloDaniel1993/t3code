@@ -1,7 +1,5 @@
-import type {
-  ProviderUserInputAnswers,
-  OrchestrationV2UserInputQuestion,
-} from "@t3tools/contracts";
+import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import type * as AcpSchema from "effect-acp/compat";
 
 export const KIMI_SUBAGENT_SUPERVISION_GUIDANCE = `<t3-subagent-supervision>

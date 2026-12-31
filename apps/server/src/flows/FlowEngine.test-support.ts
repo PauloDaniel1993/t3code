@@ -1,11 +1,6 @@
-import {
-  FlowId,
-  FlowRunId,
-  ProjectId,
-  ThreadId,
-  type FlowDefinition,
-  type FlowInputs,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type FlowDefinition, FlowId, type FlowInputs } from "@t3tools/contracts/flowDefinition";
+import { FlowRunId } from "@t3tools/contracts/flowRun";
 import type { State } from "./FlowEngine.ts";
 const at = "2026-10-31T00:00:00.000Z";
 export function initialState(definition: FlowDefinition, inputs: FlowInputs = {}): State {

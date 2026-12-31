@@ -1,9 +1,9 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { openNewThreadTaskDialog } from "../../newThreadTaskBus";
 import {
   TASK_PROMPT_MAX_LENGTH,
-  TASK_TITLE_MAX_LENGTH,
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
   type NewThreadTaskDraft,
 } from "../NewThreadTaskDialog.logic";
 import type { StarMapGraphNode } from "./starMapGraph";
@@ -44,7 +44,7 @@ export function buildStarMapTicketTaskDraft(input: {
   ].join("\n");
 
   return {
-    title: input.node.label.slice(0, TASK_TITLE_MAX_LENGTH),
+    title: input.node.label.slice(0, ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
     prompt: clampTaskPrompt(prompt, source),
   };
 }

@@ -1,5 +1,6 @@
 import { msg, useMessages } from "gt-react";
-import type { FlowStepRunStatus, FlowRunSummary, FlowStep } from "@t3tools/contracts";
+import type { FlowStep } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunSummary, FlowStepRunStatus } from "@t3tools/contracts/flowRun";
 import { Bot, Terminal, CheckCheck, Repeat2, Layers } from "lucide-react";
 import { cn } from "../../lib/utils";
 

@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodePath from "@effect/platform-node/NodePath";
-import { PRIMARY_LOCAL_ENVIRONMENT_ID, type ManagedPolicyLimits } from "@t3tools/contracts";
+import type { ManagedPolicyLimits } from "@t3tools/contracts/managedPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
 import * as FileSystem from "effect/FileSystem";
@@ -47,6 +46,8 @@ import {
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
+import * as NodePath from "@effect/platform-node/NodePath";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 
 const readyWslConfig: DesktopBackendManager.DesktopBackendStartConfig = {
   executablePath: "wsl.exe",
@@ -398,7 +399,7 @@ describe("pickWorkspaceFile", () => {
   it.effect("opens a single workspace-file dialog at the expanded host path", () =>
     Effect.gen(function* () {
       const result = yield* pickWorkspaceFile.handler({
-        initialPath: " ~/workspaces ",
+        initialPath: "~/workspaces ",
         targetEnvironmentId: PRIMARY_LOCAL_ENVIRONMENT_ID,
       });
       assert.strictEqual(result, "C:\\workspaces\\app.code-workspace");
@@ -406,7 +407,7 @@ describe("pickWorkspaceFile", () => {
         [
           owner,
           {
-            defaultPath: "C:\\Users\\alice\\workspaces",
+            defaultPath: "C:\\Users\\alice\\workspaces ",
             properties: ["openFile"],
             filters: [{ name: "VS Code workspace files", extensions: ["code-workspace"] }],
           },

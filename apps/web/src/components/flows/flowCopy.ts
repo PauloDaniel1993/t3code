@@ -1,4 +1,4 @@
-import type { FlowInput } from "@t3tools/contracts";
+import type { FlowInput } from "@t3tools/contracts/flowDefinition";
 import { msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 

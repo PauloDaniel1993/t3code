@@ -1,13 +1,9 @@
 import { T, Var, useGT, useMessages } from "gt-react";
 import { Alert, AlertDescription } from "../ui/alert";
-import type {
-  EnvironmentId,
-  FlowRunSnapshot,
-  FlowStep,
-  FlowStepRunState,
-  FlowValue,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FlowStep, FlowValue } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunSnapshot, FlowStepRunState } from "@t3tools/contracts/flowRun";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import { Fragment, useState } from "react";

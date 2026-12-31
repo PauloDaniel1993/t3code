@@ -1,11 +1,5 @@
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type AuthSessionState,
-  type WorkspaceScope,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -89,6 +83,7 @@ vi.mock("./query", () => ({
 }));
 
 import { useComposerPathSearch, useProjectPathSearch, useProjectContentSearch } from "./queries";
+import type { WorkspaceScope } from "@t3tools/contracts/project";
 
 const target = {
   environmentId: EnvironmentId.make("test-environment"),

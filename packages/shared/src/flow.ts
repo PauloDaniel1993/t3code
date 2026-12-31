@@ -4,15 +4,15 @@ import * as SchemaParser from "effect/SchemaParser";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Result from "effect/Result";
 import {
+  type FlowCondition,
   FlowDefinition,
-  type FlowStep,
   type FlowEdge,
   type FlowInput,
-  type FlowCondition,
-  type FlowValue,
   type FlowOutputField,
+  type FlowStep,
   type FlowValidationError,
-} from "@t3tools/contracts";
+  type FlowValue,
+} from "@t3tools/contracts/flowDefinition";
 
 const FLOW_TEXT_MAX_BYTES = 16_000;
 const FLOW_FIELD_MAX_BYTES = 4_096;

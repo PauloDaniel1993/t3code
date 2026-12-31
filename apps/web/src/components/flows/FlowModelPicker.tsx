@@ -1,7 +1,8 @@
 import { useGT } from "gt-react";
 import { createContext, useContext } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, type ProjectId, type FlowModel } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { FlowModel } from "@t3tools/contracts/flowDefinition";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";

@@ -1,6 +1,16 @@
 import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { cn } from "../../lib/utils";
-import { CalendarClock } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarClock,
+  ChevronRight,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  TriangleAlert,
+  Workflow,
+  X,
+} from "lucide-react";
 import {
   Dialog,
   DialogPopup,
@@ -21,11 +31,9 @@ import { Alert, AlertTitle, AlertDescription, AlertAction } from "../ui/alert";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import { ScheduledTaskEditorDialog } from "../settings/ScheduledTasksSettings";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
-import { ArrowLeft, ChevronRight, Workflow } from "lucide-react";
 import { Empty, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "../ui/empty";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { FlowKindIcon, FlowStepStatus } from "./FlowStepStatus";
-import { Plus, MoreHorizontal, TriangleAlert, X, Trash2 } from "lucide-react";
 import {
   Select,
   SelectTrigger,
@@ -41,24 +49,17 @@ import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  FlowId,
-  type EnvironmentId,
-  type FlowDefinition,
-  type ProjectId,
-  type ScopedThreadRef,
-  type FlowRunId,
-  type FlowEdge,
-  type FlowRunsPage,
-  type FlowRunSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type FlowDefinition, type FlowEdge, FlowId } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunId, FlowRunsPage, FlowRunSummary } from "@t3tools/contracts/flowRun";
 import * as Schema from "effect/Schema";
 import {
   createFlowDraft,
   latestStepRunById,
   applyFlowRunsEvent,
 } from "@t3tools/client-runtime/flows";
-import { formatElapsedDurationLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Checkbox } from "../ui/checkbox";
 import { reportFlowFailure } from "./flowErrors";
 import { coerceFlowInputs, validateFlowDefinition } from "@t3tools/shared/flow";
@@ -850,7 +851,7 @@ function FlowEditor({
                         </T>
                       </span>
                       <span className="truncate text-2xs text-muted-foreground">
-                        {formatElapsedDurationLabel(run.createdAt, undefined, resolve)}
+                        {formatRelativeTimeLabel(run.createdAt, resolve)}
                       </span>
                     </div>
                     <div className="mt-1 flex items-center gap-2">

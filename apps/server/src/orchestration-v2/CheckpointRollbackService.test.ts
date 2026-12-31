@@ -7,18 +7,19 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2DomainEvent,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   RunId,
   ThreadId,
-  VcsProcessExitError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Checkpoint,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -220,11 +221,13 @@ const fixture = Effect.gen(function* () {
 
   const opened: ProviderAdapter.ProviderAdapterRuntimePolicy[] = [];
   let rewinds = 0;
+  let onRollbackThread = Effect.void as Effect.Effect<void>;
   const rollbackThread: ProviderAdapter.ProviderAdapterSessionRuntime["rollbackThread"] = ({
     providerThread,
   }) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       rewinds++;
+      yield* onRollbackThread;
       return { providerThread, messages: [], runtimeRequests: [] };
     });
   const open: ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"] = (input) =>
@@ -251,6 +254,9 @@ const fixture = Effect.gen(function* () {
     target,
     opened,
     rewinds: () => rewinds,
+    setOnRollbackThread: (effect: Effect.Effect<void>) => {
+      onRollbackThread = effect;
+    },
     rewind,
     conversationOnly,
     service,
@@ -397,7 +403,7 @@ it.effect.skipIf(!symlinksSupported)(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.live("retries a partial restore without rewinding the provider a second time", () =>
+it.live("retries a failed file restore without rewinding the provider a second time", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -420,12 +426,11 @@ it.live("retries a partial restore without rewinding the provider a second time"
     }
 
     const lock = path.join(f.lib, ".git", "index.lock");
-    yield* fs.writeFileString(lock, "");
+    f.setOnRollbackThread(fs.writeFileString(lock, "").pipe(Effect.orDie));
     const partial = yield* Effect.flip(f.rewind);
     assert.equal(partial.reason, "files-not-restored");
-    assert.include(partial.message, "files in lib couldn't be restored");
-    assert.include(partial.message, "Files in app were restored");
-    assert.equal(yield* fs.readFileString(file(f.app)), "before");
+    assert.include(partial.message, "files in app, lib couldn't be restored");
+    assert.equal(yield* fs.readFileString(file(f.app)), "after");
     assert.equal(yield* fs.readFileString(file(f.lib)), "after");
     const midway = yield* f.records;
     assert.equal(midway.runs[0]?.status, "rolled_back");
@@ -439,6 +444,7 @@ it.live("retries a partial restore without rewinding the provider a second time"
     assert.include(refused.message, "The checkout for lib no longer exists");
     yield* fs.rename(moved, f.lib);
     yield* f.rewind;
+    assert.equal(yield* fs.readFileString(file(f.app)), "before");
     assert.equal(yield* fs.readFileString(file(f.lib)), "before");
     assert.equal(f.rewinds(), 1);
     assert.lengthOf(f.opened, 1);

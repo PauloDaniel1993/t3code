@@ -1,7 +1,7 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
-import { projectScriptCwd } from "@t3tools/shared/projectScripts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
+import { projectScriptCwd } from "@t3tools/shared/projectScripts";
+import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
 
 interface TerminalLocationLike {
   readonly cwd: string;

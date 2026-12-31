@@ -3,35 +3,44 @@ import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  OrchestratorMcpCapabilitiesResult,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  OrchestratorMcpCapabilitiesResult,
+} from "@t3tools/contracts/orchestratorMcp";
+import {
   ForkTaskModelsResult,
   ForkTaskSummary,
   OrchestratorMcpTaskListResult,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorTasks";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { applyClaudePromptEffortPrefix } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
@@ -229,6 +238,10 @@ function makeLayer(
   return OrchestratorMcp.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-task-restorations-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+        SqlitePersistence.layerMemory,
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         ServerSettings.layerTest({
@@ -269,6 +282,9 @@ function makeLayer(
               ),
             ),
           delegatedTaskResultPending: () => Effect.succeed(false),
+          delegatedWaitState: (_, { subagents }) =>
+            Effect.succeed({ limitedRunIds: new Set(), subagents }),
+          recoveredQuestionPending: () => Effect.succeed(false),
           hasReceipt: () => Effect.succeed(false),
           assertProviderInstanceEnabled: () => Effect.void,
           isProviderInstanceEnabledForProject: () => Effect.succeed(true),

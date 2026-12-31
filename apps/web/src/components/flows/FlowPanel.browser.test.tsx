@@ -1,7 +1,8 @@
 import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent, page } from "vite-plus/test/browser";
-import { EnvironmentId, ProjectId, ThreadId, type FlowDefinition } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { FlowDefinition } from "@t3tools/contracts/flowDefinition";
 import { render } from "../../../test/render";
 import FlowPanel from "./FlowPanel";
 import { flowDrafts, useFlowPanelRequest } from "./flowPanelState";

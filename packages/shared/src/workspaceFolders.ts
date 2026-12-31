@@ -1,8 +1,8 @@
 import type {
   OrchestrationV2ThreadWorkspaceFolder,
   OrchestrationV2ThreadWorktree,
-  WorkspaceFolderEntry,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { WorkspaceFolderEntry } from "@t3tools/contracts/project";
 
 import { isWindowsAbsolutePath } from "./path.ts";
 

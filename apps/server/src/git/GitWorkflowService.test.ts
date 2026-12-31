@@ -6,17 +6,16 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  GitManagerError,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  VcsRepositoryDetectionError,
   type GitActionProgressEvent,
+  GitManagerError,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
-  type OrchestrationV2AppThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { VcsRepositoryDetectionError } from "@t3tools/contracts/vcs";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -25,7 +24,8 @@ import * as Path from "effect/Path";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FileSystem from "effect/FileSystem";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";

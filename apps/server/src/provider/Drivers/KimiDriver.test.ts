@@ -12,14 +12,13 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";
@@ -27,11 +26,12 @@ import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { layer as idAllocatorLayer } from "@t3tools/provider-core/server/IdAllocator";
 import { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -177,6 +177,7 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
           thread: {
             id: parentThreadId,
             projectId: ProjectId.make("kimi-project"),
+            worktreePath: h.root,
             runtimeMode: "full-access",
             interactionMode: "default",
             modelSelection: { instanceId: parentInstanceId, model: "parent-model" },
@@ -254,6 +255,8 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
                       isProviderInstanceEnabledForProject: () => Effect.succeed(true),
                       getThreadRecords: (id) =>
                         Effect.succeed(id === parentThreadId ? parent : child),
+                      delegatedWaitState: (_, { subagents }) =>
+                        Effect.succeed({ limitedRunIds: new Set(), subagents }),
                       dispatch: (command) =>
                         Effect.sync(() => {
                           if (command.type !== "delegated_task.request")
@@ -272,6 +275,7 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
                         }),
                     }),
                     Layer.mock(ScheduledTaskService)({}),
+                    SqlitePersistence.layerMemory,
                   ),
                 ),
               ),

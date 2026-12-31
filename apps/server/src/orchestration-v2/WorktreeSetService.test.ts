@@ -1,14 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  GitCommandError,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadWorkspaceFolder,
-  type OrchestrationV2ThreadWorktree,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadWorkspaceFolder,
+  OrchestrationV2ThreadWorktree,
+} from "@t3tools/contracts/orchestrationV2";
 import { allocateFolderLabels } from "@t3tools/shared/workspaceFolders";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

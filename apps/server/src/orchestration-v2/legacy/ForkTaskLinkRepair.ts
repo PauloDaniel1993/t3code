@@ -1,11 +1,12 @@
-import { CommandId, EventId, ThreadId, type OrchestrationV2AppThread } from "@t3tools/contracts";
+import { CommandId, EventId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { EventSinkV2 } from "../EventSink.ts";
 import { ProjectionStoreV2, type ProjectionStoreV2Error } from "../ProjectionStore.ts";
@@ -33,7 +34,7 @@ const isRepairError = Schema.is(ForkTaskLinkRepairError);
 const readShell = (read: Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>) =>
   read.pipe(
     Effect.catchIf(
-      (error) => error._tag !== "ProjectionStoreReadError" || !isSqlError(error.cause),
+      (error) => error._tag !== "ProjectionStoreReadError" || !SqlError.isSqlError(error.cause),
       () => Effect.void,
     ),
   );

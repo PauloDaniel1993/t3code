@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import { ProjectId, type ScheduledTask } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 
 import {
   scheduledTaskWorkspaceStrategy,

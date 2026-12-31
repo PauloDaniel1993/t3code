@@ -1,15 +1,14 @@
-import {
-  ChatAttachment,
-  CommandId,
-  ThreadId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2StoredEvent,
-} from "@t3tools/contracts";
+import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 
 import { attachmentRelativePath, parseThreadSegmentFromAttachmentId } from "../attachmentStore.ts";
@@ -89,7 +88,10 @@ export const findReadableAttachment = Effect.fnUntraced(function* (
         state = yield* readAttachmentReferenceIndexState();
       }
       if (state === undefined) return null;
-      const lookup = (candidates: Fragment) => sql<{ thread_id: string; attachment_json: string }>`
+      const lookup = (candidates: Statement.Fragment) => sql<{
+        thread_id: string;
+        attachment_json: string;
+      }>`
     SELECT reference.thread_id, reference.attachment_json
     FROM (${candidates}) AS reference
     JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = reference.thread_id

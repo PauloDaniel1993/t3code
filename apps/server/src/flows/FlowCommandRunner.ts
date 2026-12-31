@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { capFlowCommandOutput } from "@t3tools/shared/flow";
 import { resolveCommandPath } from "@t3tools/shared/shell";
-import type { FlowCommandOutput } from "@t3tools/contracts";
+import type { FlowCommandOutput } from "@t3tools/contracts/flowRun";
 import * as ProcessRunner from "../processRunner.ts";
 import { createTerminalSpawnEnv } from "../terminal/Manager.ts";
 

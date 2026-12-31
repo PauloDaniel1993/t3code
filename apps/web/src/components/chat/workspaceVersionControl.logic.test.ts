@@ -1,4 +1,5 @@
-import { ProjectId, type VcsStatusResult } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { describe, expect, it } from "vite-plus/test";
 import { workspaceFolderRows } from "../workspaceFolders.logic";
 import { workspaceChangedFiles } from "./workspaceVersionControl.logic";

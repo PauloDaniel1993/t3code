@@ -2,15 +2,10 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type Project as ProjectRecord,
-  type WorkspaceFolderEntry,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { WorkspaceFolderEntry } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -38,7 +33,7 @@ import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { ProjectToolkit } from "./tools.ts";
+import { type ProjectListRow, ProjectToolkit } from "./tools.ts";
 
 const threadId = ThreadId.make("thread:mcp-project");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -173,7 +168,7 @@ it.layer(testLayer)("workspace-file project MCP tools", (it) => {
         workspaceFile: null,
         folders: [{ path: dir.at("app"), name: "app", label: "app" }],
       });
-      const listed: Array<ProjectRecord> = [];
+      const listed: Array<ProjectListRow> = [];
       for (let cursor = 0; cursor < expectedCount; cursor += 1) {
         const result = yield* tools
           .handle("t3_project_list", { cursor, limit: 1 })
@@ -184,10 +179,20 @@ it.layer(testLayer)("workspace-file project MCP tools", (it) => {
         expect(page.nextCursor).toBe(cursor + 1 < expectedCount ? cursor + 1 : null);
         listed.push(...page.projects);
       }
-      expect(listed.filter((row) => row.id === project.id)).toEqual([project]);
+      expect(listed.filter((row) => row.id === project.id)).toEqual([
+        {
+          id: project.id,
+          title: project.title,
+          workspaceRoot: project.workspaceRoot,
+          workspaceFile: project.workspaceFile,
+          folders: project.folders,
+        },
+      ]);
       expect(
         listed.filter((row) => row.workspaceFile === null && row.workspaceRoot === dir.at("app")),
-      ).toEqual([plain.at(-1)?.result]);
+      ).toMatchObject([
+        { title: "Plain", folders: [{ path: dir.at("app"), name: "app", label: "app" }] },
+      ]);
     }),
   );
 

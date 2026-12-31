@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { Atom, AtomRegistry } from "effect/reactivity";
-import {
-  NodeId,
-  ThreadId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type OrchestrationV2Subagent,
-} from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { makeThreadFixture } from "../test-fixtures";
 

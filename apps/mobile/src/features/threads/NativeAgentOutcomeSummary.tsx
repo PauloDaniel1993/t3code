@@ -1,5 +1,5 @@
 import { nativeAgentOutcomeSummary } from "@t3tools/client-runtime/state/native-agent-rollup";
-import type { OrchestrationV2Subagent } from "@t3tools/contracts";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { T, Var } from "gt-react-native";
 import { View } from "react-native";
 

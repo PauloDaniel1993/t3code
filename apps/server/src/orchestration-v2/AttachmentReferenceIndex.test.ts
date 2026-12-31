@@ -7,18 +7,18 @@ import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as DateTime from "effect/DateTime";
-import { SqlError, ConnectionError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 import * as Queue from "effect/Queue";
 import * as Option from "effect/Option";
 import {
-  EventId,
   CommandId,
+  EventId,
   MessageId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2StoredEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2StoredEvent } from "@t3tools/contracts/orchestrationV2";
 import * as Deferred from "effect/Deferred";
 import { vi } from "vite-plus/test";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -560,8 +560,8 @@ describe("attachment reference index", () => {
                     failures++;
                     return Queue.offer(attempts, failures).pipe(
                       Effect.andThen(
-                        new SqlError({
-                          reason: new ConnectionError({ cause: "SQLITE_BUSY_SNAPSHOT" }),
+                        new SqlError.SqlError({
+                          reason: new SqlError.ConnectionError({ cause: "SQLITE_BUSY_SNAPSHOT" }),
                         }),
                       ),
                     );

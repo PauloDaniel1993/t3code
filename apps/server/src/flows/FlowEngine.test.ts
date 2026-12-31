@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { type FlowDefinition, type FlowStep, type FlowInputs } from "@t3tools/contracts";
+import type { FlowDefinition, FlowInputs, FlowStep } from "@t3tools/contracts/flowDefinition";
 import { applyTransitions, decide, type Trigger, type Action } from "./FlowEngine.ts";
 
 import { initialState } from "./FlowEngine.test-support.ts";

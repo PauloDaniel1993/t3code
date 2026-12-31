@@ -1,26 +1,28 @@
 import * as Lifecycle from "./FlowLifecycle.ts";
+import { type ProjectId, type ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  FlowDefinition,
+  FlowId,
+  FlowInputs,
+  FlowValidationResult,
+} from "@t3tools/contracts/flowDefinition";
 import {
+  type FlowDefinitionEntry,
   FlowError,
   FlowRevisionConflict,
-  FlowRunId,
-  ThreadId,
-  type FlowDefinition,
-  type FlowDefinitionEntry,
-  type FlowId,
-  type FlowInputs,
-  type FlowRunSummary,
-  type FlowStepRunId,
-  type FlowRunSnapshot,
-  type FlowRunEvent,
-  type FlowRunsEvent,
-  type FlowRunsCursor,
-  type FlowRunsPage,
-  type FlowValidationResult,
-  type ProjectId,
-  type ScheduledTaskId,
   type FlowRunForThreadResult,
+} from "@t3tools/contracts/flowRpc";
+import {
+  type FlowRunEvent,
+  FlowRunId,
+  type FlowRunsCursor,
+  type FlowRunsEvent,
+  type FlowRunSnapshot,
+  type FlowRunsPage,
+  type FlowRunSummary,
   type FlowStepOutput,
-} from "@t3tools/contracts";
+  type FlowStepRunId,
+} from "@t3tools/contracts/flowRun";
 import { coerceFlowInputs, resolveFlowInputs, FlowValueError } from "@t3tools/shared/flow";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";

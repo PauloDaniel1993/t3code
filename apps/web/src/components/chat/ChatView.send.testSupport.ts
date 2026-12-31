@@ -1,7 +1,11 @@
 import * as NodeModule from "node:module";
 import { mSource, msg } from "gt-react";
 import * as Cause from "effect/Cause";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  thrownErrorMessage,
+  wasBootstrapThreadDeleted,
+  wasLaunchThreadIdTaken,
+} from "@t3tools/client-runtime/errors";
 import { countPreparingComposerImages, holdComposerSend } from "./preparingComposerImages";
 import {
   scopedThreadKey,
@@ -28,24 +32,21 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { ProviderInteractionMode } from "@t3tools/contracts";
-import { DEFAULT_INTERACTION_MODE } from "../../types";
+import { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
+import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import * as Model from "@t3tools/shared/model";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
-import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
+import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { truncate } from "@t3tools/shared/String";
-import {
-  MessageId,
-  ThreadId,
-  AuthOrchestrationOperateScope,
-  DEFAULT_MODEL,
-  type ScopedThreadRef,
-  type ServerConfig,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { vi } from "vite-plus/test";
 
 import * as DraftStore from "../../composerDraftStore";
@@ -54,7 +55,6 @@ import * as ContextReferences from "@t3tools/client-runtime/composer-editor/inli
 import * as ContextRecords from "../../lib/composerContextRecords";
 import * as Uploads from "../../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import type { ChatMessage } from "../../types";
 import * as ChatLogic from "../ChatView.logic";
 import { toastManager } from "../ui/toast";
 import { stackedThreadToast } from "../ui/toastHelpers";
@@ -72,7 +72,6 @@ import {
 import composerSendSource from "./useComposerSend.ts?raw";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
-import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
   prepareTurnAttachments,
   resolveMultipleModelTargets,
@@ -191,7 +190,8 @@ export function createSendHarness(
     encodeComposerContextFragment,
     COMPOSER_CONTEXT_CLIPBOARD_MIME,
     FORK_UNAVAILABLE,
-    isSkillReloadCommand,
+    skillReloadRefresh,
+    refreshProviders: vi.fn(),
     isUsageLimitsCommand,
     readPendingEnvironmentChange: () => null,
     readEnvironmentPresentation: (id: ScopedThreadRef["environmentId"]) => ({

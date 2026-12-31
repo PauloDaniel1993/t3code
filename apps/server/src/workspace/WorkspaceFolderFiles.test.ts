@@ -1,14 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  type OrchestrationV2AppThread,
-  type ProjectContentMatch,
-  type ProjectEntry,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type WorkspaceFolderEntry,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type {
+  ProjectContentMatch,
+  ProjectEntry,
+  WorkspaceFolderEntry,
+} from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -408,6 +408,44 @@ it.layer(TestLayer, { excludeTestServices: true })("WorkspaceFolderFiles", (it) 
   });
 
   describe("writeFile", () => {
+    it.effect.each(["api/notes.md", "app/linked.md"])(
+      "serializes competing scoped saves through %s",
+      (alternatePath) =>
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFolderFiles.WorkspaceFolderFiles;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { app, api } = yield* appAndApi(yield* makeTempDir);
+          const file = path.join(api, "notes.md");
+          yield* writeFiles(app, { "keep.md": "" });
+          yield* writeFiles(api, { "notes.md": "original" });
+          if (alternatePath === "app/linked.md") {
+            yield* fs.link(file, path.join(app, "linked.md"));
+          }
+          const save = (path: string, contents: string) =>
+            Effect.result(
+              files.writeFile({
+                scope: { projectId },
+                path,
+                contents,
+                ifRevisions: [fileContentRevision("original")],
+              }),
+            );
+          const [first, second] = yield* Effect.all(
+            [save("api/notes.md", "first"), save(alternatePath, "second")],
+            { concurrency: "unbounded" },
+          );
+          const [winner, loser, contents] =
+            first._tag === "Success" ? [first, second, "first"] : [second, first, "second"];
+          expect(winner._tag).toBe("Success");
+          expect(loser).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "WorkspaceFileChangedError" },
+          });
+          expect(yield* fs.readFileString(file)).toBe(contents);
+        }),
+    );
+
     it.effect("writes inside the canonical path's folder", () =>
       Effect.gen(function* () {
         const files = yield* WorkspaceFolderFiles.WorkspaceFolderFiles;
@@ -423,6 +461,17 @@ it.layer(TestLayer, { excludeTestServices: true })("WorkspaceFolderFiles", (it) 
         ).toEqual({ relativePath: "api/src/new.ts" });
         expect(yield* fileSystem.readFileString(path.join(api, "src", "new.ts"))).toBe("written");
         expect(yield* fileSystem.exists(path.join(app, "src", "new.ts"))).toBe(false);
+
+        const binaryPath = "api/src/blob.bin";
+        const contents = "AP+A";
+        expect(
+          yield* files.writeFile({ scope, path: binaryPath, contents, encoding: "base64" }),
+        ).toEqual({ relativePath: binaryPath });
+        const bytes = yield* fileSystem.readFile(path.join(api, "src", "blob.bin"));
+        expect([...bytes]).toEqual([0, 255, 128]);
+        expect(
+          yield* files.readFile({ scope, path: binaryPath, encoding: "base64" }),
+        ).toMatchObject({ relativePath: binaryPath, contents });
 
         expect(
           yield* Effect.flip(files.writeFile({ scope, path: "api/../escape.ts", contents: "" })),

@@ -1,10 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  WS_METHODS,
-  type ServerConfig,
-  type VcsStatusStreamEvent,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

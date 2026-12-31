@@ -1,7 +1,9 @@
-import { isProviderNativeSubagentThread, type OrchestrationV2Subagent } from "@t3tools/contracts";
+import {
+  isProviderNativeSubagentThread,
+  type OrchestrationV2Subagent,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { type M, msg, mSource } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import { arrayElementsEqual } from "./entities.ts";

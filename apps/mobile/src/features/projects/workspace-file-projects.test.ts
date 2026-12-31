@@ -1,7 +1,8 @@
 import { mSource } from "gt-react-native";
-import { CommandId, ProjectId, ProjectMutationError, type Project } from "@t3tools/contracts";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type Project, ProjectMutationError } from "@t3tools/contracts/project";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 import {
   resolveMobileAddProjectTarget,

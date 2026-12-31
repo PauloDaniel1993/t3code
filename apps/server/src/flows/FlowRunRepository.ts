@@ -4,23 +4,21 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { FlowDefinition, FlowInputs } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunForThreadResult } from "@t3tools/contracts/flowRpc";
 import {
   FlowApproval,
-  FlowDefinition,
-  FlowInputs,
-  FlowRunSummary,
   FlowRunError,
-  FlowStepRun,
-  FlowStepRunId,
-  FlowStepOutput,
   type FlowRunId,
   type FlowRunsCursor,
   type FlowRunsPage,
-  type ProjectId,
-  type ThreadId,
-  type FlowRunForThreadResult,
-} from "@t3tools/contracts";
+  FlowRunSummary,
+  FlowStepOutput,
+  FlowStepRun,
+  FlowStepRunId,
+} from "@t3tools/contracts/flowRun";
 import type { State, StepRun, Transition } from "./FlowEngine.ts";
 
 export class FlowPersistenceError extends Schema.TaggedError<FlowPersistenceError>()(
@@ -139,7 +137,7 @@ const make = Effect.gen(function* () {
   });
   const protect = <A>(
     operation: string,
-    effect: Effect.Effect<A, SqlError | FlowPersistenceError>,
+    effect: Effect.Effect<A, SqlError.SqlError | FlowPersistenceError>,
   ) =>
     effect.pipe(
       Effect.mapError((cause) =>

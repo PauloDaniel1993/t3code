@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId, type WayfinderNode } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WayfinderNode } from "@t3tools/contracts/wayfinder";
 import { act, render, type Screen } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 

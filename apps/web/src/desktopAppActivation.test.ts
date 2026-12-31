@@ -1,17 +1,14 @@
-import {
-  CommandId,
-  EnvironmentId,
-  ProjectId,
-  ProjectMutationError,
-  ThreadId,
-  WorkspaceFileProjectsDisabledError,
-} from "@t3tools/contracts";
+import { CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   handleDesktopAppActivationRequest,
   type DesktopAppActivationDependencies,
 } from "./desktopAppActivation";
+import {
+  ProjectMutationError,
+  WorkspaceFileProjectsDisabledError,
+} from "@t3tools/contracts/project";
 
 const environmentId = EnvironmentId.make("primary");
 const existingProjectId = ProjectId.make("project-existing");

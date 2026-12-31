@@ -18,20 +18,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  CommandId,
-  AuthStandardClientScopes,
   AuthSessionId,
-  EnvironmentAuthenticatedAuth,
-  EnvironmentAuthenticatedPrincipal,
-  EnvironmentHttpApi,
-  EnvironmentInternalError,
-  EnvironmentRequestInvalidError,
+  CommandId,
   EventId,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2AppThread,
   type ProjectId,
-} from "@t3tools/contracts";
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as DateTime from "effect/DateTime";
@@ -43,11 +37,8 @@ import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Etag, FetchHttpClient, HttpPlatform, HttpRouter } from "effect/http";
-import * as HttpApi from "effect/http-api/HttpApi";
-import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as TestClock from "effect/testing/TestClock";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as TestConsole from "effect/testing/TestConsole";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { runCliWith } from "../binCli.ts";
@@ -76,6 +67,22 @@ import {
   ProjectIdentifierAmbiguousError,
   ProjectLiveServerDeclaredResponseError,
 } from "./project.ts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import {
+  EnvironmentAuthenticatedAuth,
+  EnvironmentAuthenticatedPrincipal,
+  EnvironmentHttpApi,
+  EnvironmentInternalError,
+  EnvironmentRequestInvalidError,
+} from "@t3tools/contracts/environmentHttp";
+import * as Etag from "effect/http/Etag";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 const encodeEnvironmentRequestInvalidError = Schema.encodeEffect(
   Schema.fromJsonString(EnvironmentRequestInvalidError),
@@ -634,13 +641,17 @@ it.effect(
   "adds, renames, and removes projects, and tracks folders on add, through the V2 project CLI domain",
   () =>
     Effect.gen(function* () {
-      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-cli-"));
-      const workspaceRoot = NodeFS.mkdtempSync(
-        NodePath.join(NodeOS.tmpdir(), "t3-v2-project-workspace-"),
-      );
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-cli-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "t3-v2-project-workspace-",
+      });
 
       yield* runCli(["project", "add", workspaceRoot, "--title", "Alpha", "--base-dir", baseDir]);
+      const printed = yield* TestConsole.logLines;
       const added = (yield* readProjects(baseDir)).projects[0];
+      // Creating the database logs its migrations, which must stay out of the result.
+      assert.deepEqual(printed, [`Added project ${added?.id} (Alpha) at ${workspaceRoot}.`]);
       assert.equal(added?.title, "Alpha");
       assert.equal(added?.workspaceRoot, workspaceRoot);
 
@@ -650,8 +661,8 @@ it.effect(
       yield* runCli(["project", "remove", added?.id ?? "", "--base-dir", baseDir]);
       assert.deepEqual((yield* readProjects(baseDir)).projects, []);
 
-      const shared = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-shared-"));
-      const liveBaseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-live-"));
+      const shared = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-shared-" });
+      const liveBaseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-live-" });
       yield* persistServerRuntimeState({
         path: NodePath.join(liveBaseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
@@ -701,11 +712,11 @@ it.effect(
       assert.equal(liveRequests, 0);
 
       // Repositories inside the folder are found; `--track` adds one from outside it.
-      const homeShared = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-home-"));
+      const homeShared = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-home-" });
       NodeFS.mkdirSync(NodePath.join(workspaceRoot, "api", ".git"), { recursive: true });
       NodeFS.mkdirSync(NodePath.join(workspaceRoot, "notes"));
       // Names are cut to 128 UTF-16 units, never between the halves of an emoji.
-      const named = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-names-"));
+      const named = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-names-" });
       const straddling = NodePath.join(named, `${"a".repeat(127)}🚀`);
       const fitting = NodePath.join(named, `${"b".repeat(126)}🚀`);
       const padded = NodePath.join(named, `${" ".repeat(127)}🚀`);
@@ -740,10 +751,11 @@ it.effect(
 
 it.effect("renames and removes a project added through a symlink by its real folder", () =>
   Effect.gen(function* () {
-    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-cli-"));
-    const realRoot = NodeFS.realpathSync(
-      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-real-")),
-    );
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-cli-" });
+    const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-real-" });
+    const realRoot = NodePath.join(yield* fs.realPath(workspace), "project");
+    yield* fs.makeDirectory(realRoot);
     const linkRoot = `${realRoot}-link`;
     const otherLinkRoot = `${realRoot}-other-link`;
     NodeFS.symlinkSync(realRoot, linkRoot, "dir");

@@ -1,4 +1,5 @@
-import type { EditorId, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
 
 const WORKSPACE_FILE_EDITORS = new Set<EditorId>([
   "cursor",

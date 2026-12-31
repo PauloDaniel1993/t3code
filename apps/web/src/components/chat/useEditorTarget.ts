@@ -1,5 +1,6 @@
 import { resolveEditorTarget, type EditorWorkspace } from "@t3tools/client-runtime/editor-target";
-import type { EditorId, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
 
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";

@@ -1,13 +1,13 @@
-import {
-  OrchestratorMcpFailure,
-  ThreadId,
-  type ForkTaskCancelInput,
-  type ForkTaskCreateInput,
-  type ForkTaskModelsInput,
-  type ForkTaskModelsResult,
-  type ModelSelection,
-  type ProviderOptionDescriptor,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type {
+  ForkTaskCancelInput,
+  ForkTaskCreateInput,
+  ForkTaskModelsInput,
+  ForkTaskModelsResult,
+} from "@t3tools/contracts/orchestratorTasks";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentValue,

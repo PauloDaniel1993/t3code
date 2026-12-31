@@ -1,10 +1,6 @@
-import {
-  type CommandId,
-  type GitRunStackedActionResult,
-  type RepositoryIdentity,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { isSamePath } from "@t3tools/shared/workspaceFolders";
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import type { GitRunStackedActionResult } from "@t3tools/contracts/git";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,6 +9,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { isSamePath } from "@t3tools/shared/workspaceFolders";
 
 export interface CreatedPullRequestKey {
   readonly host: string;

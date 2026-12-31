@@ -1,4 +1,4 @@
-import { missingWorkspacePath } from "@t3tools/contracts";
+import { missingWorkspacePath } from "@t3tools/contracts/orchestrationV2";
 import {
   threadPrimaryPath,
   type WorkspaceProject,

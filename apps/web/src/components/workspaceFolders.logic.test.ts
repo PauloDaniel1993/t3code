@@ -1,4 +1,4 @@
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
 import { describe, expect, it } from "vite-plus/test";
 import {

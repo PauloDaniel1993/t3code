@@ -1,18 +1,17 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomMount, useAtomSubscribe } from "@effect/atom-react";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectListEntriesError,
-  type EnvironmentId,
   type ProjectEntry,
+  ProjectListEntriesError,
   type WorkspaceScope,
   type WorkspaceScopeFolder,
-} from "@t3tools/contracts";
-import { toCanonicalPath } from "@t3tools/shared/workspaceFolders";
+} from "@t3tools/contracts/project";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages, msg } from "gt-react-native";
 
 import { environmentCatalog } from "../../connection/catalog";
@@ -28,6 +27,7 @@ import {
 } from "../../lib/workspaceFiles";
 import { useWorkspaceFileBindingKey } from "../../state/workspace-file-bindings";
 import { collectFileTreeEntries } from "./fileTree";
+import { toCanonicalPath } from "@t3tools/shared/workspaceFolders";
 
 const EMPTY_FOLDERS: ReadonlyArray<WorkspaceScopeFolder> = [];
 
@@ -136,7 +136,7 @@ export function useFileTreeEntries(input: {
   const selectedFolderPath = selection?.key === scopeKey ? selection.folderPath : null;
   const searching = input.searchQuery.trim().length > 0;
   const query = input.searchQuery.trim().slice(0, 256);
-  const debouncedQuery = useDebouncedValue(query, 200);
+  const debouncedQuery = useDebouncedValue(query, 200, (value) => !value);
   const inventory = useEnvironmentQuery(
     cwd !== null && environmentId !== null
       ? projectEnvironment.listEntries({

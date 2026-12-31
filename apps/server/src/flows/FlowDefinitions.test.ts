@@ -7,7 +7,7 @@ import * as ServerConfig from "../config.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { flowDefinitionRevision } from "@t3tools/shared/flow";
-import { FlowId } from "@t3tools/contracts";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

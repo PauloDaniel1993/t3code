@@ -1,6 +1,10 @@
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
-import { markdownLinkDestinationScanner } from "@t3tools/shared/markdownLinks";
+import {
+  inlineCodeRanges,
+  markdownLinkDestinationScanner,
+  visitMarkdownLines,
+} from "@t3tools/shared/markdownLinks";
 import { INDEX_DROPPED_ACCENTS } from "@t3tools/shared/paletteSearch";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -8,6 +12,9 @@ import type * as SqlClient from "effect/sql/SqlClient";
 // Damaged legacy metadata must remain repairable without failing a search-index trigger.
 const messageSearchJsonFieldSql = (payload: string, field: string) =>
   `json_extract(CASE WHEN json_valid(${payload}) THEN ${payload} END, '$.${field}')`;
+
+const isDelegatedThreadSql = (payload: string) =>
+  `json_type(CASE WHEN json_valid(${payload}) THEN ${payload} END, '$.delegatedFrom') IS 'object'`;
 
 // SQLite's ltrim needs the characters matched by isAttachmentOnlyBootstrapPrompt's \s explicitly.
 const BOOTSTRAP_PREFIX_WHITESPACE =
@@ -27,34 +34,16 @@ export const nonPlaceholderMessageCondition = (sql: SqlClient.SqlClient, row = "
 const excludedThreadSql = (alias: string) => `
   ${alias}.deleted_at IS NOT NULL
   OR ${alias}.archived_at IS NOT NULL
-  OR (
-    json_valid(${alias}.payload_json) IS 1
-    AND (
-      ${messageSearchJsonFieldSql(`${alias}.payload_json`, "lineage.relationshipToParent")} IS 'subagent'
-      OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "lineage.sideChat")} IS 1
-      OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "lineage.workflowStep")} IS 1
-      OR json_type(CASE WHEN json_valid(${alias}.payload_json) THEN ${alias}.payload_json END, '$.delegatedFrom') IS 'object'
-      OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "handoff.state")} IS 'departed'
-    )
-  )
+  OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "lineage.relationshipToParent")} IS 'subagent'
+  OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "lineage.sideChat")} IS 1
+  OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "lineage.workflowStep")} IS 1
+  OR ${isDelegatedThreadSql(`${alias}.payload_json`)}
+  OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "handoff.state")} IS 'departed'
 `;
 
 /** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, workflow step, or departed). */
 export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "threads") =>
-  sql.literal(`(
-  ${alias}.deleted_at IS NULL
-  AND ${alias}.archived_at IS NULL
-  AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') END) IS NOT 'subagent'
-  AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.sideChat') END) IS NOT 1
-  AND NOT (
-    json_valid(${alias}.payload_json) IS 1
-    AND (
-      json_extract(${alias}.payload_json, '$.lineage.workflowStep') IS 1
-      OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
-      OR json_extract(${alias}.payload_json, '$.handoff.state') IS 'departed'
-    )
-  )
-)`);
+  sql.literal(`NOT (${excludedThreadSql(alias)})`);
 
 /**
  * Exclude attachment placeholders, generated notices, and non-searchable threads
@@ -93,11 +82,8 @@ const readableText = (row: string) =>
 // holds the label as it reads, so search can find the name as typed. As CommonMark allows, a label
 // may hold balanced brackets or nested images, an address balanced or escaped parentheses, or spaces
 // inside <...> (as file citations and image embeds write it), and either address may carry a "title".
-const decodeLinkLabel = (label: string) =>
-  label.replace(
-    /\\([!-/:-@[-`{-~])|&#9(1|3);/g,
-    (_match, escaped?: string, code?: string) => escaped ?? (code === "1" ? "[" : "]"),
-  );
+const ESCAPE = /\\([!-/:-@[-`{-~])|&#9([13]);/y;
+const DRIVE_PATH = /(?<!\w)[A-Za-z]:[\\/]\S*/y;
 
 const indexLineBackticks = (text: string, start: number, limit: number) => {
   const runs = new Map<number, number[]>();
@@ -116,27 +102,45 @@ const indexLineBackticks = (text: string, start: number, limit: number) => {
   return runs;
 };
 
-const decodeSearchText = (text: string) => {
-  const base = assistantCitationsToPlainText(text);
-  if (!base.includes("[") || !base.includes("]("))
-    return { plain: base, stored: base !== text ? base : null };
+const decodeSearchText = (base: string) => {
+  if (
+    !base.includes("\\") &&
+    !base.includes("&#9") &&
+    (!base.includes("[") || !base.includes("]("))
+  ) {
+    return { plain: base, stored: null };
+  }
 
-  // Resolve inline links and images on raw Markdown with a delimiter stack before decoding
-  // escapes, treating matched inline code spans as opaque so nested syntax strips cleanly and
-  // decoded labels are never reparsed.
-  const tokens: Array<{ text: string; isRaw: boolean }> = [];
+  // Quoted passages and comments are plain text, even when they contain Markdown escapes.
+  const literals = new Map<number, { end: number; replacement?: string }>();
+  for (const { start, end, citation } of collectAssistantCitations(base)) {
+    const comment = citation.comment === undefined ? "" : `\nComment: ${citation.comment}`;
+    literals.set(start, { end, replacement: citation.text + comment });
+  }
+  if (/ {4}|\t|```|~~~/.test(base)) {
+    visitMarkdownLines(base.replace(/\r(?!\n)/g, "\n"), (line, start, code) => {
+      if (code) literals.set(start, { end: start + line.length });
+    });
+  }
+
+  // Scan raw Markdown for delimiters. Decode only the prose we emit so escapes in
+  // code stay literal and decoded brackets never become link syntax.
+  const tokens: string[] = [];
   const stack: Array<{ open: "[" | "!["; tokenIndex: number; active: boolean }> = [];
   const activeLinks: Array<{ active: boolean }> = [];
   const backtickCursors = new Map<number, number>();
   let lineBackticks: Map<number, number[]> | null = null;
+  let codeRanges: ReadonlyMap<number, number> | undefined;
+  let codeEnd = 0;
   let scanDestination: ReturnType<typeof markdownLinkDestinationScanner> | undefined;
   let nextLf = -2;
   let nextCr = -2;
-  let decodedLink = false;
+  let changed = false;
+  let driveEnd = 0;
   let sliceStart = 0;
 
   const flushRaw = (end: number) => {
-    if (end > sliceStart) tokens.push({ text: base.slice(sliceStart, end), isRaw: true });
+    if (end > sliceStart) tokens.push(base.slice(sliceStart, end));
   };
 
   const currentLineEnd = (from: number) => {
@@ -152,9 +156,38 @@ const decodeSearchText = (text: string) => {
 
   for (let i = 0; i < base.length;) {
     const ch = base[i]!;
-    if (ch === "\\" && i + 1 < base.length && base[i + 1] !== "\n" && base[i + 1] !== "\r") {
-      i += 2;
+    const literal = literals.get(i);
+    if (literal) {
+      if (literal.replacement !== undefined) {
+        flushRaw(i);
+        tokens.push(literal.replacement);
+        changed = true;
+        sliceStart = literal.end;
+      }
+      i = literal.end;
       continue;
+    }
+    // Code keeps its escapes and brackets; only a quote in it is replaced, above.
+    if (i < codeEnd && ch !== "\n" && ch !== "\r") {
+      i += 1;
+      continue;
+    }
+    // Keep drive paths intact across brackets, as in C:\logs[old]\.t3.
+    if (ch === ":" && i > 0 && i >= driveEnd) {
+      DRIVE_PATH.lastIndex = i - 1;
+      if (DRIVE_PATH.test(base)) driveEnd = DRIVE_PATH.lastIndex;
+    }
+    if ((ch === "\\" && i >= driveEnd) || ch === "&") {
+      ESCAPE.lastIndex = i;
+      const escape = ESCAPE.exec(base);
+      if (escape) {
+        flushRaw(i);
+        tokens.push(escape[1] ?? (escape[2] === "1" ? "[" : "]"));
+        changed = true;
+        i = ESCAPE.lastIndex;
+        sliceStart = i;
+        continue;
+      }
     }
     if (ch === "\n" || ch === "\r") {
       stack.length = 0;
@@ -172,24 +205,18 @@ const decodeSearchText = (text: string) => {
         lineBackticks = indexLineBackticks(base, openEnd, currentLineEnd(openEnd));
       }
       const positions = lineBackticks.get(ticks);
-      let closeStart = -1;
+      let end: number | undefined;
       if (positions !== undefined) {
         let cursor = backtickCursors.get(ticks) ?? 0;
         while (cursor < positions.length && positions[cursor]! < openEnd) cursor += 1;
         if (cursor < positions.length) {
-          closeStart = positions[cursor]!;
+          end = positions[cursor]! + ticks;
           cursor += 1;
         }
         backtickCursors.set(ticks, cursor);
       }
-      if (closeStart !== -1) {
-        const closeEnd = closeStart + ticks;
-        flushRaw(i);
-        tokens.push({ text: base.slice(i, closeEnd), isRaw: false });
-        i = closeEnd;
-        sliceStart = i;
-        continue;
-      }
+      // Few messages leave a backtick open at the end of its line, so only they pay for this scan.
+      codeEnd = end ?? (codeRanges ??= inlineCodeRanges(base)).get(i) ?? 0;
       i = openEnd;
       continue;
     }
@@ -203,7 +230,7 @@ const decodeSearchText = (text: string) => {
       };
       stack.push(frame);
       if (open === "[") activeLinks.push(frame);
-      tokens.push({ text: open, isRaw: true });
+      tokens.push(open);
       i += open.length;
       sliceStart = i;
       continue;
@@ -222,19 +249,7 @@ const decodeSearchText = (text: string) => {
         (base[destination.hrefStart] !== "<" ||
           base.slice(destination.hrefStart, destination.hrefEnd) === "<>")
       ) {
-        let resolved = "";
-        for (let t = frame.tokenIndex + 1; t < tokens.length; t++) {
-          const token = tokens[t]!;
-          if (token.isRaw) {
-            const decoded = decodeLinkLabel(token.text);
-            if (decoded !== token.text) decodedLink = true;
-            resolved += decoded;
-          } else {
-            resolved += token.text;
-          }
-        }
-        tokens.length = frame.tokenIndex;
-        tokens.push({ text: resolved, isRaw: false });
+        tokens[frame.tokenIndex] = "";
         if (frame.open === "[") {
           for (const ancestor of activeLinks) ancestor.active = false;
           activeLinks.length = 0;
@@ -243,7 +258,7 @@ const decodeSearchText = (text: string) => {
         sliceStart = i;
         continue;
       }
-      tokens.push({ text: "]", isRaw: true });
+      tokens.push("]");
       i += 1;
       sliceStart = i;
       continue;
@@ -252,8 +267,8 @@ const decodeSearchText = (text: string) => {
   }
 
   flushRaw(base.length);
-  const plain = tokens.map((token) => token.text).join("");
-  return { plain, stored: base !== text || decodedLink ? plain : null };
+  const plain = tokens.join("");
+  return { plain, stored: changed ? plain : null };
 };
 
 /**
@@ -407,7 +422,7 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
     // Keep archived, deleted, and departed threads out of FTS5 so they never eat the candidate cap.
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_thread_exclude
-      AFTER UPDATE ON orchestration_v2_projection_threads
+      AFTER UPDATE OF deleted_at, archived_at, payload_json ON orchestration_v2_projection_threads
       WHEN NOT (${sql.literal(excludedThreadSql("old"))})
         AND (${sql.literal(excludedThreadSql("new"))})
       BEGIN
@@ -422,7 +437,7 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
     `;
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_thread_include
-      AFTER UPDATE ON orchestration_v2_projection_threads
+      AFTER UPDATE OF deleted_at, archived_at, payload_json ON orchestration_v2_projection_threads
       WHEN (${sql.literal(excludedThreadSql("old"))})
         AND NOT (${sql.literal(excludedThreadSql("new"))})
       BEGIN
@@ -438,7 +453,7 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
         FROM orchestration_v2_projection_messages AS messages
         WHERE messages.thread_id = new.thread_id
           AND ${indexedMessageCondition(sql, "messages")}
-          AND json_extract(messages.payload_json, '$.text') IS NOT NULL;
+          AND ${indexedMessageText(sql, "messages.payload_json")} IS NOT NULL;
       END
     `;
   },
@@ -476,8 +491,8 @@ export const createMessageCjkSearchTriggers = Effect.fn("MessageSearchIndex.crea
           OR old.streaming IS NOT new.streaming
           OR old.role IS NOT new.role
           OR NOT (json_valid(old.payload_json) AND json_valid(new.payload_json))
-          OR json_extract(old.payload_json, '$.createdBy')
-            IS NOT json_extract(new.payload_json, '$.createdBy')
+          OR ${sql.literal(messageSearchJsonFieldSql("old.payload_json", "createdBy"))}
+            IS NOT ${sql.literal(messageSearchJsonFieldSql("new.payload_json", "createdBy"))}
         )
       BEGIN
         DELETE FROM orchestration_v2_message_cjk_search
@@ -497,7 +512,7 @@ export const createMessageCjkSearchTriggers = Effect.fn("MessageSearchIndex.crea
     `;
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_cjk_search_thread_exclude
-      AFTER UPDATE ON orchestration_v2_projection_threads
+      AFTER UPDATE OF deleted_at, archived_at, payload_json ON orchestration_v2_projection_threads
       WHEN NOT (${sql.literal(excludedThreadSql("old"))})
         AND (${sql.literal(excludedThreadSql("new"))})
       BEGIN
@@ -512,7 +527,7 @@ export const createMessageCjkSearchTriggers = Effect.fn("MessageSearchIndex.crea
     `;
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_cjk_search_thread_include
-      AFTER UPDATE ON orchestration_v2_projection_threads
+      AFTER UPDATE OF deleted_at, archived_at, payload_json ON orchestration_v2_projection_threads
       WHEN (${sql.literal(excludedThreadSql("old"))})
         AND NOT (${sql.literal(excludedThreadSql("new"))})
       BEGIN

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { VcsWorkspaceActionProgressEvent } from "@t3tools/contracts";
+import type { VcsStatusResult, VcsWorkspaceActionProgressEvent } from "@t3tools/contracts/git";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Stream from "effect/Stream";
@@ -11,8 +11,8 @@ import {
   workspaceBranchState,
   workspaceCheckoutStatusCwds,
 } from "./workspaceVcs.ts";
-import { EnvironmentId, type VcsStatusResult } from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   scheduleWorkspaceVcsCommand,
   vcsCommandScheduler,

@@ -1,12 +1,9 @@
-import {
-  type ProjectId,
-  type ProjectMutation,
-  type WorkspaceFileDiagnostic,
-} from "@t3tools/contracts";
+import type { ProjectMutation, WorkspaceFileDiagnostic } from "@t3tools/contracts/project";
 import * as Effect from "effect/Effect";
 
-import { type ProjectService, type ProjectServiceError } from "./ProjectService.ts";
-import { type ProjectCloneTracker } from "./ProjectCloneTracker.ts";
+import type { ProjectCloneTracker } from "./ProjectCloneTracker.ts";
+import type { ProjectService, ProjectServiceError } from "./ProjectService.ts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 type ProjectMutations = Pick<
   ProjectService["Service"],

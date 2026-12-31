@@ -1,4 +1,4 @@
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { deleteSelectedThreadEntries, selectRenderedSidebarThreads } from "./Sidebar.logic";
 

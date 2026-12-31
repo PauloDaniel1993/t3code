@@ -1,4 +1,4 @@
-import type { WorkspaceScopeFolder } from "@t3tools/contracts";
+import type { WorkspaceScopeFolder } from "@t3tools/contracts/project";
 import { T, useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 

@@ -1,10 +1,6 @@
-import type {
-  AssetResource,
-  ProjectId,
-  ThreadId,
-  WorkspaceScope,
-  WorkspaceScopeFolder,
-} from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WorkspaceScope, WorkspaceScopeFolder } from "@t3tools/contracts/project";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import {
   owningFolder,

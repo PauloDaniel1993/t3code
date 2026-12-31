@@ -1,13 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CheckpointScopeId,
-  NodeId,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ThreadWorkspaceFolder,
-  type OrchestrationV2ThreadWorktree,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CheckpointScopeId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2ThreadWorkspaceFolder,
+  OrchestrationV2ThreadWorktree,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- scope planning requires synchronous stable part keys.
 import * as NodeCrypto from "node:crypto";

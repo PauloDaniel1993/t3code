@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import type { WorkspaceScopeFolder } from "@t3tools/contracts";
+import type { WorkspaceScopeFolder } from "@t3tools/contracts/project";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { workspaceFolderProblems, type WorkspaceFileContext } from "./workspaceFiles";

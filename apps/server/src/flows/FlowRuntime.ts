@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { ChatAttachmentId, type ChatImageAttachment } from "@t3tools/contracts";
+import { ChatAttachmentId, type ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
 import * as Definitions from "./FlowDefinitions.ts";
 import * as ServerConfig from "../config.ts";
 import {
@@ -13,16 +13,14 @@ import {
 import {
   CommandId,
   MessageId,
-  ProviderInstanceId,
-  type FlowModel,
-  type OrchestrationV2CreationSource,
-  type FlowRunId,
-  type FlowRunSummary,
   type ProjectId,
-  type RuntimeMode,
-  type ProviderInteractionMode,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { FlowModel } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunId, FlowRunSummary } from "@t3tools/contracts/flowRun";
+import type { OrchestrationV2CreationSource } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Settings from "../serverSettings.ts";
 import * as Context from "effect/Context";
@@ -39,7 +37,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as Registry from "../provider/ProviderInstanceRegistry.ts";
-import { FlowError } from "@t3tools/contracts";
+import { FlowError } from "@t3tools/contracts/flowRpc";
 
 export interface FlowThreadInput {
   readonly creationSource?: OrchestrationV2CreationSource | undefined;

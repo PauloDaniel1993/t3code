@@ -1,20 +1,20 @@
+import type { FlowDefinition, FlowModel, FlowStep } from "@t3tools/contracts/flowDefinition";
 import {
   FLOW_WS_METHODS,
-  type FlowDefinition,
-  type FlowModel,
-  type FlowStep,
   type FlowDefinitionEntry,
   type FlowSaveInput,
-  type FlowRunSnapshot,
-  type FlowRunSummary,
-  type FlowRunEvent,
-  type FlowRunsEvent,
-  type FlowRunsPage,
-  type FlowStepRunState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/flowRpc";
+import type {
+  FlowRunEvent,
+  FlowRunsEvent,
+  FlowRunSnapshot,
+  FlowRunsPage,
+  FlowRunSummary,
+  FlowStepRunState,
+} from "@t3tools/contracts/flowRun";
 import * as Cause from "effect/Cause";
 import * as Stream from "effect/Stream";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { reuseUnchanged } from "../state/serverConfigProjection.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {

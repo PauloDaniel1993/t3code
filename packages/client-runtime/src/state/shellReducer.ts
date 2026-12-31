@@ -1,13 +1,13 @@
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type {
-  OrchestrationProjectShell,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellPatch,
-  ProjectWorkspaceFolder,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { sameData } from "./sameData.ts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectWorkspaceFolder } from "@t3tools/contracts/project";
 
 export function sameThreadPullRequests(
   left: OrchestrationV2ThreadShell["pullRequests"],

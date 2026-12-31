@@ -7,7 +7,7 @@ import { Paperclip, X } from "lucide-react";
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import { imageMimeType } from "@t3tools/shared/image";

@@ -1,4 +1,4 @@
-import type { ProviderWorkspaceFolderAccess } from "@t3tools/contracts";
+import type { ProviderWorkspaceFolderAccess } from "@t3tools/contracts/providerPolicy";
 
 /**
  * Each provider's workspace-folder access, read by both its adapter's

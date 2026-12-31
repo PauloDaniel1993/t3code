@@ -1,17 +1,16 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { FlowId, FlowInputs } from "@t3tools/contracts/flowDefinition";
 import {
   FlowMcpInput,
-  ProjectId,
-  FlowId,
-  FlowInputs,
-  FlowRunId,
-  FlowStepRunId,
-  FlowApprovalDecision,
   FlowMcpOutput,
   FlowReportMcpInput,
   FlowReportMcpOutput,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+} from "@t3tools/contracts/flowMcp";
+import { FlowApprovalDecision, FlowRunId, FlowStepRunId } from "@t3tools/contracts/flowRun";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as FlowService from "./FlowService.ts";

@@ -1,10 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppStateStatus } from "react-native";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 const mocks = vi.hoisted(() => ({
   focused: true,
@@ -122,6 +122,7 @@ import {
   PullRequestMediaVisibleContext,
 } from "../features/pull-requests/PullRequestMedia";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts/assets";
 
 function createPlayer() {
   let playing = false;

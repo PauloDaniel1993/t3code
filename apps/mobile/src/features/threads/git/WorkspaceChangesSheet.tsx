@@ -1,6 +1,6 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isSamePath, owningFolder } from "@t3tools/shared/workspaceFolders";
 import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";

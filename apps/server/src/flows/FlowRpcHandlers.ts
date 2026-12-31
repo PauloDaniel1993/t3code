@@ -1,4 +1,4 @@
-import { FLOW_WS_METHODS, FlowError } from "@t3tools/contracts";
+import { FLOW_WS_METHODS, FlowError } from "@t3tools/contracts/flowRpc";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as FlowService from "./FlowService.ts";

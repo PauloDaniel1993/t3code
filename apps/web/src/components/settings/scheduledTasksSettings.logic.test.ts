@@ -1,12 +1,12 @@
 import {
   EnvironmentId,
-  FlowId,
   ProjectId,
-  ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type {
@@ -17,6 +17,7 @@ import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope"
 import {
   changeDraftProject,
   matchesScheduledTaskScope,
+  rebaseTaskDraft,
   scheduleFromDraft,
   taskToDraft,
   scheduledTaskTargetFromDraft,
@@ -151,14 +152,29 @@ describe("fixed-time scheduled tasks", () => {
   });
 });
 
+it("merges days changed elsewhere into an open form unless its days were edited", () => {
+  const at = (weekdays: number[]): ScheduledTask => ({
+    ...legacyTask,
+    schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays },
+  });
+  const opened = taskToDraft(at([1, 2]));
+  const days = (draft: typeof opened) =>
+    rebaseTaskDraft({ base: opened, draft }, at([5])).draft.weekdays;
+  expect(days({ ...opened, title: "Renamed" })).toEqual(new Set([5]));
+  expect(days({ ...opened, weekdays: new Set([1, 3]) })).toEqual(new Set([1, 3]));
+});
+
 describe("one-time scheduled tasks", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("round-trips the run time through the local date-time input", () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
     const runAt = "2026-11-03T17:00:42.000Z";
     const draft = taskToDraft({ ...legacyTask, schedule: { type: "once", runAt } });
     expect(draft.scheduleMode).toBe("once");
     expect(scheduleFromDraft(draft)).toEqual({ type: "once", runAt });
+    vi.stubEnv("TZ", "America/New_York");
+    expect(scheduleFromDraft({ ...draft, title: "Renamed" })).toEqual({ type: "once", runAt });
     const moved = scheduleFromDraft({ ...draft, runAt: "2026-11-04T09:30" });
     expect(moved).toEqual({ type: "once", runAt: new Date("2026-11-04T09:30").toISOString() });
     expect(scheduleFromDraft({ ...draft, runAt: "" })).toBeNull();
@@ -290,27 +306,29 @@ describe("scheduled task target round trip", () => {
   ])("preserves flow templates and base ref: %j", (target) => {
     const flow = { flowId: FlowId.make("review"), ...target };
     const draft = taskToDraft({ ...legacyTask, threadId: ThreadId.make("old-thread"), flow });
-    expect(scheduledTaskTargetFromDraft(draft, "Review changes")).toEqual({
+    expect(scheduledTaskTargetFromDraft(draft, draft.threadId, "Review changes")).toEqual({
       prompt: "Run flow: Review changes",
       threadId: null,
       unbindThread: true,
       flow,
     });
-    expect(scheduledTaskTargetFromDraft({ ...draft, targetMode: "prompt" })).toEqual({
+    expect(
+      scheduledTaskTargetFromDraft({ ...draft, targetMode: "prompt" }, draft.threadId),
+    ).toEqual({
       prompt: legacyTask.prompt,
       threadId: ThreadId.make("old-thread"),
     });
   });
   it("explicitly clears the previous binding when a prompt task is unbound", () => {
     const draft = taskToDraft({ ...legacyTask, threadId: ThreadId.make("old-thread") });
-    expect(scheduledTaskTargetFromDraft({ ...draft, threadId: "" })).toEqual({
+    expect(scheduledTaskTargetFromDraft({ ...draft, threadId: "" }, draft.threadId)).toEqual({
       prompt: legacyTask.prompt,
       threadId: null,
       unbindThread: true,
     });
   });
   it("leaves new-thread prompt tasks unchanged", () => {
-    expect(scheduledTaskTargetFromDraft(taskToDraft(legacyTask))).toEqual({
+    expect(scheduledTaskTargetFromDraft(taskToDraft(legacyTask), "")).toEqual({
       prompt: legacyTask.prompt,
       threadId: null,
     });

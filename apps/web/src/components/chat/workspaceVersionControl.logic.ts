@@ -1,6 +1,9 @@
-import type { VcsStatusResult } from "@t3tools/contracts";
-import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
-import { isSamePath, workspaceGitCheckouts } from "@t3tools/shared/workspaceFolders";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
+import {
+  isSamePath,
+  workspaceGitCheckouts,
+  type WorkspaceThread,
+} from "@t3tools/shared/workspaceFolders";
 import { workspaceFolderDiffTarget, workspaceFolderOwnsDiffPath } from "../../workspaceFolderDiff";
 import { resolveDiffPathForWorkspace } from "../../diffFileActions";
 import { type WorkspaceFoldersProject, type WorkspaceFolderRow } from "../workspaceFolders.logic";

@@ -22,12 +22,8 @@ import {
   type FitViewOptions,
   type NodeProps,
 } from "@xyflow/react";
-import type {
-  FlowDefinition,
-  FlowRunSnapshot,
-  FlowStep,
-  FlowStepRunStatus,
-} from "@t3tools/contracts";
+import type { FlowDefinition, FlowStep } from "@t3tools/contracts/flowDefinition";
+import type { FlowRunSnapshot, FlowStepRunStatus } from "@t3tools/contracts/flowRun";
 import { flowStepStatusById, flowStepCountsById } from "@t3tools/client-runtime/flows";
 import { clampInterfaceFontSize } from "../../appearanceFonts";
 import { useClientSettings } from "../../hooks/useSettings";

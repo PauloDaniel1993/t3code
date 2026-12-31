@@ -1,11 +1,9 @@
+import { EventId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
-  ChatAttachment,
-  EventId,
-  TurnItemId,
-  ThreadId,
-  OrchestrationV2TurnItem,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

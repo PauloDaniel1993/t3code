@@ -5,12 +5,14 @@ import {
   NodeId,
   RunId,
   RuntimeRequestId,
-  OrchestrationV2AppThread,
-  OrchestrationV2RpcSchemas,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+  OrchestrationV2RpcSchemas,
+} from "@t3tools/contracts/orchestrationV2";
 import { expect, it, vi } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

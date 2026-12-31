@@ -71,6 +71,13 @@ describe("OpenCode 1 workspace permissions", () => {
 });
 
 describe("OpenCode 2 workspace permissions", () => {
+  const userTools = {
+    denyNativeBrowser: false,
+    denyNativeScheduler: false,
+    mcpServers: [],
+    staleMcpServers: [],
+    disabledSkills: [],
+  };
   it.each(["approval-required", "auto-accept-edits", "full-access"] as const)(
     "keeps the %s edit policy while granting extra folders",
     (runtimeMode) => {
@@ -79,7 +86,7 @@ describe("OpenCode 2 workspace permissions", () => {
         interactionMode: "default" as const,
         additionalDirectories: [],
       };
-      const primary = openCode2SessionRules(policy, [], [], null);
+      const primary = openCode2SessionRules(policy, [], [], null, userTools);
       const expanded = openCode2SessionRules(
         {
           ...policy,
@@ -92,6 +99,7 @@ describe("OpenCode 2 workspace permissions", () => {
         [],
         [],
         null,
+        userTools,
       );
       const edit = (rules: typeof primary) => rules.findLast((entry) => entry.action === "edit");
       NodeAssert.deepEqual(edit(expanded), edit(primary));
@@ -122,12 +130,13 @@ describe("OpenCode 2 workspace permissions", () => {
     const grants = [
       { action: "external_directory", resource: "/attachments/*", effect: "allow" as const },
     ];
-    const expanded = openCode2SessionRules(policy, paths, grants, "t3-code-child");
+    const expanded = openCode2SessionRules(policy, paths, grants, "t3-code-child", userTools);
     const cleared = openCode2SessionRules(
       { ...policy, additionalDirectories: [] },
       paths,
       grants,
       "t3-code-child",
+      userTools,
     );
     NodeAssert.ok(expanded.some((entry) => entry.resource === "/old/*"));
     NodeAssert.ok(!cleared.some((entry) => entry.resource === "/old/*"));

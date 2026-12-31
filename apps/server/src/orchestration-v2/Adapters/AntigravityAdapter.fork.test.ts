@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { makeFakeAcpRuntime } from "@t3tools/provider-acp/testing";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { testLayer } from "@t3tools/provider-testing/adapterHarness";

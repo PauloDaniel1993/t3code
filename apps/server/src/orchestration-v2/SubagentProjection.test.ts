@@ -2,21 +2,23 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
-  type ModelSelection,
-  NodeId,
-  RunId,
-  RunAttemptId,
-  MessageId,
   EventId,
-  IssueTrackerKind,
-  TurnItemId,
-  type OrchestrationV2Run,
-  type OrchestrationV2AppThread,
+  MessageId,
+  NodeId,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
+  RunAttemptId,
+  RunId,
   ThreadId,
-} from "@t3tools/contracts";
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2AppThread,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

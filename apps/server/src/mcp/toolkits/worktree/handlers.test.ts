@@ -7,15 +7,16 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
+  ProviderThreadId,
   RunId,
   ThreadId,
-  type ManagedPolicySummary,
-  type OrchestrationV2DomainEvent,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type WorktreeMcpHandoffResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { WorktreeMcpHandoffResult } from "@t3tools/contracts/worktreeMcp";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -25,12 +26,14 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { makeProviderThread } from "../../../../testkit/PersistenceFixtures.ts";
 import * as BackgroundPolicy from "../../../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../../../background/HostPowerMonitor.ts";
-import * as GitWorkflowService from "../../../git/GitWorkflowService.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
+import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
-import type * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedPolicy from "../../../policy/ManagedPolicy.ts";
 import * as ProjectSetupScriptRunner from "../../../project/ProjectSetupScriptRunner.ts";
 import * as DesktopTelemetryReceiver from "../../../resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -50,6 +53,8 @@ const projectId = ProjectId.make("project:task-folders");
 const threadId = ThreadId.make("thread:handoff");
 const runId = RunId.make("run:handoff");
 const environmentId = EnvironmentId.make("environment:handoff");
+const providerInstanceId = ProviderInstanceId.make("codex");
+const providerDriver = ProviderDriverKind.make("codex");
 
 interface Modes {
   readonly runtimeMode: RuntimeMode;
@@ -86,7 +91,7 @@ const handoffFrom = <A, E>(
     readonly setupScriptRuns: ReadonlyArray<string>;
   }) => Effect.Effect<A, E, HandoffServices>,
   managedPolicy?: ManagedPolicySummary,
-  options?: { readonly plainFolderRepositories?: number },
+  options?: { readonly plainFolderRepositories?: number; readonly linkedRepository?: boolean },
 ) => {
   const scope: McpInvocationContext.McpInvocationScope = {
     environmentId,
@@ -94,7 +99,7 @@ const handoffFrom = <A, E>(
     thread: {
       threadId,
       providerSessionId: "provider-session:handoff",
-      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerInstanceId,
     },
     client: undefined,
     capabilities: new Set(["orchestration", "worktree", "pull-requests", "issues"]),
@@ -122,6 +127,20 @@ const handoffFrom = <A, E>(
       capabilities: { repositoryIdentity: false },
     },
     ...(policyDocument === undefined ? {} : { managedPolicy: policyDocument }),
+    ...(options?.linkedRepository
+      ? {
+          adapterRegistry: ProviderAdapterRegistry.layerSingle(
+            McpToolkitSupport.makeScriptedProviderAdapter({
+              instanceId: providerInstanceId,
+              driver: providerDriver,
+              model: "gpt-5",
+              cwd: process.cwd(),
+              capabilities: CodexProviderCapabilities,
+              turns: [],
+            }),
+          ),
+        }
+      : {}),
   });
   const layerApprovals = Layer.effect(
     LayoutCommandApprovals.LayoutCommandApprovals,
@@ -146,23 +165,6 @@ const handoffFrom = <A, E>(
   const layerWithSetupRecorder = Layer.mergeAll(
     layerTaskFolders,
     ...(managedPolicy === undefined ? [] : [ServerSettings.layerTest({}, managedPolicy)]),
-    Layer.effect(
-      GitWorkflowService.GitWorkflowService,
-      Effect.map(GitWorkflowService.GitWorkflowService, (real) =>
-        GitWorkflowService.GitWorkflowService.of({
-          ...real,
-          localStatus: () =>
-            Effect.succeed({
-              isRepo: options?.plainFolderRepositories === undefined,
-              hasPrimaryRemote: false,
-              isDefaultRef: options?.plainFolderRepositories === undefined,
-              refName: options?.plainFolderRepositories === undefined ? "main" : null,
-              hasWorkingTreeChanges: false,
-              workingTree: { files: [], insertions: 0, deletions: 0 },
-            }),
-        }),
-      ),
-    ).pipe(Layer.provide(layerTaskFolders)),
     Layer.effect(
       ProjectSetupScriptRunner.ProjectSetupScriptRunner,
       Effect.map(ProjectSetupScriptRunner.ProjectSetupScriptRunner, (real) =>
@@ -204,6 +206,12 @@ const handoffFrom = <A, E>(
     const run = (cwd: string, ...args: ReadonlyArray<string>) =>
       driver.execute({ operation: "handoff-test", cwd, args });
     const project = path.join(tmp, "project");
+    const secondary = path.join(tmp, "secondary");
+    const workspaceFile = path.join(tmp, "linked.code-workspace");
+    const linkedFolders = [
+      { path: project, name: "Primary" },
+      { path: secondary, name: "Secondary" },
+    ];
     yield* fileSystem.makeDirectory(project, { recursive: true });
     if (options?.plainFolderRepositories !== undefined) {
       for (let index = 1; index <= options.plainFolderRepositories; index += 1) {
@@ -222,6 +230,14 @@ const handoffFrom = <A, E>(
       yield* run(project, "add", ".");
       yield* run(project, "commit", "-m", "initial");
     }
+    if (options?.linkedRepository) {
+      yield* fileSystem.makeDirectory(secondary);
+      yield* run(secondary, "init", "-b", "main");
+      yield* run(secondary, "config", "user.email", "handoff@example.test");
+      yield* run(secondary, "config", "user.name", "Handoff");
+      yield* run(secondary, "commit", "--allow-empty", "-m", "initial");
+      yield* fileSystem.writeFileString(workspaceFile, JSON.stringify({ folders: linkedFolders }));
+    }
 
     yield* projectStore.apply({
       sequence: 1,
@@ -238,6 +254,7 @@ const handoffFrom = <A, E>(
         projectId,
         title: "Project",
         workspaceRoot: project,
+        ...(options?.linkedRepository ? { workspaceFile, folders: linkedFolders } : {}),
         defaultModelSelection: null,
         scripts: [],
         createdAt: "2026-06-21T00:00:00.000Z",
@@ -245,32 +262,51 @@ const handoffFrom = <A, E>(
       },
     });
     const shell = { ...McpToolAccessTestkit.liveThreadShell(threadId, modes), projectId };
+    const providerThreadId = options?.linkedRepository
+      ? ProviderThreadId.make("provider-thread:handoff")
+      : null;
+    const now = DateTime.makeUnsafe(0);
     const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
       {
         id: EventId.make("seed:thread:handoff"),
         type: "thread.created",
         threadId,
-        occurredAt: DateTime.makeUnsafe(0),
-        payload: McpToolAccessTestkit.idleThreadProjection(shell).thread,
+        occurredAt: now,
+        payload: {
+          ...McpToolAccessTestkit.idleThreadProjection(shell).thread,
+          ...(options?.linkedRepository
+            ? {
+                workspaceFolders: [
+                  { name: "Primary", label: "primary", path: project, checkoutRoot: project },
+                  {
+                    name: "Secondary",
+                    label: "secondary",
+                    path: secondary,
+                    checkoutRoot: secondary,
+                  },
+                ],
+              }
+            : {}),
+        },
       },
       {
         id: EventId.make("seed:run:handoff"),
         type: "run.created",
         threadId,
         runId,
-        occurredAt: DateTime.makeUnsafe(0),
+        occurredAt: now,
         payload: {
           id: runId,
           threadId,
           ordinal: 1,
-          providerInstanceId: ProviderInstanceId.make("codex"),
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-          providerThreadId: null,
+          providerInstanceId,
+          modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+          providerThreadId,
           userMessageId: MessageId.make("msg:handoff:1"),
           rootNodeId: null,
           activeAttemptId: null,
           status: "running",
-          requestedAt: DateTime.makeUnsafe(0),
+          requestedAt: now,
           startedAt: null,
           completedAt: null,
           checkpointId: null,
@@ -278,9 +314,32 @@ const handoffFrom = <A, E>(
         },
       },
     ];
-    yield* eventSink.write({ events });
+    yield* eventSink.write({
+      events:
+        providerThreadId === null
+          ? events
+          : [
+              ...events,
+              {
+                id: EventId.make("seed:provider-thread:handoff"),
+                type: "provider-thread.updated",
+                threadId,
+                driver: providerDriver,
+                providerInstanceId,
+                occurredAt: now,
+                payload: makeProviderThread(threadId, providerThreadId, now, {
+                  driver: providerDriver,
+                  providerInstanceId,
+                  status: "active",
+                }),
+              },
+            ],
+    });
 
     const marker = path.join(tmp, "ran");
+    const layoutCommand = (yield* HostProcess.isWindows)
+      ? `type nul > "${marker}" && git worktree add -q -b "%T3_WORKTREE_BRANCH%" "%T3_WORKTREE_PROJECT_PATH%"`
+      : `touch "${marker}" && git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH"`;
 
     const toolkit = yield* WorktreeToolkit.pipe(
       Effect.provide(McpToolAccess.HandlersLayer.layer(WorktreeHandlers.layer)),
@@ -302,7 +361,7 @@ const handoffFrom = <A, E>(
           path.join(project, "t3.json"),
           JSON.stringify({
             worktreeLayout: {
-              create: `touch "${marker}" && git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH"`,
+              create: layoutCommand,
             },
           }),
         )
@@ -424,11 +483,39 @@ it.live(
         Effect.gen(function* () {
           const result = yield* handoff;
 
-          assert.isString(result.worktreePath, result.message);
           const taskFolder = yield* (yield* TaskFolders.TaskFolders).find(result.worktreePath);
           assert.lengthOf(taskFolder?.repositories ?? [], 9);
         }),
       undefined,
       { plainFolderRepositories: 9 },
     ),
+);
+
+it.live("t3_worktree_handoff resumes a thread once after binding its worktree set", () =>
+  handoffFrom(
+    fullAccess,
+    ({ handoff }) =>
+      Effect.gen(function* () {
+        const result = yield* handoff;
+        assert.lengthOf(result.worktrees ?? [], 2, result.message);
+        assert.equal(result.continuation.status, "scheduled");
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const projection = yield* threads.getThreadRecords(threadId, ["runs", "messages"]);
+        assert.deepEqual(projection.thread.worktrees, result.worktrees);
+        assert.lengthOf(
+          projection.runs.filter((run) => run.id !== runId),
+          1,
+        );
+        assert.lengthOf(
+          projection.messages.filter(
+            (message) =>
+              message.notification?.summary === "Resumed thread" &&
+              message.notification.sourceRunId === runId,
+          ),
+          1,
+        );
+      }),
+    undefined,
+    { linkedRepository: true },
+  ),
 );

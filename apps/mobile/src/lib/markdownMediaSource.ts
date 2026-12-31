@@ -3,7 +3,7 @@ import {
   resolveMediaSource,
   type ResolveMediaSourceInput,
 } from "@t3tools/client-runtime/media-source";
-import type { WorkspaceScope, WorkspaceScopeFolder } from "@t3tools/contracts";
+import type { WorkspaceScope, WorkspaceScopeFolder } from "@t3tools/contracts/project";
 import {
   workspaceMarkdownResource,
   workspaceRelativeMarkdownPath,

@@ -1,21 +1,22 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Synchronous hashing keeps engine decisions pure and deterministic.
 import * as NodeCrypto from "node:crypto";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  FlowDefinition,
+  FlowInputs,
+  FlowModel,
+  FlowStep,
+  FlowValidationError,
+} from "@t3tools/contracts/flowDefinition";
 import {
-  FlowStepRunId,
   type FlowApproval,
-  type FlowDefinition,
   type FlowCommandOutput,
-  type FlowInputs,
-  type FlowModel,
-  type RuntimeMode,
-  type ProviderInteractionMode,
   type FlowRunSummary,
-  type FlowStep,
   type FlowStepOutput,
   type FlowStepRun,
-  ThreadId,
-  type FlowValidationError,
-} from "@t3tools/contracts";
+  FlowStepRunId,
+} from "@t3tools/contracts/flowRun";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   FlowValueError,
   evaluateFlowCondition,

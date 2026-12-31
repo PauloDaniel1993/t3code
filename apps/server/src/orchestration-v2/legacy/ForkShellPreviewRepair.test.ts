@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { LegacyV1ThreadImporter } from "./LegacyV1ThreadImporter.ts";
 import { repairForkTaskLinks } from "./ForkTaskLinkRepair.ts";
@@ -19,7 +19,9 @@ interface Fixture {
     readonly [id: string, thread: string, role: Role, source: string | null]
   >;
   /** What the earlier import wrote differently, applied to its projections after its shell import. */
-  readonly unpatchedProjection?: (sql: SqlClient.SqlClient) => Effect.Effect<void, SqlError>;
+  readonly unpatchedProjection?: (
+    sql: SqlClient.SqlClient,
+  ) => Effect.Effect<void, SqlError.SqlError>;
 }
 
 const pdf = {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T00:00:00Z",
+  "updatedAt": "2026-12-31T00:00:00Z",
   "compatibility": [
     {
       "driver": "kimi",
@@ -562,7 +562,6 @@
           "adapter": {
             "claudeCode": {
               "effortMap": {
-                "xhigh": "max",
                 "ultrathink": null
               },
               "fixedContextWindowTokens": 1000000
@@ -829,7 +828,6 @@
           "adapter": {
             "claudeCode": {
               "effortMap": {
-                "max": "high",
                 "ultrathink": null
               },
               "modelSuffixes": {

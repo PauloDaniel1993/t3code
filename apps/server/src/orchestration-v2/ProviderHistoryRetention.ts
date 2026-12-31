@@ -1,7 +1,7 @@
 import type {
-  OrchestrationV2ThreadProjection,
   OrchestrationV2ProjectedTurnItem,
-} from "@t3tools/contracts";
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 
 /** Keep on-page graph records plus actionable work and ancestor dependencies. */
 export function retainProviderHistoryGraph(

@@ -1,10 +1,10 @@
 import type {
+  VcsBranchStatus,
   VcsRunWorkspaceActionInput,
   VcsRunWorkspaceActionResult,
-  VcsWorkspaceActionProgressEvent,
   VcsStatusResult,
-  VcsBranchStatus,
-} from "@t3tools/contracts";
+  VcsWorkspaceActionProgressEvent,
+} from "@t3tools/contracts/git";
 import {
   isCheckoutDrifted,
   isPathWithin,
@@ -14,8 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { type M, msg, mSource } from "gt-i18n";
 
 export type { VcsBranchStatus };
 export type RunWorkspaceActionInput = VcsRunWorkspaceActionInput & {

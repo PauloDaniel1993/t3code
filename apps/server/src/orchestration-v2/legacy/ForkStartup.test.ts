@@ -3,7 +3,8 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ExecutionEnvironmentDescriptor, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
@@ -29,7 +30,9 @@ import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { AnalyticsService } from "../../telemetry/AnalyticsService.ts";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { ThreadLaunchService } from "../ThreadLaunchService.ts";
 import { ThreadManagementService } from "../ThreadManagementService.ts";
 import { OrchestrationEffectWorkerV2 } from "../EffectWorker.ts";
@@ -78,6 +81,11 @@ const hostLayer = Layer.mergeAll(
   Layer.mock(AnalyticsService)({}),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({ shouldRunHostWork: Effect.succeed(true) }),
   Layer.mock(ProjectService)({ watchWorkspaceFiles: Effect.void }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "unused",
+    relocateScratchProject: Effect.void,
+  }),
+  Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(HttpServer.HttpServer)({

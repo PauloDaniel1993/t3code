@@ -1,14 +1,14 @@
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  AssetResource,
-  EnvironmentId,
-  ProjectId,
+  OrchestrationV2ThreadWorkspaceFolder,
+  OrchestrationV2ThreadWorktree,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
   ProjectReadFileInput,
-  ThreadId,
   WorkspaceScope,
   WorkspaceScopeFolder,
-  OrchestrationV2ThreadWorktree,
-  OrchestrationV2ThreadWorkspaceFolder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/project";
 import {
   parseCanonicalPath,
   toCanonicalPath,

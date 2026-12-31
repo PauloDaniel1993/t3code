@@ -2,16 +2,12 @@
 import { act, type ReactNode } from "react";
 import { create as createRenderer, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-  EnvironmentId,
-  RunId,
-  ThreadId,
-  NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+import { EnvironmentId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { makeThreadFixture } from "../test-fixtures";

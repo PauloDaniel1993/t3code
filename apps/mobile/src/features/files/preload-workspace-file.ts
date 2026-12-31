@@ -1,7 +1,7 @@
-import { AuthFilesystemReadScope } from "@t3tools/contracts";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readEnvironmentScope } from "../../state/session";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, WorkspaceScope } from "@t3tools/contracts";
 import {
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -15,6 +15,7 @@ import { sourceHighlightAtom } from "./sourceHighlightingState";
 import { workspaceFileCacheKey, workspaceFileReadInput } from "../../lib/workspaceFiles";
 import { workspaceFileBindingAtom } from "../../state/workspace-file-bindings";
 import type { HighlightScheme } from "../../lib/highlights";
+import type { WorkspaceScope } from "@t3tools/contracts/project";
 
 const inFlightPreloads = new Map<string, Promise<void>>();
 const MAX_HIGHLIGHT_PRELOAD_CHARACTERS = 256 * 1024;

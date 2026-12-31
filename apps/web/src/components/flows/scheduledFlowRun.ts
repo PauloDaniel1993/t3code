@@ -1,4 +1,5 @@
-import type { FlowRunsPage, FlowRunsCursor, ScheduledTaskId } from "@t3tools/contracts";
+import type { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import type { FlowRunsCursor, FlowRunsPage } from "@t3tools/contracts/flowRun";
 
 export async function findScheduledFlowRun(
   initial: FlowRunsPage,

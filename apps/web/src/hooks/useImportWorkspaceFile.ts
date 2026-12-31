@@ -1,6 +1,7 @@
 import { getMessages, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
-import { ProjectMutationError, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProjectMutationError } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 import {
   isAtomCommandInterrupted,

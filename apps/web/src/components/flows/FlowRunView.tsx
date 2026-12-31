@@ -9,14 +9,14 @@ import { cn } from "../../lib/utils";
 import { useState, useEffect, useEffectEvent } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
+  FlowOutputFields,
   FlowRunSnapshot,
   FlowRunSummary,
-  FlowStepRunState,
   FlowStepOutput,
-  FlowOutputFields,
-} from "@t3tools/contracts";
+  FlowStepRunState,
+} from "@t3tools/contracts/flowRun";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { reportFlowFailure } from "./flowErrors";
 import {

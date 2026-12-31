@@ -7,7 +7,8 @@ import {
   sidebarTaskWasReturned,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type OrchestrationV2Subagent, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { deriveSubagentElapsedMs, formatDuration } from "@t3tools/shared/orchestrationTiming";
 import * as DateTime from "effect/DateTime";
 import { newMessageId } from "../lib/utils";

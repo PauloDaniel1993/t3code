@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CheckpointId, ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { CheckpointId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { AcpProviderCapabilities, makeAcpAdapter } from "@t3tools/provider-acp/server/adapter";
 import { makeFakeAcpRuntime, type FakeAcpRuntimeOptions } from "@t3tools/provider-acp/testing";

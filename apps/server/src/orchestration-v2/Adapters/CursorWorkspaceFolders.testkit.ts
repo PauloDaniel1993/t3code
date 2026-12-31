@@ -1,14 +1,8 @@
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
-import {
-  MessageId,
-  NodeId,
-  ProjectId,
-  ProviderInstanceId,
-  RunAttemptId,
-  RunId,
-} from "@t3tools/contracts";
+import { MessageId, NodeId, ProjectId, RunAttemptId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

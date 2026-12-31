@@ -1,14 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  CommandId,
-  FlowError,
-  FlowId,
-  FlowRunId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
+import { FlowError } from "@t3tools/contracts/flowRpc";
+import { FlowRunId } from "@t3tools/contracts/flowRun";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

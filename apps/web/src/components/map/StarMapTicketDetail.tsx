@@ -1,6 +1,8 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
-import type { EnvironmentId, ScopedThreadRef, WayfinderNode } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { WayfinderNode } from "@t3tools/contracts/wayfinder";
 import { FileText, ListTodo, TriangleAlert } from "lucide-react";
 import { useId } from "react";
 

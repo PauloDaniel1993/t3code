@@ -5,14 +5,12 @@ import {
   type EnvironmentUnaryRpcTag,
 } from "@t3tools/client-runtime/rpc";
 import { createEnvironmentQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  ClientGuardedRpcTag,
-  WorkspaceScope,
-  OrchestrationProjectShell,
-  OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ClientGuardedRpcTag } from "@t3tools/contracts/clientRpcPermissions";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { WorkspaceScope } from "@t3tools/contracts/project";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentSnapshotAtom } from "./shell";

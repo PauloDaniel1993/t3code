@@ -2,7 +2,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -18,8 +18,8 @@ export interface ThreadDeletionPlan {
 const planThreadCancellation = Effect.fn("ThreadDeletion.planThreadCancellation")(
   function* (input: {
     readonly command: {
-      readonly commandId: import("@t3tools/contracts").CommandId;
-      readonly threadId: import("@t3tools/contracts").ThreadId;
+      readonly commandId: import("@t3tools/contracts/baseSchemas").CommandId;
+      readonly threadId: import("@t3tools/contracts/baseSchemas").ThreadId;
     };
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
@@ -147,6 +147,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     | "runtimeRequests"
     | "subagents"
     | "providerSessions"
+    | "providerThreads"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;
@@ -208,6 +209,21 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
         ...current,
         runs: current.runs.map((run) => (run.id === event.payload.id ? event.payload : run)),
       };
+  }
+
+  for (const providerThread of projection.providerThreads) {
+    // The records include delegated tasks' provider threads, which belong to their child threads.
+    if (providerThread.appThreadId !== command.threadId || providerThread.status !== "active") {
+      continue;
+    }
+    yield* emitEvent({
+      type: "provider-thread.updated",
+      threadId: command.threadId,
+      driver: providerThread.driver,
+      providerInstanceId: providerThread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...providerThread, status: "idle", updatedAt: now },
+    });
   }
 
   const cohortRunIds = new Set([

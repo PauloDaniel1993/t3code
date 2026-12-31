@@ -2,6 +2,11 @@
 
 T3 Code includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
 
+A new terminal opens in the thread's primary folder, using its worktree when present.
+For another [workspace folder](./project-settings.md#vs-code-workspace-files), choose **Open terminal here**
+from its menu in thread details or **Open terminal in folder** on mobile. The terminal stays in its
+starting folder.
+
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.
@@ -38,13 +43,6 @@ Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the s
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
 
 On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.
-
-## Terminals in multi-root projects
-
-A new terminal opens in the thread's primary folder, inside its worktree when it has one. To open
-one in another workspace folder, choose **Open terminal here** from that folder's menu in thread
-details. On mobile, the terminal screen also offers **Open terminal in folder**. A terminal stays
-in the folder it opened in.
 
 ## fish shell
 

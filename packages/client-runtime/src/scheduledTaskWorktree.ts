@@ -1,10 +1,8 @@
-import {
-  trimAsciiWhitespace,
-  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  type ScheduledTask,
-  type VcsRef,
-} from "@t3tools/contracts";
+import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
+import type { VcsRef } from "@t3tools/contracts/git";
 import { refSearchMatcher, sanitizeNewRefName } from "@t3tools/shared/git";
+import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 
 type WorkspaceStrategy = OrchestrationV2ThreadLaunchWorkspaceStrategy;
 type TaskWorkspace = Pick<ScheduledTask, "projectId" | "workspaceStrategy">;

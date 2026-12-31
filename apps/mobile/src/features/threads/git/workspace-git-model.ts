@@ -1,4 +1,4 @@
-import type { VcsBranchStatus, VcsStatusResult } from "@t3tools/contracts";
+import type { VcsBranchStatus, VcsStatusResult } from "@t3tools/contracts/git";
 import {
   isCheckoutDrifted,
   owningFolder,

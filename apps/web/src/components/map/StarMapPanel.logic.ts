@@ -1,4 +1,8 @@
-import type { WayfinderMap, WayfinderMapsSnapshot, WayfinderNode } from "@t3tools/contracts";
+import type {
+  WayfinderMap,
+  WayfinderMapsSnapshot,
+  WayfinderNode,
+} from "@t3tools/contracts/wayfinder";
 
 /**
  * Navigation state for the star map panel: a three-level push stack of

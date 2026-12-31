@@ -1,6 +1,9 @@
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
-import type { ProviderInstanceEnvironment, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  ProviderInstanceEnvironment,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";

@@ -1,6 +1,11 @@
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
-import type { FlowDefinition, FlowEdge, FlowStep, FlowCondition } from "@t3tools/contracts";
+import type {
+  FlowCondition,
+  FlowDefinition,
+  FlowEdge,
+  FlowStep,
+} from "@t3tools/contracts/flowDefinition";
 import { parseFlowReference } from "@t3tools/shared/flow";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 
@@ -274,8 +279,8 @@ export function renameStep(
       (_match: string, ref: string) => `{{${reference(ref.trim())}}}`,
     );
   const condition = (
-    value: import("@t3tools/contracts").FlowCondition,
-  ): import("@t3tools/contracts").FlowCondition => {
+    value: import("@t3tools/contracts/flowDefinition").FlowCondition,
+  ): import("@t3tools/contracts/flowDefinition").FlowCondition => {
     if ("all" in value) return { all: value.all.map(condition) };
     if ("any" in value) return { any: value.any.map(condition) };
     if ("not" in value) return { not: condition(value.not) };

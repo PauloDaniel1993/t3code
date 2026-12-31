@@ -1,5 +1,5 @@
 import type { FileTreeBatchOperation } from "@pierre/trees";
-import type { ProjectEntry } from "@t3tools/contracts";
+import type { ProjectEntry } from "@t3tools/contracts/project";
 
 /** Search rows come only from the scoped response and the ancestors needed to reach them. */
 export function fileTreeSearchEntries(entries: readonly ProjectEntry[]) {

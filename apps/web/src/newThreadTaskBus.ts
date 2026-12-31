@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { NewThreadTaskDraft } from "./components/NewThreadTaskDialog.logic";
 
 // The host copies each draft and keeps its parent fixed across route changes.

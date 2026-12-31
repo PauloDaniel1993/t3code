@@ -1,5 +1,6 @@
-import { EnvironmentId, ProjectId, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";

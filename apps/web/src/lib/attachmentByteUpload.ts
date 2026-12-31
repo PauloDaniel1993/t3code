@@ -1,4 +1,5 @@
 import { translatableError } from "@t3tools/client-runtime/errors";
+import { attachmentUploadAdvice } from "@t3tools/client-runtime/state/attachment-uploads";
 import { msg } from "gt-react";
 
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
@@ -34,12 +35,16 @@ export function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(translatableError(msg`Upload rejected (${{ status: xhr.status }})`));
+        reject(
+          translatableError(
+            attachmentUploadAdvice(xhr.status) ?? msg`Upload rejected (${{ status: xhr.status }})`,
+          ),
+        );
       }
     });
     xhr.addEventListener("error", () => {
       input.onTransportFailure?.();
-      reject(translatableError(msg("Upload failed")));
+      reject(translatableError(msg("Check the connection and try again.")));
     });
     xhr.addEventListener("timeout", () => {
       input.onTransportFailure?.();

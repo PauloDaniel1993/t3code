@@ -19,10 +19,9 @@ import type {
   FlowOutputField,
   FlowStep,
   FlowValue,
-  ProviderInteractionMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/flowDefinition";
+import { type ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { FlowModelContext, FlowModelPicker } from "./FlowModelPicker";
-import { RuntimeMode } from "@t3tools/contracts";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";

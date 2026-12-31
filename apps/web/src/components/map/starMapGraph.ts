@@ -1,4 +1,4 @@
-import type { WayfinderEdge, WayfinderMap, WayfinderNode } from "@t3tools/contracts";
+import type { WayfinderEdge, WayfinderMap, WayfinderNode } from "@t3tools/contracts/wayfinder";
 
 /**
  * Deterministic 32-bit FNV-1a hash. Used both for the graph content revision

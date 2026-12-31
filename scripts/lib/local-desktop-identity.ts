@@ -4,6 +4,7 @@ export const LOCAL_DESKTOP_IDENTITY = {
   packageName: "t3code-v2-local",
   productName: "T3 v2.local",
   homeName: ".t3.v2",
+  updateRepository: "paulodaniel1993/t3code",
   metadataFileName: ".t3code-install.json",
 } as const;
 

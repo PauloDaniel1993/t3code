@@ -1,13 +1,15 @@
 import {
   MessageId,
   NodeId,
-  ProviderDriverKind,
   ProviderSessionId,
   RunId,
   TurnItemId,
-  type OrchestrationV2ProviderFailureClass,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProviderFailureClass,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { deriveThreadRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

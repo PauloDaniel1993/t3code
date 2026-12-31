@@ -1,4 +1,8 @@
-import type { WayfinderMap, WayfinderMapsSnapshot, WayfinderNode } from "@t3tools/contracts";
+import type {
+  WayfinderMap,
+  WayfinderMapsSnapshot,
+  WayfinderNode,
+} from "@t3tools/contracts/wayfinder";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

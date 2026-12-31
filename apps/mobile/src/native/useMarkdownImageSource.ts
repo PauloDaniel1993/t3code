@@ -3,12 +3,7 @@ import { useEnvironmentConnection } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
 import { resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import type {
-  EnvironmentId,
-  ThreadId,
-  WorkspaceScope,
-  WorkspaceScopeFolder,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MarkdownImageSourceResolver } from "./SelectableMarkdownText.types";
 import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import { useCallback } from "react";
@@ -20,6 +15,7 @@ import { assetEnvironment } from "../state/assets";
 import { environmentSession, usePreparedConnection } from "../state/session";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useWorkspaceFileBindingKey } from "../state/workspace-file-bindings";
+import type { WorkspaceScope, WorkspaceScopeFolder } from "@t3tools/contracts/project";
 
 export function useMarkdownImageSource(props: {
   readonly environmentId: EnvironmentId;

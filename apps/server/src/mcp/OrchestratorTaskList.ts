@@ -1,16 +1,19 @@
+import { NodeId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import {
-  OrchestratorMcpFailure,
-  TASK_TITLE_MAX_LENGTH,
-  type ForkTaskStatus,
-  type ForkTaskSummary,
-  NodeId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
   type OrchestratorMcpDelegateTaskResult,
-  type OrchestratorMcpTaskListInput,
-  type OrchestratorMcpTaskListResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+  OrchestratorMcpFailure,
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
+} from "@t3tools/contracts/orchestratorMcp";
+import type {
+  ForkTaskStatus,
+  ForkTaskSummary,
+  OrchestratorMcpTaskListInput,
+  OrchestratorMcpTaskListResult,
+} from "@t3tools/contracts/orchestratorTasks";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -90,7 +93,7 @@ export function summarizeForkTask(
     ...(status.remoteChild === undefined ? {} : { remoteChild: status.remoteChild }),
     ...(status.remoteChild === undefined || status.link === undefined ? {} : { link: status.link }),
     taskId: status.taskId,
-    title: (task.title ?? task.prompt).slice(0, TASK_TITLE_MAX_LENGTH),
+    title: (task.title ?? task.prompt).slice(0, ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
     status: forkTaskStatus(status.status),
     createdBy: task.createdBy === "user" ? "user" : "agent",
     context: { kind: "none" },
@@ -213,7 +216,7 @@ export const listOwnedTasks = Effect.fn("OrchestratorTaskList.listOwnedTasks")(f
           ? {}
           : { remoteChild: task.remoteChild, link: formatThreadLink(task.remoteChild) }),
         taskId: task.id,
-        title: (task.title ?? task.prompt).slice(0, TASK_TITLE_MAX_LENGTH),
+        title: (task.title ?? task.prompt).slice(0, ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
         status: "unreadable",
         createdBy: task.createdBy === "user" ? "user" : "agent",
         context: { kind: "none" },

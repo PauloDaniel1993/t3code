@@ -20,7 +20,7 @@ const subscribe = (listener: () => void) => {
     }
   };
 };
-const snapshot = () => now;
+const snapshot = () => (timer === undefined ? Date.now() : now);
 const noSubscription = () => () => {};
 const stoppedSnapshot = () => 0;
 

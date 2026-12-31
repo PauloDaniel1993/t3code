@@ -3,18 +3,14 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import type * as Scope from "effect/Scope";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type OrchestrationV2AppThread,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderSessionId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, type ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -26,15 +22,16 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
+import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { EventSinkV2, EventSinkWriteError, layer as eventSinkLayer } from "./EventSink.ts";
 import { layer as eventStoreLayer } from "./EventStore.ts";
@@ -222,7 +219,7 @@ function scenario<E>(input: {
     readonly providerSessionId: ProviderSessionId;
     readonly releaseRecorded: Effect.Effect<void>;
     readonly backgroundChecked: Effect.Effect<void>;
-  }) => Effect.Effect<void, E, IdAllocatorV2 | ProjectionStoreV2>;
+  }) => Effect.Effect<void, E, IdAllocatorV2 | ProjectionStoreV2 | Scope.Scope>;
 }) {
   return Effect.gen(function* () {
     const closes = yield* Ref.make(0);
@@ -271,6 +268,7 @@ function scenario<E>(input: {
           ),
           sinkLayer,
           idAllocatorLayer,
+          AgentPullRequestEnds.layer,
           CommandOutputHub.layer.pipe(Layer.provide(Layer.merge(sinkLayer, StoresLayer))),
           providerEventIngestorLayer.pipe(
             Layer.provide(

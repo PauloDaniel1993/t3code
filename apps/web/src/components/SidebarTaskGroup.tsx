@@ -1,3 +1,4 @@
+import { durationClock, toServerClock } from "@t3tools/client-runtime/clock";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -8,11 +9,9 @@ import {
   sidebarTaskCountLabel,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import * as DateTime from "effect/DateTime";
-import type {
-  ContextMenuSource,
-  OrchestrationV2Subagent,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
@@ -224,6 +223,7 @@ export const SidebarTaskGroup = memo(
         }));
     const clock = useSidebarTaskClock(ticking);
     const now = ticking ? clock : openedAt;
+    const parentNow = toServerClock(parentRef.environmentId, now);
     // Keep the component mounted when collapsed so turn overrides survive.
     if (!expanded || (props.tasks.length === 0 && agentCount === 0)) return null;
     return (
@@ -248,6 +248,14 @@ export const SidebarTaskGroup = memo(
           {props.tasks.map((thread) => {
             const key = taskThreadKey(thread);
             const task = taskForThread(thread);
+            const startedAtMs = task?.startedAt
+              ? DateTime.toEpochMillis(task.startedAt)
+              : Date.parse(
+                  thread.latestRun?.startedAt ?? thread.latestRun?.requestedAt ?? thread.createdAt,
+                );
+            const taskNow = ticking
+              ? durationClock(thread.environmentId, startedAtMs).getSnapshot()
+              : toServerClock(thread.environmentId, now);
             return (
               <SidebarTaskRow
                 key={key}
@@ -255,7 +263,7 @@ export const SidebarTaskGroup = memo(
                 task={task}
                 animate={visible}
                 isActive={props.openThreadKey === key}
-                elapsed={formatSidebarTaskElapsed(thread, task, now)}
+                elapsed={formatSidebarTaskElapsed(thread, task, taskNow)}
                 onOpenThread={props.onOpenThread}
                 onContextMenu={props.onContextMenu}
                 onCommitRename={props.onCommitRename}
@@ -281,7 +289,7 @@ export const SidebarTaskGroup = memo(
                   <ChevronDownIcon aria-hidden className={cn("size-3", !open && "-rotate-90")} />
                   {group.label.replace(
                     "Earlier turn",
-                    `${formatSidebarTaskDuration(now - DateTime.toEpochMillis(group.agents[0]!.startedAt ?? group.agents[0]!.updatedAt))} ago`,
+                    `${formatSidebarTaskDuration(parentNow - DateTime.toEpochMillis(group.agents[0]!.startedAt ?? group.agents[0]!.updatedAt))} ago`,
                   )}
                   <span className="ml-auto text-3xs">{group.summary.label}</span>
                 </button>
@@ -393,7 +401,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
     }
   }, [props.isRenaming]);
   const ref = scopeThreadRef(thread.environmentId, thread.id);
-  const elapsed = props.elapsed;
+  const state = resolveSidebarTaskState(thread, task);
   const returned = sidebarTaskWasReturned(task);
   const commit = () => {
     if (committed.current) return;
@@ -457,7 +465,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
             : "hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-hover",
         )}
       >
-        <SidebarTaskMark state={resolveSidebarTaskState(thread, task)} animate={props.animate} />
+        <SidebarTaskMark state={state} animate={props.animate} />
         <span className="min-w-0 flex-1 truncate">{thread.title}</span>
         {returned ? (
           <Tooltip>
@@ -477,7 +485,9 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
             </TooltipPopup>
           </Tooltip>
         ) : null}
-        <span className="shrink-0 text-3xs text-muted-foreground tabular-nums">{elapsed}</span>
+        <span className="shrink-0 text-3xs text-muted-foreground tabular-nums">
+          {props.elapsed}
+        </span>
       </button>
     </li>
   );

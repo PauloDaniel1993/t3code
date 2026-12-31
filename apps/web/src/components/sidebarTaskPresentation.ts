@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import {
   retainKnownRuns,
   retainKnownSubagents,
 } from "@t3tools/client-runtime/state/subagent-retention";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { environmentThreadDetails } from "../state/threads";

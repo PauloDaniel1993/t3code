@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, OrchestrationV2ThreadWorktree } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadWorktree } from "@t3tools/contracts/orchestrationV2";
 import { workspaceBranchState, type VcsBranchStatus } from "@t3tools/client-runtime/state/vcs";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useRetainedValue } from "../components/Sidebar.logic";
 import { vcsEnvironment } from "./vcs";
 

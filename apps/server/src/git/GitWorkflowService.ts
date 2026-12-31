@@ -5,45 +5,39 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import {
-  GitManagerError,
   GitCommandError,
-  type VcsSwitchRefInput,
-  type VcsSwitchRefResult,
+  GitManagerError,
+  type GitManagerServiceError,
+  type GitPreparePullRequestThreadInput,
+  type GitPreparePullRequestThreadResult,
+  type GitPullRequestRefInput,
+  type GitResolvePullRequestResult,
+  type GitRunStackedActionInput,
+  type GitRunStackedActionResult,
+  type GitStackedAction,
   type VcsCreateRefInput,
   type VcsCreateRefResult,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
-  type GitManagerServiceError,
-  type VcsError,
-  type GitPreparePullRequestThreadInput,
-  type GitPreparePullRequestThreadResult,
-  type GitPullRequestRefInput,
   type VcsPullResult,
-  type GitResolvePullRequestResult,
-  type GitRunStackedActionInput,
-  type GitRunStackedActionResult,
-  type GitStackedAction,
-  type VcsWorkspaceAction,
+  type VcsRunWorkspaceActionInput,
+  type VcsRunWorkspaceActionResult,
   type VcsStatusInput,
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
-  type VcsRunWorkspaceActionInput,
-  type VcsRunWorkspaceActionResult,
-  type VcsWorkspaceActionMemberResult,
+  type VcsSwitchRefInput,
+  type VcsSwitchRefResult,
+  type VcsWorkspaceAction,
   VcsWorkspaceActionError,
-} from "@t3tools/contracts";
-import {
-  isCheckoutDrifted,
-  isSamePath,
-  workspaceGitCheckouts,
-  type WorkspaceGitCheckout,
-} from "@t3tools/shared/workspaceFolders";
+  type VcsWorkspaceActionMemberResult,
+} from "@t3tools/contracts/git";
+import type { VcsError } from "@t3tools/contracts/vcs";
 
-import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -52,6 +46,12 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { makeCheckoutLeaseKeys } from "../orchestration-v2/checkoutLease.ts";
 import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
+import {
+  isCheckoutDrifted,
+  isSamePath,
+  type WorkspaceGitCheckout,
+  workspaceGitCheckouts,
+} from "@t3tools/shared/workspaceFolders";
 
 export interface GitWorkflowCheckoutOptions {
   /** Runs inside the checkout lease before changing HEAD. */
@@ -143,6 +143,7 @@ export class GitWorkflowService extends Context.Service<
       input: VcsCreateWorktreeInput,
       options?: GitVcsDriver.CreateWorktreeOptions,
     ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
+    readonly prepareWorktreeCheckout: GitVcsDriver.GitVcsDriver["Service"]["prepareWorktreeCheckout"];
     readonly updateWorktreeSubmodules: (input: {
       readonly cwd: string;
       readonly worktreePath: string;
@@ -189,9 +190,10 @@ export class GitWorkflowService extends Context.Service<
       remoteName: string,
     ) => Effect.Effect<string | null, GitCommandError>;
     readonly removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"];
-    readonly pruneWorktrees: (input: {
-      readonly cwd: string;
-    }) => Effect.Effect<void, GitCommandError>;
+    readonly pruneWorktrees: GitVcsDriver.GitVcsDriver["Service"]["pruneWorktrees"];
+    readonly removeKeepingHead: GitVcsDriver.GitVcsDriver["Service"]["removeKeepingHead"];
+    readonly findSavedWorktreeHead: GitVcsDriver.GitVcsDriver["Service"]["findSavedWorktreeHead"];
+    readonly forgetWorktreeHead: GitVcsDriver.GitVcsDriver["Service"]["forgetWorktreeHead"];
     readonly deleteLocalBranch: (
       input: GitVcsDriver.GitDeleteLocalBranchInput,
     ) => Effect.Effect<void, GitCommandError>;
@@ -281,6 +283,7 @@ type GitWorkflowManager = Pick<
   | "preparePullRequestThread"
   | "runStackedAction"
   | "createWorktree"
+  | "prepareWorktreeCheckout"
   | "updateWorktreeSubmodules"
 >;
 
@@ -399,31 +402,29 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
 
   // The branch checked out at `cwd`, or null when its HEAD is detached.
-  const currentBranch = (cwd: string) =>
-    git
-      .execute({
-        operation: "GitWorkflowService.currentBranch",
-        cwd,
-        args: ["symbolic-ref", "--quiet", "HEAD"],
-        allowNonZeroExit: true,
-      })
-      .pipe(
-        Effect.flatMap((result) =>
-          result.exitCode === 0
-            ? Effect.succeed(result.stdout.trim().replace(/^refs\/heads\//, "") || null)
-            : result.exitCode === 1
-              ? Effect.succeed(null)
-              : Effect.fail(
-                  new GitCommandError({
-                    operation: "GitWorkflowService.currentBranch",
-                    command: "git symbolic-ref",
-                    cwd,
-                    exitCode: result.exitCode,
-                    detail: result.stderr.trim() || "Could not read the checked-out branch.",
-                  }),
-                ),
-        ),
-      );
+  const readCheckoutBranch = Effect.fnUntraced(function* (cwd: string) {
+    const result = yield* git.execute({
+      operation: "GitWorkflowService.currentBranch",
+      cwd,
+      args: ["symbolic-ref", "--quiet", "HEAD"],
+      allowNonZeroExit: true,
+      timeoutMs: 5_000,
+    });
+    if (result.exitCode === 0) {
+      return trimAsciiWhitespace(result.stdout).replace(/^refs\/heads\//, "") || null;
+    }
+    if (result.exitCode === 1) return null;
+    return yield* new GitCommandError({
+      operation: "GitWorkflowService.currentBranch",
+      command: "git symbolic-ref",
+      cwd,
+      argumentCount: 3,
+      ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+      stdoutLength: result.stdout.length,
+      stderrLength: result.stderr.length,
+      detail: "Failed to read the checked-out branch.",
+    });
+  });
 
   const runInCheckout = Effect.fn("GitWorkflowService.runInCheckout")(function* (
     input: VcsRunWorkspaceActionInput,
@@ -459,7 +460,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         withGitActionLease(key, (withLocalChanges) =>
           Effect.gen(function* () {
             if (checkout.expectedBranch !== null) {
-              const refName = yield* currentBranch(cwd);
+              const refName = yield* readCheckoutBranch(cwd);
               if (isCheckoutDrifted(checkout, refName)) {
                 return {
                   _tag: "drifted",
@@ -640,27 +641,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       if (!(yield* detectGitRepositoryForStatus("GitWorkflowService.currentBranch", cwd))) {
         return null;
       }
-      const result = yield* git.execute({
-        operation: "GitWorkflowService.currentBranch",
-        cwd,
-        args: ["symbolic-ref", "--quiet", "HEAD"],
-        allowNonZeroExit: true,
-        timeoutMs: 5_000,
-      });
-      if (result.exitCode === 0) {
-        return trimAsciiWhitespace(result.stdout).replace(/^refs\/heads\//, "") || null;
-      }
-      if (result.exitCode === 1) return null;
-      return yield* new GitCommandError({
-        operation: "GitWorkflowService.currentBranch",
-        command: "git symbolic-ref",
-        cwd,
-        argumentCount: 3,
-        ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
-        stdoutLength: result.stdout.length,
-        stderrLength: result.stderr.length,
-        detail: "Failed to read the checked-out branch.",
-      });
+      return yield* readCheckoutBranch(cwd);
     }),
     upstreamDivergence: Effect.fn("GitWorkflowService.upstreamDivergence")(function* (cwd) {
       const details = yield* git.statusDetailsRemote(cwd, { refreshUpstream: false });
@@ -776,6 +757,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         Effect.andThen(gitManager.createWorktree(input, options)),
       );
     }),
+    prepareWorktreeCheckout: gitManager.prepareWorktreeCheckout,
     updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(
       function (input) {
         return ensureGitCommand("GitWorkflowService.updateWorktreeSubmodules", input.cwd).pipe(
@@ -852,6 +834,21 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         Effect.andThen(git.pruneWorktrees(input)),
       );
     }),
+    removeKeepingHead: Effect.fn("GitWorkflowService.removeKeepingHead")(function (input, removal) {
+      return ensureGitCommand("GitWorkflowService.removeKeepingHead", input.path).pipe(
+        Effect.andThen(git.removeKeepingHead(input, removal)),
+      );
+    }),
+    findSavedWorktreeHead: Effect.fn("GitWorkflowService.findSavedWorktreeHead")(function (input) {
+      return ensureGitCommand("GitWorkflowService.findSavedWorktreeHead", input.cwd).pipe(
+        Effect.andThen(git.findSavedWorktreeHead(input)),
+      );
+    }),
+    forgetWorktreeHead: Effect.fn("GitWorkflowService.forgetWorktreeHead")(function (input) {
+      return ensureGitCommand("GitWorkflowService.forgetWorktreeHead", input.cwd).pipe(
+        Effect.andThen(git.forgetWorktreeHead(input)),
+      );
+    }),
     deleteLocalBranch: Effect.fn("GitWorkflowService.deleteLocalBranch")(function (input) {
       return ensureGitCommand("GitWorkflowService.deleteLocalBranch", input.cwd).pipe(
         Effect.andThen(git.deleteLocalBranch(input)),
@@ -921,6 +918,7 @@ export const layerGitOnly = Layer.effect(
       preparePullRequestThread: () => unsupported("preparePullRequestThread"),
       runStackedAction: () => unsupported("runStackedAction"),
       createWorktree: (input, options) => git.createWorktree(input, options),
+      prepareWorktreeCheckout: git.prepareWorktreeCheckout,
       updateWorktreeSubmodules: (input) => git.updateWorktreeSubmodules(input.worktreePath),
     });
   }),

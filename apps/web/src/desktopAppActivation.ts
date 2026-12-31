@@ -1,15 +1,18 @@
-import { ProjectMutationError, WorkspaceFileProjectsDisabledError } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DesktopAppActivationFailure,
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
-  EnvironmentId,
+} from "@t3tools/contracts/desktopAppActivation";
+import type {
   ExecutionEnvironmentPlatformOs,
-  ProjectId,
   ScopedProjectRef,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import {
+  ProjectMutationError,
+  WorkspaceFileProjectsDisabledError,
+} from "@t3tools/contracts/project";
+import * as Schema from "effect/Schema";
 
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;

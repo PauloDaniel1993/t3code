@@ -1,4 +1,4 @@
-import type { WayfinderEdge, WayfinderNode } from "@t3tools/contracts";
+import type { WayfinderEdge, WayfinderNode } from "@t3tools/contracts/wayfinder";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildStarMapGraph, hash32, isWayfinderMapComplete } from "./starMapGraph";

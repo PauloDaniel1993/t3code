@@ -1,20 +1,21 @@
-import { flowDefinitionRevision, serializeFlowDefinition } from "./flow.ts";
-import { expect, it } from "vite-plus/test";
 import {
   capFlowCommandOutput,
   capFlowText,
   coerceFlowInputs,
-  resolveFlowInputs,
-  resolveFlowMapItems,
-  renderFlowCommandEnv,
   evaluateFlowCondition,
+  flowDefinitionRevision,
   FlowValueError,
   parseFlowReference,
+  renderFlowCommandEnv,
   renderFlowTemplate,
+  resolveFlowInputs,
+  resolveFlowMapItems,
   resolveFlowReference,
+  serializeFlowDefinition,
   validateFlowReport,
 } from "./flow.ts";
-import type { FlowCondition, FlowInput } from "@t3tools/contracts";
+import { expect, it } from "vite-plus/test";
+import type { FlowCondition, FlowInput } from "@t3tools/contracts/flowDefinition";
 
 const context = {
   inputs: { count: 3, enabled: true, files: ["a", "b"], empty: [] },
@@ -164,7 +165,7 @@ it.each([
   { fields: [{ name: "x", type: "boolean" }], value: { x: true, extra: "no" }, valid: false },
   { fields: [{ name: "x", type: "boolean" }], value: {}, valid: false },
 ] satisfies ReadonlyArray<{
-  fields: ReadonlyArray<import("@t3tools/contracts").FlowOutputField>;
+  fields: ReadonlyArray<import("@t3tools/contracts/flowDefinition").FlowOutputField>;
   value: unknown;
   valid: boolean;
 }>)("validates output limits $valid", ({ fields, value, valid }) =>

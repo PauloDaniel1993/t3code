@@ -1,11 +1,7 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ThreadId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { owningFolder } from "@t3tools/shared/workspaceFolders";
 import { part, plural, T, useGT } from "gt-react-native";

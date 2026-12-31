@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { missingWorkspaceMessage } from "@t3tools/contracts";
+import { missingWorkspaceMessage } from "@t3tools/contracts/orchestrationV2";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -39,6 +39,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: null }));
 vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
 vi.mock("../../state/use-atom-command", () => ({}));
+vi.mock("../home/projects-in-sidebar-order", () => ({}));
 
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import { useMissingWorkspace } from "./useThreadWorkspace";

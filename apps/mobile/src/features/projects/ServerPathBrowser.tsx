@@ -4,7 +4,7 @@ import {
   resolveFilesystemReadAccess,
 } from "@t3tools/client-runtime/state/filesystem";
 import { isWindowsPlatform } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 import { Platform, View } from "react-native";

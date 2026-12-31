@@ -4,7 +4,7 @@ import {
   safeDecodeURIComponent,
   splitMarkdownLinkSearchAndHash,
 } from "@t3tools/shared/markdownLinks";
-import type { WorkspaceScope, WorkspaceScopeFolder } from "@t3tools/contracts";
+import type { WorkspaceScope, WorkspaceScopeFolder } from "@t3tools/contracts/project";
 import { parseCanonicalPath, toCanonicalPath } from "@t3tools/shared/workspaceFolders";
 
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";

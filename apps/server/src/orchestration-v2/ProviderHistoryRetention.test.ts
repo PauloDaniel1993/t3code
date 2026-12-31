@@ -1,14 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
+import { NodeId, RunId } from "@t3tools/contracts/baseSchemas";
 import {
-  NodeId,
   OrchestrationV2ExecutionNode,
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
-  RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { v2Projection } from "../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures.ts";
 import { createQuestionHistoryProjector } from "../../../../packages/client-runtime/src/state/threadRequests.ts";
 import { buildBoundedThreadProjection } from "./threadHistoryPaging.ts";

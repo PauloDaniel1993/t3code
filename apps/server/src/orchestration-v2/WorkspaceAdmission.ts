@@ -1,8 +1,8 @@
-import {
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
-  WorkspacePrimaryFolderUnavailableError,
-} from "@t3tools/contracts";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import { WorkspacePrimaryFolderUnavailableError } from "@t3tools/contracts/project";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { probeUnavailableFolderPaths } from "./RuntimePolicy.ts";

@@ -1,12 +1,7 @@
 import { expect, it } from "vite-plus/test";
-import {
-  FlowId,
-  FlowRunId,
-  ProjectId,
-  ScheduledTaskId,
-  ThreadId,
-  type FlowRunSummary,
-} from "@t3tools/contracts";
+import { ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
+import { FlowRunId, type FlowRunSummary } from "@t3tools/contracts/flowRun";
 import { findScheduledFlowRun } from "./scheduledFlowRun";
 
 const taskId = ScheduledTaskId.make("schedule");

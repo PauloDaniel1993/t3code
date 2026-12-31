@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId, ThreadId, WorkspaceScope } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useMemo } from "react";
 
 import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
@@ -9,6 +10,7 @@ import {
   resolveWorkspaceFilePath,
 } from "./filePath";
 import { scopedWorkspaceFileResource } from "../../lib/workspaceFiles";
+import type { WorkspaceScope } from "@t3tools/contracts/project";
 
 export function useWorkspaceFileAssetUrlState(props: {
   readonly cwd: string | null;

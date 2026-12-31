@@ -1,9 +1,9 @@
 import {
+  type CustomModelSetting,
   KIMI_DEFAULT_MODEL,
   KIMI_DEFAULT_MODEL_NAME,
-  type CustomModelSetting,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import type * as AcpSchema from "effect-acp/compat";
 

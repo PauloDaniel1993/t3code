@@ -1,9 +1,9 @@
 import {
   OrchestrationV2FileChangeDetail,
   OrchestrationV2FileSearchResult,
-  OrchestrationV2WebSearchResult,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+  OrchestrationV2WebSearchResult,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { sensitiveField } from "@t3tools/provider-core/server/sensitiveField";

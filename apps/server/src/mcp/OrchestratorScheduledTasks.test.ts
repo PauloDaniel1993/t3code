@@ -1,5 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { FlowId } from "@t3tools/contracts";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
 import * as Flows from "../flows/FlowService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -7,21 +7,24 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
-  GitCommandError,
   ProjectId,
-  ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
-  WorkspaceFileUnavailableError,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { WorkspaceFileUnavailableError } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -113,6 +116,9 @@ const caller = {
 const external = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-scheduled-tasks-mcp-" }).pipe(
+    Layer.provide(NodeServices.layer),
+  ),
   Scheduler.layer,
   Layer.mock(Flows.FlowService)({
     read: (_projectId, flowId) =>

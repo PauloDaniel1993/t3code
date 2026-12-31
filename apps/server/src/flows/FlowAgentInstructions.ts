@@ -1,4 +1,4 @@
-import type { FlowOutputField } from "@t3tools/contracts";
+import type { FlowOutputField } from "@t3tools/contracts/flowDefinition";
 
 export const flowReportInstruction = (outputs: ReadonlyArray<FlowOutputField> | undefined) =>
   outputs?.length

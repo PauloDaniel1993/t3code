@@ -1,16 +1,15 @@
 import { consumeWorkspaceActionProgress, workspaceActionOutcomeText } from "./workspaceVcs.ts";
-import {
-  type EnvironmentId,
-  type ThreadId,
-  type VcsRunWorkspaceActionInput,
-  type VcsRunWorkspaceActionResult,
-  type VcsWorkspaceActionProgressEvent,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  VcsRunWorkspaceActionInput,
+  VcsRunWorkspaceActionResult,
+  VcsWorkspaceActionProgressEvent,
+} from "@t3tools/contracts/git";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { type M, msg, mSource } from "gt-i18n";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runStreamGuarded } from "../rpc/client.ts";

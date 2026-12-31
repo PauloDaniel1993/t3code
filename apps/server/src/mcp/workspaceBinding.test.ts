@@ -2,15 +2,16 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "@effect/vitest";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import {
-  EnvironmentId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ThreadProjection,
-  OrchestratorMcpThreadReadResult,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+  OrchestratorMcpThreadDetail,
+  OrchestratorMcpThreadReadPage,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,6 +21,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as WorktreeSet from "../orchestration-v2/WorktreeSetService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -44,8 +47,8 @@ import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 
-const decodeReadResult = Schema.decodeEffect(OrchestratorMcpThreadReadResult);
-const encodeReadResult = Schema.encodeEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadDetail = Schema.decodeUnknownEffect(OrchestratorMcpThreadDetail);
+const encodeReadPage = Schema.encodeEffect(OrchestratorMcpThreadReadPage);
 
 const projectId = ProjectId.make("project:mcp-workspace-binding");
 const threadId = ThreadId.make("thread:mcp-workspace-binding");
@@ -215,6 +218,10 @@ const makeHarness = (handoffOnProjectRead = false) =>
           folders,
           threadReads,
           projectReads,
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-workspace-binding-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+          SqlitePersistence.layerMemory,
           ServerSettings.layerTest(),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
@@ -231,7 +238,8 @@ const makeHarness = (handoffOnProjectRead = false) =>
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const result = yield* service.readThread(scope, { threadId });
       // Exercise the wire encoder too: additive binding fields must survive serialization.
-      return (yield* encodeReadResult(result).pipe(Effect.flatMap(decodeReadResult))).thread;
+      const page = yield* encodeReadPage(result);
+      return yield* decodeThreadDetail(page.thread);
     }).pipe(Effect.provide(layer));
     const listRefs = vi.fn((_: { readonly cwd: string }) =>
       Effect.succeed({

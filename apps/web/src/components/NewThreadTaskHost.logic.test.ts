@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { CommandId, MessageId, OrchestrationV2DispatchCommandError } from "@t3tools/contracts";
+import { CommandId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import {
   prepareNewThreadTaskRequest,

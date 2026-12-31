@@ -1,4 +1,5 @@
-import type { KimiSettings, ServerProvider, ServerProviderModel } from "@t3tools/contracts";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
+import type { KimiSettings } from "@t3tools/contracts/settings";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
@@ -7,7 +8,8 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpErrors from "effect-acp/errors";
 
 import {

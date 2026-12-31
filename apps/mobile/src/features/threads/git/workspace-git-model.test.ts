@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { workspaceGitSummary, worktreeBranchAgreement } from "./workspace-git-model";
 
 const checkouts = [

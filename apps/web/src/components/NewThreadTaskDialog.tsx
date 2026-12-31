@@ -1,11 +1,9 @@
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { Field } from "@base-ui/react/field";
-import {
-  type ModelSelection,
-  PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE,
-  type ProviderInstanceId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { PROVIDER_WORKSPACE_FOLDER_ACCESS_MESSAGE } from "@t3tools/contracts/providerPolicy";
 import {
   isProviderEligibleForScope,
   workspaceFolderScope,
@@ -44,7 +42,7 @@ import {
   deriveTaskTitle,
   getNewThreadTaskModeNotice,
   TASK_PROMPT_MAX_LENGTH,
-  TASK_TITLE_MAX_LENGTH,
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
   validateNewThreadTaskDraft,
   validateNewThreadTaskRequest,
   type NewThreadTaskDraft,
@@ -177,7 +175,7 @@ export function NewThreadTaskDialog(props: {
                 </Field.Label>
                 <Input
                   value={draft.title}
-                  maxLength={TASK_TITLE_MAX_LENGTH}
+                  maxLength={ORCHESTRATOR_MCP_TITLE_MAX_LENGTH}
                   placeholder={deriveTaskTitle(draft) || gt`Taken from the task prompt`}
                   onChange={(event) =>
                     setDraft((current) => ({ ...current, title: event.target.value }))

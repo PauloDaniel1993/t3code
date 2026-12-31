@@ -1,5 +1,5 @@
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
-import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { buildDelegationTurnInput } from "./NewThreadTaskDialog.logic";
 

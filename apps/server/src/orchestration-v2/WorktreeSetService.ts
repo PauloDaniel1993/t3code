@@ -1,16 +1,16 @@
+import { CommandId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   GitCommandError,
   type GitManagerServiceError,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ThreadWorkspaceFolder,
-  type OrchestrationV2ThreadWorktree,
-  type ProjectId,
-  ThreadId,
   VcsThreadWorktreesError,
-  WorkspaceFolderEntry,
-  type WorktreeSetupStageStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadWorkspaceFolder,
+  OrchestrationV2ThreadWorktree,
+} from "@t3tools/contracts/orchestrationV2";
+import { WorkspaceFolderEntry } from "@t3tools/contracts/project";
+import type { WorktreeSetupStageStatus } from "@t3tools/contracts/worktreeSetup";
 import {
   buildTemporaryWorktreeBranchName,
   flattenTemporaryWorktreeBranchName,
@@ -375,7 +375,11 @@ export const makeRecreateMissingWorktrees = ({
           worktreePath: member.path,
           branch: member.branch,
         });
-        yield* git.pruneWorktrees({ cwd: member.repositoryRoot });
+        yield* git.pruneWorktrees({
+          cwd: member.repositoryRoot,
+          path: member.path,
+          branch: member.branch,
+        });
         const branches = yield* git.listLocalBranchNames(member.repositoryRoot);
         if (branches.includes(member.branch)) {
           yield* git.createWorktree({

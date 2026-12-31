@@ -2,23 +2,24 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
+import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   isProviderNativeSubagentThread,
-  CommandId,
-  TASK_TITLE_MAX_LENGTH,
-  type MessageId,
-  type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   type OrchestratorMcpDelegateTaskInput,
-  type ServerProvider,
-} from "@t3tools/contracts";
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
+} from "@t3tools/contracts/orchestratorMcp";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { getComposerPromptLengthValidationMessage } from "./chat/composerSubmission";
 
 // The parent must repeat this text in tool arguments. Leave room in its output for the wrapper.
 export const TASK_PROMPT_MAX_LENGTH = 12_000;
 const TASK_CONTEXT_SUMMARY_MAX_LENGTH = 4_000;
-export { TASK_TITLE_MAX_LENGTH };
+export { ORCHESTRATOR_MCP_TITLE_MAX_LENGTH };
 
 export const NEW_THREAD_TASK_NO_PARENT = msg("Open an existing thread to request a task.");
 export const NEW_THREAD_TASK_NO_ACCESS = msg("This connection cannot change threads.");
@@ -45,9 +46,9 @@ export function validateNewThreadTaskDraft(
       ),
     );
   }
-  if (draft.title.trim().length > TASK_TITLE_MAX_LENGTH) {
+  if (draft.title.trim().length > ORCHESTRATOR_MCP_TITLE_MAX_LENGTH) {
     return resolve(
-      msg`The task title must be at most ${{ limit: TASK_TITLE_MAX_LENGTH }} characters.`,
+      msg`The task title must be at most ${{ limit: ORCHESTRATOR_MCP_TITLE_MAX_LENGTH }} characters.`,
     );
   }
   return null;

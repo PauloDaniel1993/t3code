@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
@@ -59,6 +59,7 @@ it.each([null, "branch:compact", "branch:wide"])(
       branch: "feature-branch",
       branchHint: <span>· 1/3 drifted</span>,
       project: null,
+      projectDisplayName: null,
       issues: undefined,
       pr: null,
       environmentLabel: null,

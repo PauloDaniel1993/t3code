@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
-import { ProviderInstanceId } from "./index.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationV2ThreadShell } from "./orchestrationV2.ts";
 const now = DateTime.makeUnsafe("2026-09-30T00:00:00Z");
 const historicalShell = {

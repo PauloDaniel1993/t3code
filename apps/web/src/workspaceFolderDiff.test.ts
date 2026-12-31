@@ -1,4 +1,4 @@
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { workspaceFolderDiffTarget, workspaceFolderOwnsDiffPath } from "./workspaceFolderDiff";
 import { resolveDiffPathForWorkspace } from "./diffFileActions";

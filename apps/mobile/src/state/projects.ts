@@ -4,7 +4,7 @@ import { createProjectEnvironmentAtoms } from "@t3tools/client-runtime/state/pro
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentSnapshotAtom } from "./shell";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { switchWorkspaceFileQuery, workspaceFileBindingAtom } from "./workspace-file-bindings";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails } from "./threads";

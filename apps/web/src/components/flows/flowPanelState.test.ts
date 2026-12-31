@@ -1,5 +1,7 @@
 import { expect, it } from "vite-plus/test";
-import { EnvironmentId, FlowId, FlowRunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
+import { FlowRunId } from "@t3tools/contracts/flowRun";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useFlowPanelRequest } from "./flowPanelState";
 it("consumes only the applied request, leaving a newer open request intact", () => {

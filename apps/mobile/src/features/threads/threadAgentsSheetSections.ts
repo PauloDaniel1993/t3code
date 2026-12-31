@@ -6,7 +6,8 @@ import {
   type ThreadSubagentOverviewRow,
   type ThreadTurnSubagents,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import type { NodeId, OrchestrationV2Subagent } from "@t3tools/contracts";
+import type { NodeId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 
 export type AgentNode = {
   readonly row: ThreadSubagentOverviewRow;

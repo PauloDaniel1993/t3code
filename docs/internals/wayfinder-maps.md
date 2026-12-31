@@ -78,16 +78,8 @@ discovery roots.
 Web owns the right-panel surface. Desktop wraps the web client, so it presents the same Map surface
 without a separate desktop implementation.
 
-Mobile is intentionally not supported. It has no right-panel surface model: its thread inspector
-defines [`ThreadInspectorMode`][mobile-inspector] as exactly `"route" | "git" | "files"` and renders
-those mobile-specific panes. This feature does not add a `map` inspector mode or another mobile
-entry point, and no file under `apps/mobile` should change for it.
-
-The wayfinder subscription appearing in shared contracts and client runtime does not imply a mobile
-surface. Do not add a mobile map mode as a parity fix. Supporting wayfinder maps on mobile would
-require a separate product and navigation decision for the mobile inspector.
-
-[mobile-inspector]: ../../apps/mobile/src/features/threads/thread-inspector-content-stack.tsx
+Wayfinder maps use the web and desktop right-panel surface. Adding maps to mobile would require
+a navigation decision for the [thread inspector](../../apps/mobile/src/features/threads/thread-inspector-navigation.ts).
 
 ## Map Rendering
 

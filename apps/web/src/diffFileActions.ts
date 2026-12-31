@@ -1,4 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { joinPath } from "@t3tools/shared/fileLinks";
 import {
   isAbsolutePath,
@@ -134,7 +135,11 @@ export function openDiffFilePrimaryAction({
   if (!workspaceFilePath) return;
 
   if (threadRef) {
-    const path = folderLabel ? `${folderLabel}/${workspaceFilePath}` : workspaceFilePath;
+    const path = folderLabel
+      ? `${folderLabel}/${workspaceFilePath}`
+      : folderPath === undefined
+        ? projectPanelPath(workspaceFilePath)
+        : workspaceFilePath;
     useRightPanelStore.getState().openFile(threadRef, path, undefined, undefined, folderPath);
     return;
   }

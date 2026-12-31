@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Suspense, lazy, useState } from "react";
 
 import type { WorkspaceFileContext } from "../files/workspaceFiles";

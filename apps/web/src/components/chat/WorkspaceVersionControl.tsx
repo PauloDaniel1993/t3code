@@ -1,11 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import type {
-  EnvironmentId,
-  ThreadId,
-  VcsWorkspaceAction,
-  VcsWorkspaceActionMemberResult,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VcsWorkspaceAction, VcsWorkspaceActionMemberResult } from "@t3tools/contracts/git";
 import {
   workspaceGitCheckouts,
   isCheckoutDrifted,

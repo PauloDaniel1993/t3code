@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Content addressing uses Node SHA-256.
 import * as NodeCrypto from "node:crypto";
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
 import * as ServerConfig from "../config.ts";
 import { deletePendingAttachment } from "../assets/AttachmentUpload.ts";
 import {
@@ -22,12 +22,12 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import {
-  FlowId,
-  type FlowDefinitionEntry,
   FlowDefinition,
+  FlowId,
   FlowValidationError,
   type FlowValidationResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/flowDefinition";
+import type { FlowDefinitionEntry } from "@t3tools/contracts/flowRpc";
 import {
   validateFlowDefinition,
   serializeFlowDefinition,

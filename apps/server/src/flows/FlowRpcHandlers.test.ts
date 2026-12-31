@@ -1,15 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import {
-  AuthFilesystemWriteScope,
-  AuthOrchestrationOperateScope,
-  FlowError,
-  FlowId,
-  FlowRpcs,
-  FlowRunId,
-  FlowStepRunId,
-  ProjectId,
-  RpcScopeAuthorization,
-} from "@t3tools/contracts";
+import { AuthFilesystemWriteScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { FlowId } from "@t3tools/contracts/flowDefinition";
+import { FlowError, FlowRpcs } from "@t3tools/contracts/flowRpc";
+import { FlowRunId, FlowStepRunId } from "@t3tools/contracts/flowRun";
+import { RpcScopeAuthorization } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcGroup from "effect/rpc/RpcGroup";

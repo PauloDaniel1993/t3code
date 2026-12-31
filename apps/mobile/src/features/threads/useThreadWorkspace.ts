@@ -1,17 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  resolveMissingThreadWorkspacePath,
-  workspaceRecoveryFolderMode,
-} from "@t3tools/client-runtime/workspace-recovery";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentServerConfigsAtom } from "../../state/server";
+import {
+  resolveMissingThreadWorkspacePath,
+  workspaceRecoveryFolderMode,
+} from "@t3tools/client-runtime/workspace-recovery";
 
 export function useCanMoveThreadWorkspace(environmentId: EnvironmentId | null) {
   const permitted = useAtomValue(

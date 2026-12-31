@@ -3,15 +3,14 @@ import {
   CommandId,
   MessageId,
   NodeId,
-  OrchestratorMcpDelegateTaskInput,
-  ProviderInstanceId,
-  ProviderDriverKind,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   RuntimeRequestId,
   ThreadId,
-  type ModelSelection,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpDelegateTaskInput } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { makeThreadProjectionFixture } from "../test-fixtures";
@@ -21,7 +20,7 @@ import {
   getNewThreadTaskUnavailableReason,
   getNewThreadTaskModeNotice,
   TASK_PROMPT_MAX_LENGTH,
-  TASK_TITLE_MAX_LENGTH,
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
   validateNewThreadTaskDraft,
   validateNewThreadTaskRequest,
 } from "./NewThreadTaskDialog.logic";
@@ -149,7 +148,7 @@ describe("task draft bounds", () => {
     const input = buildDelegationTurnInput({
       thread: makeThreadProjectionFixture().thread,
       draft: {
-        title: "\u0001".repeat(TASK_TITLE_MAX_LENGTH),
+        title: "\u0001".repeat(ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
         prompt: "\u0001".repeat(TASK_PROMPT_MAX_LENGTH),
       },
       childModelSelection: childModel,
@@ -203,11 +202,14 @@ describe("task draft bounds", () => {
       validateNewThreadTaskDraft({ title: "", prompt: "x".repeat(TASK_PROMPT_MAX_LENGTH + 1) }),
     ).not.toBeNull();
     expect(
-      validateNewThreadTaskDraft({ title: "x".repeat(TASK_TITLE_MAX_LENGTH + 1), prompt: "Work" }),
+      validateNewThreadTaskDraft({
+        title: "x".repeat(ORCHESTRATOR_MCP_TITLE_MAX_LENGTH + 1),
+        prompt: "Work",
+      }),
     ).not.toBeNull();
     expect(
       validateNewThreadTaskDraft({
-        title: "x".repeat(TASK_TITLE_MAX_LENGTH),
+        title: "x".repeat(ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
         prompt: "x".repeat(TASK_PROMPT_MAX_LENGTH),
       }),
     ).toBeNull();

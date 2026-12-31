@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ListPlusIcon } from "lucide-react";
 import { useId } from "react";
 import { shortcutLabelForCommand } from "../keybindings";

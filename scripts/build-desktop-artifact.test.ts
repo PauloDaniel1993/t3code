@@ -19,39 +19,40 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
-  buildDesktopBundles,
-  preflightWindowsDesktopBuild,
-  resolveBuildOptions,
-  LINUX_BROWSER_SECRET_EXTRA_RESOURCES,
-  BundleNotSelfContainedError,
   BuildCommandFailedError,
-  readWorkspaceConfig,
+  buildDesktopBundles,
+  BundleNotSelfContainedError,
+  bundleWindowsUndici,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
+  LINUX_BROWSER_SECRET_EXTRA_RESOURCES,
   packWindowsServerAsar,
+  preflightWindowsDesktopBuild,
   pruneOnnxBindings,
+  readWorkspaceConfig,
   renderMacPasskeyEntitlements,
+  resolveBuildOptions,
   resolveMacFileExclusions,
-  resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
+  resolveMacWebAuthnEntitlements,
   resolveMergedStageDependencies,
+  stageCursorSdkPlatformPackages,
   StagePackageMutationOutsideStageError,
+  stageWindowsServerDist,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
-  WindowsPackagedPayloadValidationError,
-  stageCursorSdkPlatformPackages,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
   WINDOWS_SERVER_ASAR_IGNORE_GLOBS,
   WINDOWS_SERVER_ASAR_RESOURCE,
+  WindowsPackagedPayloadValidationError,
   WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE,
   WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE,
   WSL_RUNTIME_ARCHIVE_HASH_NAME,
@@ -64,6 +65,8 @@ import {
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 
 function mockProcess(exitCode: number, stdout = "") {
   return ChildProcessSpawner.makeHandle({
@@ -118,8 +121,6 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   return path.join(input.root, archiveName);
 });
 
-const WINDOWS_PAYLOAD_FIXTURE_VERSION = "1.2.3";
-
 const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(function* (input: {
   readonly copyUnpackedNatives: boolean;
   readonly serverEntrySource?: string;
@@ -163,7 +164,7 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
   yield* fs.writeFileString(path.join(packagedAppDir, "chrome_crashpad_handler.exe"), "crashpad");
 
   if (input.wslRuntime !== undefined) {
-    const stem = wslRuntimeArchiveStem(WINDOWS_PAYLOAD_FIXTURE_VERSION, input.targetArch ?? "x64");
+    const stem = wslRuntimeArchiveStem(input.targetArch ?? "x64");
     const sourceArchivePath =
       input.wslRuntime === "loose-server-tree"
         ? yield* makeLinuxCliArchiveFixture({
@@ -470,9 +471,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   );
 
   it.effect.each([
-    { name: "the repository named for it", T3CODE_DESKTOP_UPDATE_REPOSITORY: "someone/t3code" },
-    { name: "no feed when only CI names a repository" },
-  ])("gives a local build $name", ({ T3CODE_DESKTOP_UPDATE_REPOSITORY }) =>
+    {
+      name: "the fork's feed",
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: "PauloDaniel1993/t3code",
+      hasFeed: true,
+    },
+    { name: "no feed when only CI names a repository", hasFeed: false },
+    {
+      name: "no feed for an explicit upstream repository",
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: "pingdotgg/t3code",
+      hasFeed: false,
+    },
+  ])("gives a local build $name", ({ T3CODE_DESKTOP_UPDATE_REPOSITORY, hasFeed }) =>
     Effect.gen(function* () {
       const config = yield* createBuildConfig(
         "win",
@@ -488,17 +498,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
       assert.deepEqual(
         config.publish,
-        T3CODE_DESKTOP_UPDATE_REPOSITORY === undefined
-          ? null
-          : [
+        hasFeed
+          ? [
               {
                 provider: "github",
-                owner: "someone",
+                owner: "PauloDaniel1993",
                 repo: "t3code",
                 releaseType: "prerelease",
                 channel: "nightly",
               },
-            ],
+            ]
+          : null,
       );
     }).pipe(
       Effect.provide(
@@ -742,6 +752,56 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }
   });
 
+  it.effect("bundles the staged Windows dispatcher without changing its hard-linked source", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const stage = path.join(root, "server");
+        const dir = path.join(stage, "node_modules/undici");
+        const original = path.join(root, "store.js");
+        const source = 'module.exports = require("./proxy.js");';
+        yield* fs.makeDirectory(dir, { recursive: true });
+        yield* fs.writeFileString(original, source);
+        yield* fs.link(original, path.join(dir, "index.js"));
+        const proxy = path.join(dir, "proxy.js");
+        yield* fs.writeFileString(proxy, "module.exports = class EnvHttpProxyAgent {};");
+
+        yield* bundleWindowsUndici(stage, path.join(root, "server.asar"));
+        yield* fs.remove(proxy);
+        const requireFromStage = NodeModule.createRequire(path.join(stage, "server.cjs"));
+        assert.equal(requireFromStage("undici").name, "EnvHttpProxyAgent");
+        assert.equal(yield* fs.readFileString(original), source);
+      }),
+    ),
+  );
+
+  it.effect("copies an untrusted Windows preview without resolving its imports", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const source = path.join(root, "shared");
+        const stage = path.join(root, "stage");
+        const archive = path.join(root, "server.asar");
+        const code = 'import "../outside-the-bundle.mjs";';
+        yield* fs.makeDirectory(source);
+        yield* fs.writeFileString(path.join(source, "bin.mjs"), code);
+        yield* stageWindowsServerDist(source, stage, archive);
+        yield* bundleWindowsUndici(stage, archive);
+        assert.equal(yield* fs.readFileString(path.join(stage, "bin.mjs")), code);
+      }),
+    ).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true" } }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("unpacks target Windows natives while excluding the other architecture", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -930,7 +990,6 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
           stageDistDir: fixture.stageDistDir,
           appExecutableName: fixture.appExecutableName,
           targetArch: "x64",
-          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
         });
 
         const secondAsarPath = path.join(path.dirname(fixture.generatedAsarPath), "second.asar");
@@ -967,7 +1026,6 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
             stageDistDir: fixture.stageDistDir,
             appExecutableName: fixture.appExecutableName,
             targetArch,
-            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
             expectWslRuntime: true,
           });
 
@@ -991,7 +1049,6 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
             stageDistDir: fixture.stageDistDir,
             appExecutableName: fixture.appExecutableName,
             targetArch,
-            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
             expectWslRuntime: true,
           }).pipe(Effect.flip);
 
@@ -1009,7 +1066,6 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
           stageDistDir: fixture.stageDistDir,
           appExecutableName: fixture.appExecutableName,
           targetArch: "x64",
-          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
           expectWslRuntime: true,
         }).pipe(Effect.flip);
 
@@ -1030,15 +1086,14 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
           stageDistDir: fixture.stageDistDir,
           appExecutableName: fixture.appExecutableName,
           targetArch: "x64",
-          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
           expectWslRuntime: true,
         }).pipe(Effect.flip);
 
         assert.instanceOf(error, WindowsPackagedPayloadValidationError);
         assert.equal(error.reason, "wsl-runtime-invalid");
         assert.deepStrictEqual(error.missingFiles, [
-          `${wslRuntimeArchiveStem(WINDOWS_PAYLOAD_FIXTURE_VERSION, "x64")}/node_modules/node-pty/build/Release/pty.node`,
-          `${wslRuntimeArchiveStem(WINDOWS_PAYLOAD_FIXTURE_VERSION, "x64")}/node_modules/node-pty/prebuilds/linux-x64/pty.node`,
+          `${wslRuntimeArchiveStem("x64")}/node_modules/node-pty/build/Release/pty.node`,
+          `${wslRuntimeArchiveStem("x64")}/node_modules/node-pty/prebuilds/linux-x64/pty.node`,
         ]);
       }),
     ),
@@ -1052,7 +1107,6 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
           stageDistDir: fixture.stageDistDir,
           appExecutableName: fixture.appExecutableName,
           targetArch: "x64",
-          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
         }).pipe(Effect.flip);
 
         assert.instanceOf(error, WindowsPackagedPayloadValidationError);
@@ -1072,7 +1126,6 @@ if (selected) { fs.writeFileSync(path.join(root, 'selection.txt'), selected.name
           stageDistDir: fixture.stageDistDir,
           appExecutableName: fixture.appExecutableName,
           targetArch: "x64",
-          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
           fileLimit: 2,
         }).pipe(Effect.flip);
 

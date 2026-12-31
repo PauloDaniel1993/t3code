@@ -1,7 +1,9 @@
 import { act, render } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
 import { makeThreadProjectionFixture } from "../test-fixtures";

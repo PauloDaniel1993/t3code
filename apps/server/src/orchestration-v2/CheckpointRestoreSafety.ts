@@ -7,10 +7,8 @@ import {
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
-  type TaskFolder,
-} from "@t3tools/contracts";
-import { isWindowsAbsolutePath } from "@t3tools/shared/path";
-import { isSamePath, resolveThreadWorkspace } from "@t3tools/shared/workspaceFolders";
+} from "@t3tools/contracts/orchestrationV2";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -19,6 +17,8 @@ import type { CheckpointServiceV2Shape, FileRestoreRefusal } from "./CheckpointS
 import { checkpointRestoreParts } from "./CheckpointScopeParts.ts";
 import type { ProjectionStoreV2, RestoreIsolationThread } from "./ProjectionStore.ts";
 import type * as ProjectStore from "./ProjectStore.ts";
+import { isWindowsAbsolutePath } from "@t3tools/shared/path";
+import { isSamePath, resolveThreadWorkspace } from "@t3tools/shared/workspaceFolders";
 
 const SHARED_WORKSPACE_RESTORE_REASON =
   "File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat.";

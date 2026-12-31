@@ -2,7 +2,10 @@
  * Partial history can omit a run without deleting its agents. Keep those agents
  * and all active work; cap only idle or terminal rows in the shared display window.
  */
-import type { OrchestrationV2Subagent, OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { isActiveSubagentStatus } from "./subagentRuntime.ts";

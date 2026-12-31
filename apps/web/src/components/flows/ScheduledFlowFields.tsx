@@ -1,6 +1,7 @@
 import { T, Var, useGT, useMessages } from "gt-react";
 import { flowInputTypeHint } from "./flowCopy";
-import type { FlowDefinitionEntry, ScheduledTask } from "@t3tools/contracts";
+import type { FlowDefinitionEntry } from "@t3tools/contracts/flowRpc";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { Checkbox } from "../ui/checkbox";

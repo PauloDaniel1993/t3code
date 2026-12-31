@@ -1,18 +1,15 @@
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
-import { FlowRevisionConflict, type FlowDefinitionEntry } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { type FlowDefinitionEntry, FlowRevisionConflict } from "@t3tools/contracts/flowRpc";
 import { describe, expect, it } from "vite-plus/test";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type FlowDefinition, FlowId, type FlowModel } from "@t3tools/contracts/flowDefinition";
 import {
-  FlowId,
   FlowRunId,
-  FlowStepRunId,
-  ProjectId,
-  ThreadId,
-  type FlowDefinition,
-  type FlowModel,
   type FlowRunSnapshot,
+  FlowStepRunId,
   type FlowStepRunState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/flowRun";
 import {
   flowResultStepRuns,
   flowStepRunList,

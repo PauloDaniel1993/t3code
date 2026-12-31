@@ -1,12 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CommandId,
-  EventId,
-  ProjectId,
-  ProviderInstanceId,
-  type ModelSelection,
-  type WorkspaceFolderEntry,
-} from "@t3tools/contracts";
+import { CommandId, EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 
@@ -17,6 +10,9 @@ import {
   type ProjectCommandState,
 } from "./ProjectCommands.ts";
 import type { ProjectRow } from "./ProjectStore.ts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { WorkspaceFolderEntry } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 const projectId = ProjectId.make("project-scripts");
@@ -395,5 +391,38 @@ describe("planProjectCommand", () => {
     );
     assert.equal(event.type, "project.deleted");
     assert.deepEqual(event.payload, { projectId, deletedAt: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("refuses a second setup or settle action", () => {
+    const action = (
+      id: string,
+      roles: { runOnWorktreeCreate: boolean; runOnSettle?: boolean },
+    ) => ({
+      id,
+      name: id,
+      command: id,
+      icon: "play" as const,
+      ...roles,
+    });
+    const setup = { runOnWorktreeCreate: true };
+    const settle = { runOnWorktreeCreate: false, runOnSettle: true };
+    const save = (scripts: ReadonlyArray<ReturnType<typeof action>>) => {
+      const command = { commandId: CommandId.make("cmd-roles"), projectId, scripts };
+      return [
+        plan({
+          ...command,
+          type: "project.create",
+          title: "Roles",
+          workspaceRoot: "/tmp/scripts",
+        }),
+        plan({ ...command, type: "project.meta.update" }, { project: row() }),
+      ];
+    };
+    for (const result of save([action("install", setup), action("skills", setup)]))
+      assert.include(failureOf(result).message, "only one action that runs on worktree creation");
+    for (const result of save([action("clean", settle), action("prune", settle)]))
+      assert.include(failureOf(result).message, "only one action that runs on settle");
+    for (const result of save([action("install", setup), action("clean", settle)]))
+      assert.isTrue(Result.isSuccess(result));
   });
 });

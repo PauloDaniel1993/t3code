@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId, type WorkspaceScopeFolder } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WorkspaceScopeFolder } from "@t3tools/contracts/project";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

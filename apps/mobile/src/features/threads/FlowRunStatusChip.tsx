@@ -1,4 +1,5 @@
-import type { FlowRunSnapshot, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FlowRunSnapshot } from "@t3tools/contracts/flowRun";
 import { useGT } from "gt-react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { flowEnvironment } from "../../state/flows";

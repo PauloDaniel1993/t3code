@@ -3,13 +3,8 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  FlowRunId,
-  FlowStepRunId,
-  ThreadId,
-  ProjectId,
-  type FlowStepOutput,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { FlowRunId, type FlowStepOutput, FlowStepRunId } from "@t3tools/contracts/flowRun";
 import FlowMigration from "../persistence/ForkMigrations/013_FlowRuns.ts";
 import ScheduleMigration from "../persistence/ForkMigrations/014_ScheduledTaskFlow.ts";
 import * as FlowRunRepository from "./FlowRunRepository.ts";

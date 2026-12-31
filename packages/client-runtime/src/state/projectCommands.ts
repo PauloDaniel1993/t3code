@@ -1,23 +1,22 @@
 import { msg } from "gt-i18n";
 import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
-import {
-  type EnvironmentId,
-  type ProjectEntry,
-  ProjectId,
-  type ProjectReadFileResult,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type WorkspaceScope,
-  type WorkspaceScopeFolder,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { type EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type {
+  ProjectEntry,
+  ProjectReadFileResult,
+  WorkspaceScope,
+  WorkspaceScopeFolder,
+} from "@t3tools/contracts/project";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   type EnvironmentRpcInput,

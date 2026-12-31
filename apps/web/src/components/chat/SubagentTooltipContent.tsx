@@ -1,14 +1,11 @@
-import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
-import { fileBasename } from "@t3tools/shared/path";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,
-  OrchestrationProjectShell,
-  ServerProvider,
-  ProviderDriverKind,
-  ProviderInstanceId,
   OrchestrationV2Subagent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   resolveSubagentMetadata,
   subagentCardPreview,
@@ -32,6 +29,8 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
+import { fileBasename } from "@t3tools/shared/path";
+import { threadPrimaryPath } from "@t3tools/shared/workspaceFolders";
 
 export function SubagentTooltipContent(props: {
   title: string;
@@ -66,7 +65,7 @@ export function SubagentTooltipContent(props: {
   const { modelLabel, modelSlug } = resolveSubagentMetadata(
     {
       ...props,
-      modelSelection: childSelection,
+      modelSelection: props.model?.trim() ? props.modelSelection : childSelection,
     },
     messages,
   );

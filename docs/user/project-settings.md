@@ -1,108 +1,66 @@
-# Settings and project overrides
+# Project settings and scheduled tasks
 
-T3 Code separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Threads, Worktrees, and Source control).
+Use the Settings filter to select a machine or project. **All environments** changes connected machines only. **Mixed** means they disagree. Choose the layers icon to inspect overrides. **Inherit** falls back from project to environment, then [`t3.json`](./t3-json.md), then built-in defaults. Appearance and confirmations stay on this device.
 
-## Scope and inheritance
-
-Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **environment(s)** and **project** you are editing:
-
-- **All environments**: Bulk-edits every currently connected environment (offline environments keep their values). Controls show **Mixed** where environments disagree.
-- **Project scope**: Creates a project override for that setting without changing environment defaults. Settings that cannot be overridden appear read-only.
-- **Inheritance order**: `Project override` → `Environment setting` → `t3.json` in the repo → `Built-in default`. Leave a setting on **Inherit** to defer to the next tier.
-- Click the **layers icon** beside a server setting to inspect its inheritance chain, jump to overriding projects, or **Reset all** back to the environment default.
-- **Per-project providers**: With a project selected in **Settings → Providers**, toggling a provider enables or disables it for that project only (in either direction). Running turns finish; no new turns start on a disabled provider.
-
-## Pin and archive projects
-
-- **Pin**: Pinned projects sort first in project pickers, the command palette, the sidebar filter, and mobile (`mod+shift+p` on a highlighted row, or **Settings → Projects**).
-- **Archive**: Archive finished projects in **Settings → Projects** (mobile: **Settings → Projects → Organize**). Archived projects leave pickers while keeping their threads, settings, and files; unarchive anytime from Settings.
-- Pinning or archiving a project that exists on multiple machines requires all of those machines to be connected.
-
-## Project icons and multi-repo projects
-
-- **Icons**: In **Settings → Projects**, set an icon, emoji, monogram, or image (applies across checkouts). Without one, T3 Code generates a two-character monogram (or single CJK character) from the project name.
-- **Multiple repositories**: See [Projects with several repositories](./multi-repo-projects.md)
-  for repositories configured in `t3.json`, or [VS Code workspace files](#vs-code-workspace-files)
-  for folders listed in a `.code-workspace` file.
+In **Settings → Projects** pin, archive or restore a project (under **Organize** on mobile). Connect every machine with that project first. Archiving keeps threads, files and settings.
 
 ## VS Code workspace files
 
-Import a VS Code `.code-workspace` file to create one project with the folders listed in the file.
-The first folder is the primary folder and must exist on the environment's machine. Remote
-folders listed later, such as SSH, WSL, or dev container folders, appear as unavailable.
+Import a `.code-workspace` file as one project. Its first folder is the primary folder and must
+exist on the environment. Other folders may be unavailable, including SSH, WSL and dev container paths.
+For repositories configured through `t3.json`, see [multi-repo projects](./multi-repo-projects.md).
 
-- **Web and desktop**: In the command palette, choose **Add project → Import workspace file**.
-  You can also enter the path directly, or use **Choose workspace file…** on desktop.
-- **Mobile**: Use **Add project → Folder or workspace file**.
-- **Command line**: Run `t3 project add team.code-workspace` or open the file in the running
-  desktop app with `t3 app team.code-workspace`. Importing an already linked file opens its
-  existing project.
+- **Web or desktop**. Choose **Add project → Import workspace file** in the command palette.
+  Enter the path or use **Choose workspace file…** on desktop.
+- **Mobile**. Choose **Add project → Folder or workspace file**.
+- **Command line**. Run `t3 project add team.code-workspace` or `t3 app team.code-workspace` with
+  the desktop app running. Importing an already linked file opens its project.
 
-T3 Code reads the file without changing it. With the project selected, open its **Workspace**
-settings (mobile: **Settings → Projects & threads → Overview**):
+T3 Code reads the file without modifying it. Open the project's **Workspace** settings (on mobile,
+**Settings → Projects & threads → Overview**) to manage the link.
 
-- **Link workspace file…** keeps the project's settings and history. The project folder must be
-  first in the file. From a terminal, run `t3 project link <project> <file>`.
-- **Refresh** rereads the workspace file. T3 Code also reads it on environment startup and
-  watches it for changes when possible. Fix a missing or invalid file and refresh to resume
-  starting new threads.
-- **Relink…** selects another file. **Unlink workspace file** returns the project to its primary
-  folder when no plain project already uses that folder. The CLI supports
-  `t3 project unlink <project>`.
+- **Link workspace file…** keeps project settings and history. Put the existing project folder first
+  in the file. The CLI equivalent is `t3 project link <project> <file>`.
+- **Refresh** rereads the file. T3 Code also reads it at startup and watches it when possible.
+  Fix and refresh a missing or invalid file to start new threads again.
+- **Relink…** picks another file. **Unlink workspace file** or `t3 project unlink <project>`
+  returns the project to its primary folder if no plain project already uses that folder.
 
-Each thread keeps its folder list until you move it to a different workspace. Refreshing, relinking,
-or unlinking leaves existing thread lists in place. A turn skips an unavailable secondary folder
-until it returns. If the primary folder is missing, new threads and turns wait for it.
-
-Agents start in the primary folder. Codex, Claude and GitHub Copilot can also access available folders
-outside it. Other providers are available when all available folders are inside the primary folder.
-See [threads in multi-root projects](./thread-sidebar.md#threads-in-multi-root-projects) for
-worktrees and per-folder controls.
+A thread keeps its folder list until moved to another workspace. Turns skip unavailable secondary
+folders and wait if the primary folder is missing. Codex, Claude and GitHub Copilot can also read
+and edit available folders outside the primary folder. Other providers require all available
+folders to be inside it. See [multi-root threads](./thread-sidebar.md#threads-in-multi-root-projects).
 
 ### Project actions by folder
 
-When one checkout of a multi-root project is selected, set a **Workspace folder** for an action
-or import that folder's `t3.json` actions. The setup action runs once in the primary folder.
-Editing actions with an older client drops their folder choices.
+Select a single checkout, then choose a **Workspace folder** for an action or import that folder's
+`t3.json` actions. Setup runs once in the primary folder. Older clients drop folder selections
+when editing actions.
 
 ## Worktree settings
 
-Configure worktrees in **Settings → Worktrees** (environment default or project override):
+In **Settings → Worktrees**, choose branch naming, submodule depth and the location for new worktrees. If a folder inside another repo can't start a worktree, add the repo root or initialize and commit a separate repo there.
 
-- **Projects inside another repository**: A project folder that sits inside a repository without being committed to it can't start a worktree; T3 Code names that repository's root instead of checking out the whole parent tree. Add the repository root as the project, or run `git init` in the folder and create an initial commit.
-
-- **Branch naming**: Choose a static prefix (default `t3/`), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. With a static prefix, a thread or task that already has a title gets its branch name from that title. Falls back to the temporary branch name if generation fails or collides.
-- **Submodules** (under Advanced): Defaults to recursive checkout; set to **Top level only** or **Skip** (or `"worktreeSubmodules"` in `t3.json`) for repos with heavy nested submodules.
-- **Sparse checkout**: Set `"worktreeSparsePatternsPath"` in `t3.json` to a repo-relative file of Git sparse-checkout patterns (non-cone syntax; requires Git 2.35+; enables `extensions.worktreeConfig`). Set Submodules to **Skip** if you don't want submodules initialized under excluded paths.
-- **Worktree location** (per machine): Set an absolute path (e.g. `D:\worktrees` or `~/worktrees`) to store new worktrees elsewhere. Existing worktrees stay where they are; cleanup covers both folders.
-- **Fast worktree checkout (macOS beta)**: Enable **Settings → Labs → Fast worktree checkout** (Git 2.42+) to clone new worktrees via APFS copy-on-write from a local cache. Falls back to normal checkout for cross-drive paths, sparse checkouts, or Git LFS/filter repos.
+For sparse checkout set `worktreeSparsePatternsPath` in `t3.json` to a repo-relative file of non-cone Git patterns (Git 2.35+). Select **Skip** for submodules to avoid initializing excluded ones. See [multi-repo projects](./multi-repo-projects.md).
 
 ### Storage cleanup
 
-Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by default; runs on startup, on change, and hourly). Projects can set **Automatic worktree cleanup** to **Inherit**, **Off**, or **Custom**.
+**Settings → Worktrees → Cleanup** is off by default. Choose inactivity, settlement or merge rules. **Settings → Maintenance → Cleanup → Delete now** runs them immediately. Active sessions and shared worktrees are protected.
 
-- **Triggers**: Inactive days, days after settlement (`0` = next cleanup), merged PRs (including GitHub squash/rebase merges into the default branch), or settled/archived threads with no commits beyond the default branch.
-- **Safety**: Active sessions and shared worktrees are never removed. **Keep worktrees with local changes** defaults to **Uncommitted changes** (protects tracked edits and untracked files; removes ignored files like `.env`/build output). Choose **Any local files** (also protects ignored files except `node_modules`) or **Edited tracked files** (protects tracked edits only).
-- **Delete with deleted threads**: Enable **Delete worktrees with deleted threads** to automatically clean up safe worktrees once their last thread is deleted.
-- **Scratch folders**: Inactive and settled rules also apply to [no-project scratch folders](./thread-sidebar.md#start-without-a-project) (skipped if they contain a Git repo or enabled scheduled task). Because scratch files aren't in Git, deleted files cannot be recovered.
-- **Manual run**: Click **Delete now** in **Settings → Maintenance → Cleanup** to run rules immediately and inspect what was removed, kept, or orphaned (untracked folders are listed but never auto-deleted).
-- **Captures and logs**: Browser captures and rotated logs have separate machine-wide retention periods.
+- **Uncommitted changes** protects tracked edits and untracked files. **Edited tracked files** protects only tracked edits. To keep ignored files like `.env` choose **Any local files**. Even protected worktrees can lose ignored `node_modules` and, except under **Any local files**, tagged caches. Reinstall dependencies manually.
+- Sending another message recreates a removed worktree on its branch or commit. **Scratch files have no Git recovery.** Inactivity and settlement rules also apply to scratch folders unless they contain a repository or enabled scheduled task.
 
 ## Keep the default branch current
 
-Enable **Settings → Source control & issues → Automatically pull** to fast-forward clean default-branch checkouts from their configured upstream. Skips checkouts with local changes, untracked files, local commits, other branches, or no upstream.
+Enable **Settings → Source control & issues → Automatically pull** for clean default branches with an upstream. Local changes or commits block the fast-forward.
 
 ## Scheduled tasks and webhooks
 
-Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desktop, and mobile).
+Open **Settings → Scheduled tasks**. Choose a new thread each run, continue one conversation or start fresh in the same thread. **Queue** waits for an active turn. **Steer or start** sends during it where supported. Settle the target to hide it. Archiving blocks runs and deleting it deletes bound tasks.
 
-- **Workspace**: For a new worktree in a multi-root project, the selected base branch applies to
-  the primary repository.
-- **Schedules**: Recurring fixed-time schedules use the target environment's time zone. **Once** uses your local time zone (runs on reconnect if offline).
-- **Destination**: Choose **New thread each run**, **One thread (continue conversation)**, or **One thread (fresh session each run)**. Deleting a target thread deletes tasks bound to it; archiving a target thread causes runs to fail (settle it instead).
-- **Delivery** applies when runs continue a conversation in one thread. **Queue** waits for the current turn to finish. This is the default. Choose **Steer or start** to reach an agent that stays in one long turn. It sends the prompt to the active turn if the agent can accept it without interrupting work. It queues the prompt during approvals, questions, compaction, or a queue pause. Both modes start a turn if the thread is idle. Web and desktop show **Queued** while the prompt waits.
-- **Quiet runs**: A successful run with no reply (for example, a check that found nothing) moves its thread to Settled without a completion alert, even if the thread was active. The thread stays if, for example, it is pinned, snoozed, has auto-settle turned off for that thread, watches a pull request, or waits on you or on work. If that changes later, the earlier check does not settle it. A reply, a failure, or a question works as usual.
-- **Controls**: Edit, pause, resume, run now (except webhook tasks), or delete from the list.
+- For a new worktree in a multi-root project, the selected base branch applies to the primary repository.
+- **Once** uses your local time and catches up when the server returns. Recurring fixed times use the environment's time zone. A slot more than ten minutes late is missed.
+- Use **Run now** to test (except webhooks). Pause or resume from the list. Successful silent checks can settle without a notification.
 
 ### Webhook automations
 

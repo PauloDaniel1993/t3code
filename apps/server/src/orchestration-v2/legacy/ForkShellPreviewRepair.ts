@@ -2,12 +2,12 @@
  * Older shell imports reserved reasoning-free ordinals and omitted source metadata.
  * Repair those rows before hydration so transcript and task positions cannot collide.
  */
+import { EventId } from "@t3tools/contracts/baseSchemas";
 import {
-  EventId,
   OrchestrationV2ConversationMessageJson,
   type OrchestrationV2DomainEvent,
   OrchestrationV2TurnItemJson,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

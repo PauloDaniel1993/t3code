@@ -1,4 +1,4 @@
-import type { ProjectEntry } from "@t3tools/contracts";
+import type { ProjectEntry } from "@t3tools/contracts/project";
 
 /** Include loaded descendants only while a root or a search result can reach them. */
 export function collectFileTreeEntries(

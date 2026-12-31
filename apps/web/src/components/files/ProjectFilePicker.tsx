@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -136,7 +137,7 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
         icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
         run: async () => {
           const { openFile } = useRightPanelStore.getState();
-          if (owner === undefined) openFile(target.threadRef, match.path);
+          if (owner === undefined) openFile(target.threadRef, projectPanelPath(match.path));
           else openFile(target.threadRef, match.path, undefined, undefined, owner);
         },
       },

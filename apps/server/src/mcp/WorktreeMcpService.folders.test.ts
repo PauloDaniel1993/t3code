@@ -7,16 +7,18 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   EnvironmentId,
-  GitCommandError,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadWorkspaceFolder,
-  type OrchestrationV2ThreadWorktree,
-  type Project,
   ProjectId,
-  ProviderInstanceId,
+  RunId,
   ThreadId,
-  WorkspaceScopeError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadWorkspaceFolder,
+  OrchestrationV2ThreadWorktree,
+} from "@t3tools/contracts/orchestrationV2";
+import { type Project, WorkspaceScopeError } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import { isSamePath, resolveThreadWorkspace } from "@t3tools/shared/workspaceFolders";
 
@@ -284,9 +286,16 @@ const makeHarness = (options: HarnessOptions = {}) => {
       ? (Effect.fail("simulated local branch deletion failure") as never)
       : Effect.void,
   );
-  const fetchWorktreeBaseCommit = vi.fn((_: unknown) =>
+  const fetchWorktreeBaseCommit = vi.fn((input: { readonly cwd: string }) =>
     options.fetchWorktreeBaseFails
-      ? (Effect.fail("simulated fetch failure") as never)
+      ? Effect.fail(
+          new GitCommandError({
+            operation: "fetchWorktreeBaseCommit",
+            command: "git fetch",
+            cwd: input.cwd,
+            detail: "simulated fetch failure",
+          }),
+        )
       : options.worktreeBaseMissing
         ? Effect.succeed(null)
         : Effect.succeed({ commitSha: "abc123", remoteRefName: "origin/dev" }),
@@ -466,6 +475,8 @@ const makeHarness = (options: HarnessOptions = {}) => {
       listRefs,
       listLocalBranchNames,
       localStatus,
+      repositoryRoot: (cwd) =>
+        Effect.succeed(options.notARepo ? null : (options.folderCheckouts?.[cwd] ?? cwd)),
       currentBranch: (cwd) =>
         cwd === thread?.worktreePath || cwd === boundThread?.worktreePath
           ? Effect.succeed(null)
@@ -570,10 +581,11 @@ const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: object)
 const runHandoff = (
   harness: ReturnType<typeof makeHarness>,
   input: Parameters<WorktreeMcpService.WorktreeMcpService["Service"]["handoff"]>[1],
+  activeRunId: RunId | null = null,
 ) =>
   Effect.gen(function* () {
     const service = yield* WorktreeMcpService.WorktreeMcpService;
-    return yield* service.handoff(harness.scope, input, null);
+    return yield* service.handoff(harness.scope, input, activeRunId);
   }).pipe(Effect.provide(harness.layer));
 
 const runStatus = (harness: ReturnType<typeof makeHarness>) =>
@@ -740,7 +752,7 @@ describe("t3_worktree_list", () => {
 });
 
 describe("t3_worktree_handoff", () => {
-  it.effect("reports the complete set after a multi-repository handoff", () => {
+  it.effect("binds the complete worktree set and requests one automatic continuation", () => {
     const harness = makeHarness({
       projectLinked: true,
       thread: {
@@ -756,15 +768,13 @@ describe("t3_worktree_handoff", () => {
       },
     });
     return Effect.gen(function* () {
-      const result = yield* runHandoff(harness, {
-        branch: "feature/multi",
-        continuationPrompt: "Continue across both repositories.",
-      });
+      const activeRunId = RunId.make("run:multi-repository-handoff");
+      const result = yield* runHandoff(harness, { branch: "feature/multi" }, activeRunId);
       expect(harness.dispatch).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           type: "thread.metadata.update",
           worktrees: result.worktrees,
-          continuation: expect.objectContaining({ text: "Continue across both repositories." }),
+          continuation: { messageId: expect.any(String), resumeRunId: activeRunId },
         }),
       );
       expect(result.worktrees).toHaveLength(2);
@@ -841,7 +851,20 @@ describe("t3_worktree_handoff", () => {
   });
 
   it.effect("creates no set members when an origin fetch fails", () => {
-    const harness = makeHarness({ fetchWorktreeBaseFails: true });
+    const harness = makeHarness({
+      fetchWorktreeBaseFails: true,
+      thread: {
+        workspaceFolders: [
+          { path: workspaceRoot, name: "Primary", label: "primary", checkoutRoot: workspaceRoot },
+          {
+            path: "/repo/secondary",
+            name: "Secondary",
+            label: "secondary",
+            checkoutRoot: "/repo/secondary",
+          },
+        ],
+      },
+    });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
         runHandoff(harness, { branch: "feature/fetch-fails", startFromOrigin: true }),
@@ -886,10 +909,11 @@ describe("t3_worktree_handoff", () => {
     const harness = makeHarness({ dispatchFails: true });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        runHandoff(harness, {
-          branch: "feature/dispatch-fails-continue",
-          continuationPrompt: "Keep going.",
-        }),
+        runHandoff(
+          harness,
+          { branch: "feature/dispatch-fails-continue" },
+          RunId.make("run:dispatch-fails-continue"),
+        ),
       );
       expectTypedFailure(exit, { code: "operation_failed" });
       expect(harness.runForThread).not.toHaveBeenCalled();

@@ -1,6 +1,14 @@
-import { McpServer, McpSchema } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Schema from "effect/Schema";
-import { EnvironmentId, ProviderInstanceId, FlowError } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { FlowError } from "@t3tools/contracts/flowRpc";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as FlowMcp from "./FlowMcp.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
@@ -9,15 +17,8 @@ import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import {
-  FlowId,
-  FlowRunId,
-  FlowStepRunId,
-  ProjectId,
-  ScheduledTaskId,
-  ThreadId,
-  type FlowDefinition,
-} from "@t3tools/contracts";
+import { type FlowDefinition, FlowId } from "@t3tools/contracts/flowDefinition";
+import { FlowRunId, FlowStepRunId } from "@t3tools/contracts/flowRun";
 import { flowDefinitionRevision, validateFlowDefinition } from "@t3tools/shared/flow";
 import * as Deferred from "effect/Deferred";
 import * as PubSub from "effect/PubSub";

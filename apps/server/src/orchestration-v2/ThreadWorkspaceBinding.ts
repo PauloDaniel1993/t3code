@@ -3,7 +3,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadWorkspaceFolder,
   OrchestrationV2ThreadWorktree,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { isPathWithin, isSamePath, snapshotFolderPath } from "@t3tools/shared/workspaceFolders";
 import * as Result from "effect/Result";
 

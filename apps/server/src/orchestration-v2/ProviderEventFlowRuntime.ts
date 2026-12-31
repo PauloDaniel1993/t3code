@@ -1,11 +1,11 @@
-import type { ThreadId } from "@t3tools/contracts";
-import type {
-  ProviderAdapterError,
-  ProviderAdapterEvent,
-  ProviderAdapterEventSubscription,
-  ProviderAdapterSessionRuntime,
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type ProviderAdapterError,
+  type ProviderAdapterEvent,
+  ProviderAdapterEventStreamError,
+  type ProviderAdapterEventSubscription,
+  type ProviderAdapterSessionRuntime,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import { ProviderAdapterEventStreamError } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

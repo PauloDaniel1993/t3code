@@ -28,20 +28,21 @@ describe("createFileTreeDragMentionController", () => {
     expect(controller.isDragInProgress()).toBe(true);
   });
 
-  it("uses a scoped mention encoder and deselects the dragged tree path on drag end", () => {
+  it("uses a scoped mention encoder and keeps the selected tree paths after the drag", () => {
     const controller = createFileTreeDragMentionController({
       mention: (path) => (path === "ui/read me.md" ? "[read me.md](/ui/read%20me.md)" : null),
     });
     const transfer = makeTransfer();
-    const deselected: string[] = [];
+    const changed: string[] = [];
     controller.handleSelectionChange(["ui/read me.md", "unavailable/file.md"]);
     controller.handleDragStart({
       dataTransfer: transfer,
       composedPath: () => [rowNode("ui/read me.md")],
     });
     expect(transfer.getData(COMPOSER_MENTION_DRAG_TYPE)).toBe("[read me.md](/ui/read%20me.md)");
-    controller.handleDragEnd((path) => deselected.push(path));
-    expect(deselected).toEqual(["ui/read me.md", "unavailable/file.md"]);
+    const changeSelection = (path: string) => changed.push(path);
+    controller.handleDragEnd(changeSelection, changeSelection);
+    expect(changed).toEqual([]);
     expect(controller.isDragInProgress()).toBe(false);
   });
 
@@ -66,9 +67,9 @@ describe("createFileTreeDragMentionController", () => {
   });
 
   it("drags the whole selection when the dragged row is part of it", () => {
-    const deselected: Array<string> = [];
+    const changed: Array<string> = [];
     const controller = createFileTreeDragMentionController({});
-    const deselect = (path: string) => void deselected.push(path);
+    const changeSelection = (path: string) => changed.push(path);
     controller.handleSelectionChange(["docs/index.md", "docs/api.md", "src/app.ts"]);
     const transfer = makeTransfer();
     controller.handleDragStart({
@@ -78,7 +79,7 @@ describe("createFileTreeDragMentionController", () => {
     expect(transfer.getData(COMPOSER_MENTION_DRAG_TYPE)).toBe(
       "[index.md](docs/index.md) [api.md](docs/api.md) [app.ts](src/app.ts)",
     );
-    controller.handleDragEnd(deselect);
-    expect(deselected).toEqual(["docs/index.md", "docs/api.md", "src/app.ts"]);
+    controller.handleDragEnd(changeSelection, changeSelection);
+    expect(changed).toEqual([]);
   });
 });

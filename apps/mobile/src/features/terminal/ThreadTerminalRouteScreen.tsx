@@ -3,12 +3,10 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  type TerminalWriteInput,
-  DEFAULT_TERMINAL_ID,
-  EnvironmentId,
-  ThreadId,
   sessionGrantsScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type TerminalWriteInput, DEFAULT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 import {
   createTerminalPasteSession,
   hostPlatformFromOs,
@@ -17,6 +15,7 @@ import {
   type PendingModifier,
 } from "@t3tools/client-runtime/mobile-terminal-input";
 import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
+import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import {
   resolveThreadWorkspace,
@@ -26,11 +25,11 @@ import {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
-import { useContentTopInset } from "../../components/ui/useBarInset";
+import { useContentTopInset, useUnadjustedBottomInset } from "../../components/ui/useBarInset";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useAtomMount } from "@effect/atom-react";
 import { type M, msg, T, useGT, useMessages } from "gt-react-native";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -38,7 +37,8 @@ import { TerminalContextSheet } from "./TerminalContextSheet";
 import { hasNativeTerminalSurface, supportsNativeTerminalOutput } from "./nativeTerminalModule";
 import * as Clipboard from "expo-clipboard";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as Result from "effect/Result";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   KeyboardController,
   KeyboardStickyView,
@@ -77,7 +77,7 @@ import {
   useKnownTerminalSessions,
 } from "../../state/use-terminal-session";
 import { useThreadSelection } from "../../state/use-thread-selection";
-import { useSelectedThreadProjection } from "../../state/use-thread-detail";
+import { useThreadStructureValue } from "../../state/use-thread-detail";
 import { EnvironmentConnectionNotice } from "../connection/EnvironmentConnectionNotice";
 import { useRetryEnvironment } from "../connection/useRetryEnvironment";
 import { TerminalSurface, type TerminalSurfaceHandle } from "./NativeTerminalSurface";
@@ -435,6 +435,12 @@ function readLiveTerminalSessions(
     }));
 }
 
+function selectTerminalWorkspace(structure: ThreadStructure | null) {
+  if (structure === null) return null;
+  const { worktreePath, workspaceFolders, worktrees } = structure.thread;
+  return { worktreePath, workspaceFolders, worktrees };
+}
+
 function ThreadTerminal(props: {
   readonly params: ThreadTerminalRouteScreenProps["route"]["params"];
   readonly routeEnvironmentId: EnvironmentId | null;
@@ -448,7 +454,8 @@ function ThreadTerminal(props: {
   const { params, routeEnvironmentId, thread: selectedThread, terminalId } = props;
   const gt = useGT();
   const messages = useMessages();
-  const { selectedThreadProject, selectedEnvironmentConnection } = props.selection;
+  const { selectedThreadDetailRef, selectedThreadProject, selectedEnvironmentConnection } =
+    props.selection;
   const {
     session: terminalSession,
     isAuthenticated,
@@ -468,9 +475,9 @@ function ThreadTerminal(props: {
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
   const retryEnvironment = useRetryEnvironment();
-  const selectedThreadDetail = useSelectedThreadProjection();
-  const selectedThreadDetailWorktreePath =
-    selectedThreadDetail?.projection.thread.worktreePath ?? null;
+  const threadWorkspace = useThreadStructureValue(selectedThreadDetailRef, selectTerminalWorkspace);
+  const workspaceThread = threadWorkspace ?? selectedThread;
+  const selectedThreadDetailWorktreePath = threadWorkspace?.worktreePath ?? null;
   const routeThreadIdRaw = firstRouteParam(params.threadId);
   const routeThreadId = routeThreadIdRaw ? ThreadId.make(routeThreadIdRaw) : null;
   const environment = useEnvironmentPresentation(routeEnvironmentId);
@@ -488,6 +495,7 @@ function ThreadTerminal(props: {
     appearance,
     themeAppearance: appearanceScheme,
     themeId,
+    customThemes,
     setTerminalFontSize,
     themeVariables,
   } = useAppearancePreferences();
@@ -563,7 +571,7 @@ function ThreadTerminal(props: {
             workspaceRoot: selectedThreadProject.workspaceRoot,
             threadShellWorktreePath: selectedThread.worktreePath ?? null,
             threadDetailWorktreePath: selectedThreadDetailWorktreePath,
-            thread: selectedThreadDetail?.projection.thread ?? selectedThread,
+            thread: workspaceThread,
           }
         : null,
   });
@@ -629,7 +637,7 @@ function ThreadTerminal(props: {
     [hostOs, selectedEnvironmentConnection?.environmentLabel],
   );
 
-  const terminalTheme = getMobileTerminalTheme(themeId, appearanceScheme);
+  const terminalTheme = getMobileTerminalTheme(themeId, appearanceScheme, customThemes);
   const headerSubtitle = selectedThreadProject?.title ?? "";
   const terminalToolbarActions = useMemo<ReadonlyArray<TerminalToolbarAction>>(() => {
     const modifierActions: ReadonlyArray<TerminalToolbarAction> =
@@ -675,6 +683,9 @@ function ThreadTerminal(props: {
       ? !isAccessoryDismissed &&
         (!SHOWCASE_ENABLED || keyboardFocusRequest > 0 || isKeyboardVisible)
       : !SHOWCASE_ENABLED;
+  // Android reports a floating or hardware keyboard as visible at height 0. The accessory then
+  // rests above the navigation bar, as the composer does.
+  const accessoryRestInset = useUnadjustedBottomInset();
   const terminalBottomInset =
     (isKeyboardVisible ? keyboardHeight : 0) + (isAccessoryVisible ? TERMINAL_ACCESSORY_HEIGHT : 0);
 
@@ -813,18 +824,15 @@ function ThreadTerminal(props: {
     });
   };
 
-  const allocateTerminalId = useCallback(
-    () =>
-      nextOpenTerminalId({
-        listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
-        activeRouteTerminalId: terminalId,
-        ...(knownSessions === null ||
-        !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
-          ? { uniqueSuffix: uuidv4() }
-          : {}),
-      }),
-    [knownSessions, selectedThread.environmentId, terminalId, terminalMenuSessions],
-  );
+  const allocateTerminalId = () =>
+    nextOpenTerminalId({
+      listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
+      activeRouteTerminalId: terminalId,
+      ...(knownSessions === null ||
+      !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
+        ? { uniqueSuffix: uuidv4() }
+        : {}),
+    });
 
   const handleOpenNewTerminal = () => {
     if (!readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope)) {
@@ -840,75 +848,57 @@ function ThreadTerminal(props: {
     );
   };
 
-  const workspaceFolders = useMemo(
-    () =>
-      selectedThreadProject && selectedThread && selectedThreadDetail
-        ? resolveThreadWorkspace({
-            project: selectedThreadProject,
-            thread: selectedThreadDetail.projection.thread,
-          }).folders
-        : [],
-    [selectedThread, selectedThreadDetail, selectedThreadProject],
-  );
-  const handleOpenTerminalHere = useCallback(
-    (folderPath: string) => {
-      if (
-        !selectedThread ||
-        !selectedThreadProject ||
-        !readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope)
-      )
-        return;
-      const thread = selectedThreadDetail?.projection.thread ?? selectedThread;
-      try {
-        const location = resolveTerminalOpenLocation({
-          terminalLocation: null,
-          activeSessionLocation: null,
-          workspaceRoot: selectedThreadProject.workspaceRoot,
-          threadShellWorktreePath: selectedThread.worktreePath,
-          threadDetailWorktreePath: selectedThreadDetailWorktreePath,
-          thread,
-          folderPath,
-        });
-        const nextId = allocateTerminalId();
-        stagePendingTerminalLaunch({
-          target: {
-            environmentId: selectedThread.environmentId,
-            threadId: selectedThread.id,
-            terminalId: nextId,
-          },
-          launch: {
-            ...location,
-            env: projectScriptRuntimeEnv({
-              project: { cwd: selectedThreadProject.workspaceRoot },
-              thread,
-              folderPath,
-            }),
-          },
-        });
-        navigation.dispatch(
-          StackActions.replace("ThreadTerminal", {
-            environmentId: String(selectedThread.environmentId),
-            threadId: String(selectedThread.id),
-            terminalId: nextId,
-          }),
-        );
-      } catch (error) {
-        Dialog.alert(
-          gt`Folder unavailable`,
-          error instanceof Error ? error.message : gt`Could not open the folder.`,
-        );
-      }
-    },
-    [
-      allocateTerminalId,
-      navigation,
-      selectedThread,
-      selectedThreadDetail,
-      selectedThreadDetailWorktreePath,
-      selectedThreadProject,
-      gt,
-    ],
-  );
+  const workspaceFolders =
+    selectedThreadProject && threadWorkspace
+      ? resolveThreadWorkspace({ project: selectedThreadProject, thread: threadWorkspace }).folders
+      : [];
+  const handleOpenTerminalHere = (folderPath: string) => {
+    if (
+      !selectedThreadProject ||
+      !readEnvironmentScope(selectedThread.environmentId, AuthTerminalOperateScope)
+    )
+      return;
+    const { workspaceRoot } = selectedThreadProject;
+    const launch = Result.try(() => ({
+      ...resolveTerminalOpenLocation({
+        terminalLocation: null,
+        activeSessionLocation: null,
+        workspaceRoot,
+        threadShellWorktreePath: selectedThread.worktreePath,
+        threadDetailWorktreePath: selectedThreadDetailWorktreePath,
+        thread: workspaceThread,
+        folderPath,
+      }),
+      env: projectScriptRuntimeEnv({
+        project: { cwd: workspaceRoot },
+        thread: workspaceThread,
+        folderPath,
+      }),
+    }));
+    if (Result.isFailure(launch)) {
+      Dialog.alert(
+        gt`Folder unavailable`,
+        launch.failure instanceof Error ? launch.failure.message : gt`Could not open the folder.`,
+      );
+      return;
+    }
+    const nextId = allocateTerminalId();
+    stagePendingTerminalLaunch({
+      target: {
+        environmentId: selectedThread.environmentId,
+        threadId: selectedThread.id,
+        terminalId: nextId,
+      },
+      launch: launch.success,
+    });
+    navigation.dispatch(
+      StackActions.replace("ThreadTerminal", {
+        environmentId: String(selectedThread.environmentId),
+        threadId: String(selectedThread.id),
+        terminalId: nextId,
+      }),
+    );
+  };
 
   const handleDecreaseFontSize = () => {
     setTerminalFontSize(stepTerminalFontSize(fontSize, -1));
@@ -1016,10 +1006,7 @@ function ThreadTerminal(props: {
           status: terminal.status,
           hasRunningSubprocess: terminal.hasRunningSubprocess,
         }}
-        workspaceRoot={threadPrimaryPath(
-          selectedThreadDetail?.projection.thread ?? selectedThread,
-          selectedThreadProject,
-        )}
+        workspaceRoot={threadPrimaryPath(workspaceThread, selectedThreadProject)}
         workspaceFolders={
           routeEnvironmentId &&
           serverConfigs.get(routeEnvironmentId)?.workspaceFileProjects === true
@@ -1045,7 +1032,7 @@ function ThreadTerminal(props: {
                 : terminalTheme.background,
             // Measured top reservation is zero when UIKit already inset the body or moved the bar.
             paddingTop: contentTopInset,
-            paddingBottom: Platform.OS === "android" && !isKeyboardVisible ? insets.bottom : 0,
+            paddingBottom: keyboardHeight === 0 ? accessoryRestInset : 0,
           }}
         >
           {!isEnvironmentReady ? (
@@ -1184,8 +1171,8 @@ function ThreadTerminal(props: {
               ) : null}
               {isAccessoryVisible ? (
                 <KeyboardStickyView
-                  style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
-                  offset={{ closed: 0, opened: 0 }}
+                  style={{ position: "absolute", bottom: accessoryRestInset, left: 0, right: 0 }}
+                  offset={{ closed: 0, opened: accessoryRestInset }}
                 >
                   <View
                     className="border-t"

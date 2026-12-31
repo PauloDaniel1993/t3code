@@ -1,5 +1,5 @@
 import { T, useGT, Var } from "gt-react";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";

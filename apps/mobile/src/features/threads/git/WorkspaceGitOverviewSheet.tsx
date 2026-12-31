@@ -1,13 +1,14 @@
 import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
-import type { ScopedThreadRef, VcsStatusResult } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import {
   workspaceActionOutcomeSummary,
   workspaceActionState,
 } from "@t3tools/client-runtime/state/vcs";
 import { threadPrimaryPath, type WorkspaceGitCheckout } from "@t3tools/shared/workspaceFolders";
 import { use, useMemo, useState } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { Alert, Pressable, View } from "react-native";
 import * as Cause from "effect/Cause";
 import { type M, msg, part, plural, select, T, useGT, useMessages } from "gt-react-native";

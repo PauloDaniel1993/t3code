@@ -1,7 +1,7 @@
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { environmentSession } from "../../state/session";
-import type { EnvironmentId, WorkspaceScope } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useGT, useMessages } from "gt-react-native";
@@ -16,6 +16,7 @@ import { useFileTreeEntries } from "./useFileTreeEntries";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
 import { WorkspaceFolderPicker } from "./WorkspaceFolderPicker";
 import { workspaceFileCacheKey } from "../../lib/workspaceFiles";
+import type { WorkspaceScope } from "@t3tools/contracts/project";
 
 export function ThreadFileNavigatorPane(props: {
   readonly cwd: string;

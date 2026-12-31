@@ -1,22 +1,27 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type {
-  EditorId,
-  ProjectId,
-  ResolvedKeybindingsConfig,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
-import { Suspense, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, Suspense, useRef, useState } from "react";
 
 import type { DraftId } from "../../composerDraftStore";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { getClientSettings } from "../../hooks/useSettings";
+import { resolveShortcutCommand } from "../../keybindings";
 import { lazyPanel } from "../../lib/lazyPanel";
-import { useOwnerWindow } from "../../lib/ownerWindow";
-import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+import { FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
+import { isMacPlatform } from "../../lib/utils";
+import {
+  nextFileRevealRequestId,
+  rightPanelHostRef,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import {
@@ -26,6 +31,7 @@ import {
 } from "../chat/ChatOverlayHosts";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { isCodeSearchEscape } from "./fileEditorDismissal";
 import { FileLinkOpenerContext } from "./fileLinkOpener";
 import {
   isMarkdownPreviewFile,
@@ -45,7 +51,6 @@ interface FilePreviewRequest {
 }
 
 const filePreviewDialogAtom = makeThreadOverlayAtom<FilePreviewRequest>("file-preview-dialog");
-let lastRevealRequestId = 0;
 
 interface Opener {
   readonly element: Element | null;
@@ -75,6 +80,25 @@ function refocusOpener({ element, focusVisible }: Opener): false {
   return false;
 }
 
+/** Focus starts on the header, and only a key press opens the code's search, so pass it on. */
+export function passFindToCode(
+  { target, currentTarget, nativeEvent }: ReactKeyboardEvent<HTMLElement>,
+  keybindings: ResolvedKeybindingsConfig,
+) {
+  const viewer = currentTarget.querySelector("diffs-container");
+  const code = viewer?.shadowRoot?.querySelector("[data-content]");
+  if (!code || !isElementOfAnyWindow(target) || !currentTarget.contains(target)) return;
+  if (viewer?.contains(target) || nativeEvent.defaultPrevented) return;
+  const context = { previewFocus: true };
+  if (resolveShortcutCommand(nativeEvent, keybindings, { context }) !== "preview.find") return;
+  // The code answers only its own Find key. The marker keeps app shortcuts on that key from it.
+  const mod = isMacPlatform(navigator.platform) ? "metaKey" : "ctrlKey";
+  const find = { key: "f", [mod]: true, cancelable: true, composed: true };
+  viewer?.setAttribute("data-keybinding-capture", "");
+  if (!code.dispatchEvent(new KeyboardEvent("keydown", find))) nativeEvent.preventDefault();
+  viewer?.removeAttribute("data-keybinding-capture");
+}
+
 /** Opens a file link where the user chose: in a dialog over the chat, or in the side panel. */
 export function openFileLinkFromChat(
   threadRef: ScopedThreadRef,
@@ -97,7 +121,28 @@ export function openFileLinkFromChat(
   panels.markUserAction(hostRef);
   appAtomRegistry.set(filePreviewDialogAtom, {
     threadKey: scopedThreadKey(hostRef),
-    value: { relativePath, line, folderPath, revealRequestId: ++lastRevealRequestId },
+    value: { relativePath, line, folderPath, revealRequestId: nextFileRevealRequestId() },
+  });
+}
+
+function settleDialogFileReveal(
+  threadKey: string,
+  relativePath: string,
+  revealRequestId: number,
+): void {
+  const entry = appAtomRegistry.get(filePreviewDialogAtom);
+  if (
+    entry === null ||
+    entry.threadKey !== threadKey ||
+    entry.value.relativePath !== relativePath ||
+    entry.value.line === undefined ||
+    entry.value.revealRequestId !== revealRequestId
+  ) {
+    return;
+  }
+  appAtomRegistry.set(filePreviewDialogAtom, {
+    threadKey: entry.threadKey,
+    value: { ...entry.value, line: undefined },
   });
 }
 
@@ -121,7 +166,6 @@ useRightPanelStore.subscribe((state, previous) => {
 
 export function FilePreviewDialogHost(props: {
   readonly threadRef: ScopedThreadRef;
-  /** Shown without the thread's side panel, as in a workflow run, so the panel needs its page. */
   readonly panelOnThreadPage: boolean;
   readonly workspaceRoot: string | undefined;
   readonly workspace?: WorkspaceFileContext | undefined;
@@ -137,14 +181,20 @@ export function FilePreviewDialogHost(props: {
 }) {
   const { threadRef, workspaceRoot, workspace, workspaceRequired, projectName } = props;
   const gt = useGT();
-  const file = useThreadOverlay(filePreviewDialogAtom, scopedThreadKey(threadRef));
+  const threadKey = scopedThreadKey(threadRef);
+  const file = useThreadOverlay(filePreviewDialogAtom, threadKey);
+  const navigate = useNavigate();
   const open = file !== null && workspaceRoot !== undefined && projectName !== null;
   const [openedFile, setOpenedFile] = useState<{
-    readonly request: FilePreviewRequest;
+    readonly revealRequestId: number;
     readonly path: string;
     readonly scope: WorkspaceFileContext["scope"] | undefined;
   } | null>(null);
-  if (open && file !== openedFile?.request && (!workspaceRequired || workspace !== undefined)) {
+  if (
+    open &&
+    file.revealRequestId !== openedFile?.revealRequestId &&
+    (!workspaceRequired || workspace !== undefined)
+  ) {
     const reference = workspaceFileOpenReference(
       workspace,
       file.relativePath,
@@ -152,13 +202,14 @@ export function FilePreviewDialogHost(props: {
       file.folderPath,
     );
     setOpenedFile({
-      request: file,
+      revealRequestId: file.revealRequestId,
       path: reference?.canonicalPath ?? file.relativePath,
       scope: reference?.scope ?? workspace?.scope,
     });
   }
   // Revalidate the original pin when the host's workspace changes.
-  const pinned = file === openedFile?.request ? openedFile : null;
+  const pinned =
+    file !== null && file.revealRequestId === openedFile?.revealRequestId ? openedFile : null;
   const relativePath = pinned?.path ?? file?.relativePath ?? "";
   const scope = pinned?.scope;
   const folderPath = scope?.folderPath ?? file?.folderPath;
@@ -181,17 +232,23 @@ export function FilePreviewDialogHost(props: {
     setWasOpen(open);
     if (open) setOpener(readOpener(doc));
   }
-  const navigate = useNavigate();
-  const openPanelFile = (relativePath: string, line?: number, folderPath?: string) => {
-    useRightPanelStore.getState().openFile(threadRef, relativePath, line, undefined, folderPath);
+  const savePosition = useRef<(() => void) | null>(null);
+  const openPanelFile = (
+    path: string,
+    line?: number,
+    targetFolderPath?: string,
+    revealRequestId?: number,
+  ) => {
+    useRightPanelStore
+      .getState()
+      .openFile(threadRef, path, line, "kept", targetFolderPath, revealRequestId);
     if (props.panelOnThreadPage) {
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(threadRef),
-      });
+      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
     }
   };
-  const openInPanel = (relativePath: string, line: number | undefined, folderPath?: string) => {
+  const openInPanel = () => {
+    if (!file) return;
+    const { line, revealRequestId } = file;
     // The panel remembers its own Markdown view; keep the one being read.
     if (line === undefined && isMarkdownPreviewFile(relativePath)) {
       writeLocalStorageValue(
@@ -201,19 +258,26 @@ export function FilePreviewDialogHost(props: {
         Schema.Boolean,
       );
     }
-    openPanelFile(relativePath, line, folderPath);
+    // The panel can mount before the dialog unmounts. Move the same reveal with its position.
+    savePosition.current?.();
+    openPanelFile(relativePath, line, folderPath, revealRequestId);
   };
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
+        if (eventDetails.reason === "escape-key" && isCodeSearchEscape(eventDetails.event))
+          return eventDetails.cancel();
+        savePosition.current?.();
         // A link clicked in the dialog may still be looking up its file; it must not reopen this.
         useRightPanelStore.getState().markUserAction(threadRef);
         closeThreadOverlay(filePreviewDialogAtom);
       }}
     >
       <DialogPopup
+        id={open ? FILE_PREVIEW_DIALOG_ID : undefined}
+        onKeyDown={(event) => passFindToCode(event, props.keybindings)}
         className="h-[min(85dvh,56rem)] max-w-5xl overflow-hidden"
         closeButtonSize="icon-xs"
         finalFocus={() => refocusOpener(opener)}
@@ -228,11 +292,7 @@ export function FilePreviewDialogHost(props: {
             ) : (
               <>
                 <div className="flex shrink-0 justify-end py-2 pe-10">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => openInPanel(relativePath, file.line, folderPath)}
-                  >
+                  <Button variant="ghost" size="xs" onClick={openInPanel}>
                     <PanelRightIcon />
                     <T>Open in panel</T>
                   </Button>
@@ -241,6 +301,7 @@ export function FilePreviewDialogHost(props: {
                   <Suspense fallback={null}>
                     <FilePreviewPanel
                       dialog
+                      savePosition={savePosition}
                       environmentId={threadRef.environmentId}
                       cwd={workspaceRoot}
                       workspace={workspace}
@@ -255,6 +316,9 @@ export function FilePreviewDialogHost(props: {
                       relativePath={relativePath}
                       revealLine={file.line ?? null}
                       revealRequestId={file.revealRequestId}
+                      onSettleReveal={(_path, revealRequestId) =>
+                        settleDialogFileReveal(threadKey, file.relativePath, revealRequestId)
+                      }
                       onOpenFile={(path, _tabMode, targetFolderPath) =>
                         openFileLinkFromChat(threadRef, path, undefined, targetFolderPath)
                       }

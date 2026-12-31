@@ -1,16 +1,17 @@
 import {
   CheckpointId,
   CheckpointScopeId,
+  ProviderThreadId,
+  ThreadId,
   type CommandId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
-  type OrchestrationV2DomainEvent,
-  ProviderThreadId,
   repositoryRewindCheckpoint,
-  ThreadId,
-  VcsProcessExitError,
-} from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,7 @@ import * as Schema from "effect/Schema";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
 import type * as ServerSettings from "../serverSettings.ts";
+import { addSavedCheckout } from "../workspace/restoreMissingWorktree.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
   withCheckpointRestoreReservation,
@@ -30,7 +32,11 @@ import {
 } from "../workspace/workspaceLease.ts";
 import { makeCheckoutLeaseKeys } from "./checkoutLease.ts";
 import { makeManagedWorktreeRecreation } from "./managedWorktreeRecreation.ts";
-import { makeRecreateMissingWorktrees } from "./WorktreeSetService.ts";
+import {
+  creationOrder,
+  makeRecreateMissingWorktrees,
+  WorktreeRecreateError,
+} from "./WorktreeSetService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   restoreIsolationRefusal,
@@ -40,7 +46,11 @@ import {
   fileRestoreRefusalReason,
 } from "./CheckpointRestoreSafety.ts";
 import { checkpointRestoreParts } from "./CheckpointScopeParts.ts";
-import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
+import {
+  CheckpointRestoreError,
+  CheckpointServiceV2,
+  type FileRestoreRefusal,
+} from "./CheckpointService.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -54,6 +64,7 @@ import {
   RuntimePolicyV2,
 } from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as Cause from "effect/Cause";
 
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
@@ -152,6 +163,7 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly restoreFiles?: boolean;
     /** The rewind command: names the request when repositories are reported as left unrestored. */
     readonly requestId?: CommandId;
+    readonly requestedAt?: DateTime.Utc;
   }) => Effect.Effect<void, CheckpointRollbackExecutionError>;
 }
 
@@ -237,9 +249,13 @@ export const layer: Layer.Layer<
       readonly scopeId: CheckpointScopeId;
       readonly restoreFiles?: boolean;
       readonly requestId?: CommandId;
+      readonly requestedAt?: DateTime.Utc;
     }) {
       // Keep leftovers until the provider opens successfully, including if it reconciles mid-rewind.
       const setAside: Array<{ readonly worktreePath: string; readonly aside: string }> = [];
+      const restoredHeads: Array<
+        Parameters<typeof gitWorkflow.forgetWorktreeHead>[0] & { readonly worktreePath: string }
+      > = [];
       // Move ignored files back into every recreated checkout. A failed move keeps its backup.
       const finishSetAside = (restore: boolean) =>
         Effect.forEach(
@@ -262,7 +278,17 @@ export const layer: Layer.Layer<
             ),
           { discard: true },
         );
-      yield* Effect.addFinalizer(() => finishSetAside(true));
+      yield* Effect.addFinalizer(() =>
+        Effect.gen(function* () {
+          const replaced = new Set(setAside.map(({ worktreePath }) => worktreePath));
+          yield* finishSetAside(true);
+          yield* Effect.forEach(
+            restoredHeads.filter(({ worktreePath }) => !replaced.has(worktreePath)),
+            ({ cwd, saved }) => gitWorkflow.forgetWorktreeHead({ cwd, saved }),
+            { discard: true },
+          ).pipe(Effect.ignore({ log: true }));
+        }),
+      );
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
       if (context.thread.deletedAt !== null) return;
       const invalidTarget = () =>
@@ -327,6 +353,33 @@ export const layer: Layer.Layer<
           checkpointId: input.checkpointId,
           detail: fileRestoreRefusalMessage({ reason: "shared", folders: [] }),
         });
+      const refuseFileRestore = (refusal: FileRestoreRefusal) => {
+        const rewound = runsToRollback.length === 0;
+        return new CheckpointRollbackExecutionError({
+          reason: rewound ? "files-not-restored" : "file-restore-refused",
+          threadId: input.threadId,
+          providerThreadId: input.providerThreadId,
+          checkpointId: input.checkpointId,
+          detail: rewound
+            ? `The conversation was rewound, but its files weren't restored. ${fileRestoreRefusalReason(refusal)}`
+            : fileRestoreRefusalMessage(refusal),
+        });
+      };
+      const parts = checkpointRestoreParts(scope, checkpoint);
+      const partTargets = parts.flatMap((part) =>
+        part.ref === null
+          ? []
+          : [
+              {
+                scope: { id: scope.id, cwd: part.cwd },
+                checkpoint: {
+                  ordinalWithinScope: checkpoint.ordinalWithinScope,
+                  ref: part.ref,
+                  status: part.status,
+                },
+              },
+            ],
+      );
       if (foreignTaskFolder && restoreFiles) return yield* sharedWorkspace();
 
       const expectedDriver = providerThread.nativeThreadRef?.driver ?? providerThread.driver;
@@ -338,6 +391,30 @@ export const layer: Layer.Layer<
           expectedDriver,
         }),
       );
+      const trySavedCheckout = Effect.fnUntraced(function* (checkout: {
+        readonly cwd: string;
+        readonly worktreePath: string;
+        readonly branch: string;
+      }) {
+        const { cwd, worktreePath, branch } = checkout;
+        yield* gitWorkflow.pruneWorktrees({ cwd, path: worktreePath, branch });
+        const saved = yield* addSavedCheckout(gitWorkflow, checkout, {
+          refreshIndexBeforeReturning: true,
+        });
+        if (saved === null) return false;
+        restoredHeads.push({ cwd, saved, worktreePath });
+        return true;
+      });
+      const recreateCheckout = Effect.fnUntraced(function* (
+        checkout: Parameters<typeof trySavedCheckout>[0],
+      ) {
+        if (yield* trySavedCheckout(checkout)) return;
+        const { cwd, worktreePath: checkoutPath, branch: refName } = checkout;
+        yield* gitWorkflow.createWorktree(
+          { cwd, refName, path: checkoutPath },
+          { refreshIndexBeforeReturning: true },
+        );
+      });
 
       const intermediateBaseline = isIntermediateCheckpointBaseline(checkpoint);
       const rewindHandoff = context.rewindHandoff;
@@ -345,8 +422,9 @@ export const layer: Layer.Layer<
         return yield* invalidTarget();
       }
       const targetOrdinal = checkpoint.appRunOrdinal ?? checkpoint.ordinalWithinScope;
+      const endsKeptWork = restoreFiles && providerThread.rollbackKeptBackgroundWork === true;
       let rollbackTarget: ProviderAdapter.ProviderAdapterRollbackTarget | undefined;
-      if (runsToRollback.length === 0) {
+      if (runsToRollback.length === 0 && !endsKeptWork) {
         rollbackTarget = undefined;
       } else if (targetOrdinal === 0 || intermediateBaseline) {
         rollbackTarget = {
@@ -403,19 +481,8 @@ export const layer: Layer.Layer<
             taskFolder,
             branch,
             projectCommands: TaskFolders.projectCommandsForLink(context.thread.linkOrigin),
-            recreate: (checkout) =>
-              gitWorkflow.pruneWorktrees({ cwd: checkout.repositoryPath }).pipe(
-                Effect.andThen(
-                  gitWorkflow.createWorktree(
-                    {
-                      cwd: checkout.repositoryPath,
-                      refName: branch,
-                      path: checkout.worktreePath,
-                    },
-                    { refreshIndexBeforeReturning: true },
-                  ),
-                ),
-              ),
+            recreate: ({ repositoryPath, worktreePath: checkoutPath }) =>
+              recreateCheckout({ cwd: repositoryPath, worktreePath: checkoutPath, branch }),
           });
           // A layout command can change where a repository path resolves.
           if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
@@ -466,29 +533,41 @@ export const layer: Layer.Layer<
               : Effect.succeed(false),
           );
           if (Option.isSome(nestedCheckout)) return yield* invalidTarget();
-          const refusal = yield* restoreIsolationRefusal(
-            context.thread,
-            checkpointRestoreParts(scope, checkpoint),
-            {
-              fileSystem,
-              projections,
-              projects,
-              path,
-            },
-          );
-          if (refusal !== undefined)
-            return yield* new CheckpointRollbackExecutionError({
-              reason: "file-restore-refused",
-              threadId: input.threadId,
-              providerThreadId: input.providerThreadId,
-              checkpointId: input.checkpointId,
-              detail: fileRestoreRefusalMessage(refusal),
-            });
         }
         const missing = yield* Effect.filter(managedPaths, (location) =>
           fileSystem.exists(location).pipe(Effect.map((exists) => !exists)),
         );
         if (leftovers.length > 0 || missing.length > 0) {
+          if (restoreFiles) {
+            const refusal = yield* restoreIsolationRefusal(context.thread, parts, {
+              fileSystem,
+              projections,
+              projects,
+              path,
+            });
+            if (refusal !== undefined) return yield* refuseFileRestore(refusal);
+            if (checkpoint.parts !== undefined && context.thread.worktrees !== undefined) {
+              const rebuilding = new Set([...leftoverPaths, ...missing]);
+              const sourceByWorktree = new Map(
+                context.thread.worktrees.map((member) => [member.path, member.repositoryRoot]),
+              );
+              const preflight = yield* checkpoints.preflightRestore({
+                scope,
+                checkpoint: {
+                  ...checkpoint,
+                  parts: parts.map((part) =>
+                    rebuilding.has(part.cwd)
+                      ? { ...part, cwd: sourceByWorktree.get(part.cwd) ?? part.cwd }
+                      : part,
+                  ),
+                },
+              });
+              if (preflight !== undefined) return yield* refuseFileRestore(preflight);
+              yield* checkpoints.validateRestore({
+                targets: partTargets.filter((target) => !rebuilding.has(target.scope.cwd)),
+              });
+            }
+          }
           yield* ensureProviderCanOpen;
           yield* Effect.uninterruptible(
             Effect.forEach(
@@ -513,7 +592,57 @@ export const layer: Layer.Layer<
               { discard: true },
             ),
           );
-          yield* recreateManagedWorktrees(context.thread, recreateMissing);
+          yield* recreateManagedWorktrees(context.thread, (managed) =>
+            Effect.gen(function* () {
+              const { projectId, workspaceFolders, worktreePath, branch } = managed;
+              if (managed.worktrees === undefined) {
+                if (
+                  worktreePath === null ||
+                  branch === null ||
+                  (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true)))
+                )
+                  return;
+                const cwd =
+                  workspaceFolders?.[0]?.path ??
+                  Option.getOrUndefined(
+                    yield* projects.get(projectId).pipe(Effect.orElseSucceed(Option.none)),
+                  )?.workspaceRoot;
+                if (
+                  cwd === undefined ||
+                  !(yield* trySavedCheckout({ cwd, worktreePath, branch }).pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new WorktreeRecreateError({
+                          threadId: input.threadId,
+                          path: worktreePath,
+                          cause,
+                        }),
+                    ),
+                  ))
+                )
+                  yield* recreateMissing(managed);
+                return;
+              }
+              for (const member of creationOrder(managed.worktrees)) {
+                const { repositoryRoot: cwd, path: worktreePath, branch } = member;
+                if (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true)))
+                  continue;
+                if (
+                  !(yield* trySavedCheckout({ cwd, worktreePath, branch }).pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new WorktreeRecreateError({
+                          threadId: input.threadId,
+                          path: worktreePath,
+                          cause,
+                        }),
+                    ),
+                  ))
+                )
+                  yield* recreateMissing({ ...managed, worktrees: [member] });
+              }
+            }),
+          );
         }
       }
       if (restoreFiles && taskFolder === null) {
@@ -525,28 +654,14 @@ export const layer: Layer.Layer<
           path,
           allowMissingWorktrees: false,
         });
-        if (refusal !== undefined) {
-          const rewound = runsToRollback.length === 0;
-          return yield* new CheckpointRollbackExecutionError({
-            reason: rewound ? "files-not-restored" : "file-restore-refused",
-            threadId: input.threadId,
-            providerThreadId: input.providerThreadId,
-            checkpointId: input.checkpointId,
-            detail: rewound
-              ? `The conversation was rewound, but its files weren't restored. ${fileRestoreRefusalReason(refusal)}`
-              : fileRestoreRefusalMessage(refusal),
-          });
-        }
+        if (refusal !== undefined) return yield* refuseFileRestore(refusal);
       }
       // Before the provider conversation changes: a rewind with nothing to restore is refused.
-      const readable =
-        restoreFiles && taskFolder !== null
-          ? yield* checkpoints.repositoryScopesIfReadable({
-              rootScope: scope,
-              projectId: context.thread.projectId,
-              worktreePath,
-            })
-          : [];
+      // Outside a task folder these are the worktree's submodules. They restore with the worktree,
+      // from its checkpoint: their own snapshots have gaps, and go when the worktree is removed.
+      const readable = restoreFiles
+        ? yield* checkpoints.repositoryScopesIfReadable({ ...context.thread, rootScope: scope })
+        : [];
       // Unknown repositories are not "none": the rewind would leave their changes unmentioned.
       if (readable === null) {
         return yield* new CheckpointRollbackExecutionError({
@@ -562,7 +677,8 @@ export const layer: Layer.Layer<
         repositories.length === 0
           ? []
           : (yield* projections.getCheckpointContext(input.threadId)).checkpoints;
-      const repositoryTargets = repositories.flatMap((repository) => {
+      const ownTargets = taskFolder === null ? [] : repositories;
+      const repositoryTargets = ownTargets.flatMap((repository) => {
         const target = repositoryRewindCheckpoint(
           recorded.filter((candidate) => candidate.scopeId === repository.id),
           targetOrdinal,
@@ -570,7 +686,7 @@ export const layer: Layer.Layer<
         return target === null ? [] : [{ scope: repository, checkpoint: target }];
       });
       // Changed by a discarded run, with no snapshot of how it was before: left as it is.
-      const unrestorable = repositories.filter(
+      const changedWithoutTarget = repositories.filter(
         (repository) =>
           !repositoryTargets.some((target) => target.scope.id === repository.id) &&
           recorded.some(
@@ -580,6 +696,15 @@ export const layer: Layer.Layer<
               candidate.status !== "stale" &&
               (candidate.status === "ready" || candidate.runId !== null),
           ),
+      );
+      const restoredWithWorktree =
+        taskFolder !== null
+          ? []
+          : yield* Effect.filter(changedWithoutTarget, (submodule) =>
+              checkpoints.hasSnapshot({ cwd: submodule.cwd, checkpointRef: checkpoint.ref }),
+            );
+      const unrestorable = changedWithoutTarget.filter(
+        (repository) => !restoredWithWorktree.includes(repository),
       );
       if (unrestorable.length > 0) {
         yield* Effect.logWarning("Edit from here cannot restore repositories without a snapshot", {
@@ -591,69 +716,72 @@ export const layer: Layer.Layer<
         ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
         ...repositoryTargets,
       ];
-      if (restoreFiles && taskFolder !== null && restoreTargets.length === 0)
-        return yield* invalidTarget();
-
-      if (restoreFiles && taskFolder !== null) {
-        for (const target of restoreTargets) {
-          const refusal = yield* checkpoints.preflightRestore(target);
-          if (refusal !== undefined) {
-            return yield* new CheckpointRollbackExecutionError({
-              reason: "unexpected-failure",
-              threadId: input.threadId,
-              providerThreadId: input.providerThreadId,
-              checkpointId: input.checkpointId,
-              cause: fileRestoreRefusalReason(refusal),
-            });
-          }
-        }
+      if (restoreFiles) {
+        const targets = checkpoint.parts === undefined ? restoreTargets : partTargets;
+        if (targets.length === 0) return yield* invalidTarget();
+        yield* checkpoints.validateRestore({
+          targets: [
+            ...targets,
+            ...restoredWithWorktree.map((submodule) => ({ scope: submodule, checkpoint })),
+          ],
+        });
       }
       let snapshot = { providerThread };
-      // A retry after the conversation commit only restores files; it must not rewind again.
+      // A file-only retry can still stop work an earlier conversation rewind kept.
       if (rollbackTarget !== undefined) {
         const modelSelection = context.thread.modelSelection;
-        const folderScope = yield* runtimePolicy.resolve({
-          thread: context.thread,
-          modelSelection,
-          unavailableFolderPaths: yield* probeUnavailableFolderPaths(context.thread).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-          ),
-        });
-        const folderAccess = yield* Effect.result(
-          runtimePolicy.requireWorkspaceFolderAccess({
+        const existingSession = context.providerSession;
+        const nonTruncatingProvider =
+          existingSession?.capabilities.threads.canRollbackThread === true &&
+          existingSession.capabilities.checkpointing.providerCanRollbackConversation === false;
+        let session: ProviderAdapter.ProviderAdapterSessionRuntime | undefined;
+        if (nonTruncatingProvider) {
+          yield* ensureProviderCanOpen;
+          session = Option.getOrUndefined(yield* sessions.get(providerSessionId));
+        } else {
+          const folderScope = yield* runtimePolicy.resolve({
+            thread: context.thread,
+            modelSelection,
+            unavailableFolderPaths: yield* probeUnavailableFolderPaths(context.thread).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
+          });
+          const folderAccess = yield* Effect.result(
+            runtimePolicy.requireWorkspaceFolderAccess({
+              threadId: input.threadId,
+              providerInstanceId: modelSelection.instanceId,
+              scope: folderScope,
+            }),
+          );
+          session = yield* sessions.open({
             threadId: input.threadId,
-            providerInstanceId: modelSelection.instanceId,
-            scope: folderScope,
-          }),
-        );
-        const session = yield* sessions.open({
-          threadId: input.threadId,
-          providerSessionId: providerThread.providerSessionId,
-          modelSelection,
-          expectedDriver,
-          runtimePolicy:
-            folderAccess._tag === "Success"
-              ? folderScope
+            providerSessionId: providerThread.providerSessionId,
+            modelSelection,
+            expectedDriver,
+            runtimePolicy:
+              folderAccess._tag === "Success"
+                ? folderScope
+                : {
+                    ...folderScope,
+                    additionalDirectories: [],
+                    ...(folderScope.workspace === undefined
+                      ? {}
+                      : { workspace: { ...folderScope.workspace, extraRoots: [] } }),
+                  },
+            ...(context.providerSession === undefined
+              ? {}
+              : { resumeFromSession: context.providerSession }),
+            ...(providerThread.nativeThreadRef?.nativeId == null
+              ? {}
+              : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
+            ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+              ? {}
               : {
-                  ...folderScope,
-                  additionalDirectories: [],
-                  ...(folderScope.workspace === undefined
-                    ? {}
-                    : { workspace: { ...folderScope.workspace, extraRoots: [] } }),
-                },
-          ...(context.providerSession === undefined
-            ? {}
-            : { resumeFromSession: context.providerSession }),
-          ...(providerThread.nativeThreadRef?.nativeId == null
-            ? {}
-            : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-            ? {}
-            : {
-                initialProviderItemIdentityVersion:
-                  providerThread.nativeMetadata.itemIdentityVersion,
-              }),
-        });
+                  initialProviderItemIdentityVersion:
+                    providerThread.nativeMetadata.itemIdentityVersion,
+                }),
+          });
+        }
         yield* finishSetAside(false);
         const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
         const providerThreadTurns = context.providerTurns.filter(
@@ -665,11 +793,26 @@ export const layer: Layer.Layer<
         const providerNeverStarted =
           providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
         if (!providerNeverStarted) {
-          snapshot = yield* session.rollbackThread({
-            providerThread,
-            target: rollbackTarget,
-            providerThreadTurns,
-          });
+          if (session === undefined) {
+            const { deliveredInstructions: _discarded, ...nativeMetadata } =
+              providerThread.nativeMetadata ?? {};
+            snapshot = {
+              providerThread: {
+                ...providerThread,
+                nativeThreadRef: null,
+                nativeConversationHeadRef: null,
+                ...(providerThread.nativeMetadata === null ? {} : { nativeMetadata }),
+                status: "not_loaded",
+              },
+            };
+          } else {
+            snapshot = yield* session.rollbackThread({
+              providerThread,
+              target: rollbackTarget,
+              providerThreadTurns,
+              restoreFiles,
+            });
+          }
         }
       } else {
         yield* finishSetAside(false);
@@ -859,8 +1002,18 @@ export const layer: Layer.Layer<
         }
         const restore =
           checkpoint.parts !== undefined
-            ? checkpoints.restoreParts({ scope, checkpoint })
-            : checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
+            ? checkpoints.restoreParts({
+                scope,
+                checkpoint,
+                ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
+                ...(input.requestedAt === undefined ? {} : { requestedAt: input.requestedAt }),
+              })
+            : checkpoints.restore({
+                targets: restoreTargets,
+                scopes: [scope, ...ownTargets],
+                ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
+                ...(input.requestedAt === undefined ? {} : { requestedAt: input.requestedAt }),
+              });
         yield* restore.pipe(
           Effect.catchTags({
             CheckpointRestoreError: (error) =>

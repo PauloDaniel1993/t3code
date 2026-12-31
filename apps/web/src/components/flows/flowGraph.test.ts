@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import type { FlowDefinition } from "@t3tools/contracts";
+import type { FlowDefinition } from "@t3tools/contracts/flowDefinition";
 import {
   fitFrames,
   flowGraph,

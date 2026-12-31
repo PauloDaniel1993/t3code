@@ -1,4 +1,5 @@
-import { KIMI_DEFAULT_MODEL, type KimiSettings } from "@t3tools/contracts";
+import { KIMI_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { KimiSettings } from "@t3tools/contracts/settings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
