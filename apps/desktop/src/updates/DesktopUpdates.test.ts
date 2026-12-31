@@ -1036,6 +1036,31 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect("offers an update built on this machine without starting the build", () => {
+    const harness = makeHarness({
+      localIdentity: true,
+      buildsLocally: true,
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("15 seconds");
+        const offered = yield* updates.getState;
+        assert.equal(offered.status, "available");
+        assert.isTrue(offered.buildsLocally);
+        assert.equal(harness.downloadCount(), 0);
+
+        const result = yield* updates.download;
+        assert.isTrue(result.completed);
+        assert.equal(result.state.downloadedVersion, "1.2.4");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("a fork build keeps running when its database cannot be backed up", () => {
     const harness = makeHarness({
       localIdentity: true,

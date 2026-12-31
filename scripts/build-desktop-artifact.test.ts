@@ -552,6 +552,40 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("signs the fork's Mac app with its own certificate only when one is given", () =>
+    Effect.gen(function* () {
+      const macConfig = (localIdentity: boolean, certificate?: string) =>
+        createBuildConfig(
+          "mac",
+          "dmg",
+          "0.0.33",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "arm64",
+          localIdentity,
+        ).pipe(
+          Effect.map((config) => config.mac as Record<string, unknown>),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: certificate ? { T3CODE_MAC_SELF_SIGNED_CERTIFICATE: certificate } : {},
+              }),
+            ),
+          ),
+        );
+
+      const signed = yield* macConfig(true, "ABC123");
+      assert.equal(signed.identity, "-");
+      assert.equal(signed.hardenedRuntime, false);
+      assert.match(String(signed.sign), /sign-macos-self-signed\.ts$/);
+      assert.isUndefined((yield* macConfig(true)).sign);
+      assert.isUndefined((yield* macConfig(false, "ABC123")).sign);
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel and identity", () =>
     Effect.gen(function* () {
       const appImageName = (version: string, localIdentity = false) =>
