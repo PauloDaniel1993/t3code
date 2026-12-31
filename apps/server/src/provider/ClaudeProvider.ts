@@ -652,7 +652,7 @@ const probeClaudeCapabilities = Effect.fn("ClaudeProvider.probeCapabilities")((
         { mode: 0o600 },
       );
     }
-    // The SDK's abort requests shutdown. Await its cleanup before releasing the settings file or cwd.
+    // The SDK waits about two seconds for the process to exit, so a stuck one can outlive these files.
     yield* Effect.addFinalizer(() => (closingInBackground ? Effect.void : closeProbe));
     const platform = yield* HostProcess.Platform;
     const spawnVia =
