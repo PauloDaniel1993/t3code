@@ -170,6 +170,13 @@ function retainProjectEnrichment(
   ) {
     retained = { ...next, repositoryIdentity: previous.repositoryIdentity };
   }
+  if (
+    next.trackedRepositories === undefined &&
+    previous?.trackedRepositories !== undefined &&
+    sameData(previous.trackedFolders, next.trackedFolders)
+  ) {
+    retained = { ...retained, trackedRepositories: previous.trackedRepositories };
+  }
   if (!next.workspaceFile || !previous?.workspaceFile) return retained;
   const priorFolders = new Map(previous.folders?.map((folder) => [folderKey(folder), folder]));
   return {
@@ -193,7 +200,7 @@ export interface MergeShellSnapshotOptions {
   /**
    * Metadata-only enrichment refresh: structure and sequence never change;
    * listed roots accept identity exactly (including null), and listed project
-   * ids accept current folder facts and workspace-file status.
+   * ids accept current folder facts, tracked repositories and workspace-file status.
    * Omit this options object for authoritative HTTP/initial WebSocket snapshots.
    */
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
@@ -231,6 +238,14 @@ export function mergeShellSnapshotProjects(
             enriched = { ...enriched, repositoryIdentity: candidate.repositoryIdentity };
           }
         }
+      }
+      if (
+        enrichedIdSet.has(project.id) &&
+        candidate.trackedRepositories !== undefined &&
+        sameData(project.trackedFolders, candidate.trackedFolders) &&
+        !sameData(project.trackedRepositories, candidate.trackedRepositories)
+      ) {
+        enriched = { ...enriched, trackedRepositories: candidate.trackedRepositories };
       }
       if (
         enrichedIdSet.has(project.id) &&

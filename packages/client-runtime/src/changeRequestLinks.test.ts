@@ -140,6 +140,70 @@ describe("resolvePullRequestPreviewTarget", () => {
   });
 });
 
+describe("a project of several Azure repositories", () => {
+  const environmentId = EnvironmentId.make("env-1");
+  // Azure never lends a project to another repository on its host.
+  const identity = (name: string): RepositoryIdentity => ({
+    canonicalKey: `dev.azure.com/acme/shop/_git/${name}`,
+    provider: SourceControlProviderKind.make("azure-devops"),
+    displayName: `acme/shop/_git/${name}`,
+    name,
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: `https://dev.azure.com/acme/shop/_git/${name}`,
+    },
+  });
+  const project = {
+    id: ProjectId.make("shop"),
+    environmentId,
+    repositoryIdentity: identity("web"),
+    trackedRepositories: [identity("api")],
+    folders: [{}, { vcs: { repositoryIdentity: identity("docs") } }, { vcs: null }],
+  };
+  const ownApi = {
+    id: ProjectId.make("own-api"),
+    environmentId,
+    repositoryIdentity: identity("api"),
+  };
+  const url = (name: string) => `https://dev.azure.com/acme/shop/_git/${name}/pullrequest/7`;
+  const open = (name: string, projects: ReadonlyArray<typeof project | typeof ownApi>) =>
+    resolveChangeRequestLinkTarget({
+      url: url(name),
+      projects,
+      configLoaded: () => true,
+      environmentId,
+      projectId: project.id,
+      lendHostProject: true,
+    })?.project.id;
+  const preview = (name: string) =>
+    resolvePullRequestPreviewTarget({
+      environmentId,
+      projects: [project],
+      pullRequestsEnabled: true,
+      url: url(name),
+      projectId: project.id,
+    })?.input;
+
+  it("opens and previews the pull requests of its root, tracked and workspace-file folders", () => {
+    for (const name of ["web", "api", "docs"]) {
+      expect(open(name, [project])).toBe(project.id);
+      expect(preview(name)).toMatchObject({ projectId: project.id, number: 7 });
+    }
+    expect(preview("web")?.repository).toBe("web");
+    expect(preview("api")?.repository).toBe("acme/shop/_git/api");
+  });
+
+  it("leaves a repository outside the project to the browser", () => {
+    expect(open("elsewhere", [project])).toBeUndefined();
+    expect(preview("elsewhere")).toBeUndefined();
+  });
+
+  it("prefers a project rooted in the repository", () => {
+    expect(open("api", [project, ownApi])).toBe(ownApi.id);
+  });
+});
+
 describe("projectChangeRequestUrl", () => {
   const identity = (provider: string): RepositoryIdentity => ({
     canonicalKey: "github.com/acme/default",
