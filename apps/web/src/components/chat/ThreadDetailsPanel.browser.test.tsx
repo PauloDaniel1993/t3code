@@ -1031,24 +1031,38 @@ it("says when the thread that holds a Doing task is not at work", async () => {
       }),
     ) as never,
   );
-  await using _screen = await render(
+  using _providers = vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(
+    Atom.make([
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        models: [{ slug: "gpt-5.5", name: "GPT-5.5" }],
+      },
+    ]) as never,
+  );
+  const listIn = (threadId: ThreadId) => (
     <RegistryContext.Provider value={appAtomRegistry}>
       <ThreadDetailsTodos
         environmentId={threadRef.environmentId}
         projectId={projectId}
-        threadId={threadRef.threadId}
+        threadId={threadId}
         composerTarget={threadRef}
         onComposerFocusRequest={() => {}}
         answeringQuestion={false}
         compact={false}
       />
-    </RegistryContext.Provider>,
+    </RegistryContext.Provider>
   );
+  await using screen = await render(listIn(threadRef.threadId));
   await expect.element(page.getByText("In this thread")).toBeVisible();
   await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
   // The turn ended or was stopped without completing the task: it is still this thread's.
   appAtomRegistry.set(running, false);
   await expect.element(page.getByText("· Idle")).toBeVisible();
+  // From another thread the link names the model: threads of one send share their title.
+  await screen.rerender(listIn(ThreadId.make("other")));
+  await expect.element(page.getByText("Codex · GPT-5.5")).toBeInTheDocument();
 });
 
 it("keeps each task's edit apart from the others, and the keyboard in the list", async () => {

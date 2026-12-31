@@ -408,7 +408,7 @@ it.effect("passes an item on to another thread that is still working on it", () 
       todoIds: [todo.id],
     });
     // One send to two models: both threads are live, and the first one's message has the item.
-    const messages = [carrier(threadA, "to a"), carrier(threadB, "to b")];
+    let messages = [carrier(threadA, "to a"), carrier(threadB, "to b")];
     const both: TodoThreadLinks.Threads<string> = {
       ...threads,
       liveIn: (projectId: ProjectId) => Effect.succeed(projectId === app ? [threadA, threadB] : []),
@@ -433,29 +433,34 @@ it.effect("passes an item on to another thread that is still working on it", () 
     yield* TodoThreadLinks.releaseGone({ ...both, projectOf: () => Effect.succeed(null) });
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
 
-    // The user stops the one that has it, which leaves the other at work. With none at work, a
-    // stopped thread keeps its item: the user may go on there.
-    const stopped = (threadId: ThreadId, messageId: string, at: DateTime.Utc, asked = both) =>
-      handle(
-        {
-          ...discardedRun(messageId, at, "interrupted"),
-          threadId,
-          payload: {
-            id: "run-1",
-            userMessageId: MessageId.make(messageId),
-            status: "interrupted",
-            startedAt: at,
-          },
-        },
-        asked,
-      );
-    yield* stopped(threadB, "to b", yield* tick);
+    // The one that has it ends its turn with the item open, or is stopped, while the other works.
+    const ended = Effect.fnUntraced(function* (messageId: string, how: string) {
+      const { threadId } = messages.find((message) => message.messageId === messageId)!;
+      messages = messages.filter((message) => message.messageId !== messageId);
+      const at = yield* tick;
+      const payload = { id: "run-1", userMessageId: messageId, status: how, startedAt: at };
+      yield* handle({ type: "run.updated", threadId, occurredAt: at, payload }, both);
+    });
+    // A thread that has more to do is still at work, also with a message that has no items.
+    messages.push({ ...carrier(threadB, "more"), todoIds: [] });
+    yield* ended("to b", "completed");
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    yield* ended("more", "completed");
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
-    yield* stopped(threadA, "to a", yield* tick, threads);
+    // With no other at work, a stopped thread keeps its item: the user may go on there. A model
+    // that failed to start and is tried again then takes it.
+    yield* ended("to a", "interrupted");
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    messages = [carrier(threadB, "retry")];
+    yield* handle(message("retry", threadB, [todo], yield* tick), both);
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    // A thread at work keeps it from one that asks later.
+    messages.push(carrier(threadA, "late"));
+    yield* handle(message("late", threadA, [todo], yield* tick), both);
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
 
     // With no other thread at work on it, it goes back to To do.
-    yield* handle({ type: "thread.deleted", threadId: threadA }, threads);
+    yield* handle({ type: "thread.deleted", threadId: threadB }, threads);
     assert.deepStrictEqual(yield* status, ["todo", undefined]);
   }).pipe(Effect.provide(layer())),
 );

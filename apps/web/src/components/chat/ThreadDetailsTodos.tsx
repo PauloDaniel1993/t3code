@@ -67,6 +67,7 @@ import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import {
@@ -75,6 +76,7 @@ import {
   TODO_REFUSAL_MESSAGES,
 } from "./composerMentionDrag";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const SECTIONS = [
@@ -101,6 +103,8 @@ const NO_TODOS = { todos: [], completedCount: 0 };
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
 const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
+const selectShellModel = (shell: EnvironmentThreadShell | null) =>
+  shell?.modelSelection.model ?? null;
 const selectShellIdle = (shell: EnvironmentThreadShell | null) =>
   shell !== null && !threadFollowsConnection(shell) && shell.remoteWorking !== true;
 
@@ -274,6 +278,7 @@ function TodoThreadLink(props: {
   const title = useAtomValue(shell, selectShellTitle);
   const idle = useAtomValue(shell, selectShellIdle);
   const instanceId = useAtomValue(shell, selectShellProvider);
+  const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
     (candidate) => candidate.instanceId === instanceId,
   );
@@ -300,33 +305,39 @@ function TodoThreadLink(props: {
       </span>
     ) : null;
   }
-  return (
+  const link = (
     <Link
       to="/$environmentId/$threadId"
       params={{ environmentId, threadId }}
       draggable={false}
       className={cn(className, "hover:text-foreground hover:underline")}
-    >
-      {/* The threads of one send to several models share their title, so this tells them apart. */}
-      {provider ? (
-        <>
-          <ProviderInstanceIcon
-            driverKind={provider.driver}
-            displayName={resolveProviderInstanceDisplayName(provider)}
-            acpRegistryIconUrl={provider.iconUrl}
-            className="z-auto"
-            iconClassName="size-3"
-          />
-          <span className="sr-only">{resolveProviderInstanceDisplayName(provider)}</span>
-        </>
+    />
+  );
+  const providerName = provider ? resolveProviderInstanceDisplayName(provider) : null;
+  const known = provider?.models.find((candidate) => candidate.slug === model);
+  const modelName = known ? getTriggerDisplayModelName(known, provider?.driver) : model;
+  // The threads of one send to several models share their title: the model tells them apart, also
+  // when both are of one provider.
+  const agent = [providerName, modelName].filter(Boolean).join(" · ");
+  return (
+    <SharedTooltipTrigger render={link} side="bottom" label={agent} disabled={agent === ""}>
+      {provider && providerName ? (
+        <ProviderInstanceIcon
+          driverKind={provider.driver}
+          displayName={providerName}
+          acpRegistryIconUrl={provider.iconUrl}
+          className="z-auto"
+          iconClassName="size-3"
+        />
       ) : (
         icon
       )}
+      <span className="sr-only">{agent}</span>
       <span className="min-w-0 truncate" dir={textDirection(title)}>
         {title}
       </span>
       {note}
-    </Link>
+    </SharedTooltipTrigger>
   );
 }
 
