@@ -38,6 +38,7 @@ const projects = new Map([
 ]);
 const threads: TodoThreadLinks.Threads<string> = {
   projectOf: (threadId) => Effect.succeed(projects.get(threadId) ?? null),
+  atWork: () => Effect.succeed(false),
   carrying: () => Effect.succeed([]),
   liveIn: () => Effect.succeed([]),
   runMessages: () => Effect.succeed([]),
@@ -409,11 +410,16 @@ it.effect("passes an item on to another thread that is still working on it", () 
     });
     // One send to two models: both threads are live, and the first one's message has the item.
     let messages = [carrier(threadA, "to a"), carrier(threadB, "to b")];
+    const background = new Set<ThreadId>();
     const both: TodoThreadLinks.Threads<string> = {
       ...threads,
       liveIn: (projectId: ProjectId) => Effect.succeed(projectId === app ? [threadA, threadB] : []),
       carrying: (threadId: ThreadId) =>
         Effect.succeed(messages.filter((message) => message.threadId === threadId)),
+      atWork: (threadId: ThreadId) =>
+        Effect.succeed(
+          background.has(threadId) || messages.some((message) => message.threadId === threadId),
+        ),
     };
     yield* sent("to a", threadA, [todo], yield* tick);
     yield* sent("to b", threadB, [todo], yield* tick);
@@ -441,11 +447,16 @@ it.effect("passes an item on to another thread that is still working on it", () 
       const payload = { id: "run-1", userMessageId: messageId, status: how, startedAt: at };
       yield* handle({ type: "run.updated", threadId, occurredAt: at, payload }, both);
     });
-    // A thread that has more to do is still at work, also with a message that has no items.
+    // A thread with a message to go or a subagent in the background is still at work.
     messages.push({ ...carrier(threadB, "more"), todoIds: [] });
     yield* ended("to b", "completed");
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    background.add(threadB);
     yield* ended("more", "completed");
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    background.delete(threadB);
+    messages.push({ ...carrier(threadB, "woken"), todoIds: [] });
+    yield* ended("woken", "completed");
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
     // With no other at work, a stopped thread keeps its item: the user may go on there. A model
     // that failed to start and is tried again then takes it.
@@ -602,6 +613,13 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
     );
     const redo = yield* todos.update({ ...edit, text: "Fix it all, and the header" });
     assert.deepStrictEqual([redo.status, redo.threadId], ["todo", undefined]);
+    // An edit that began on other words, on another device, does not undo the newer ones.
+    const stale = yield* todos
+      .update({ id: todo.id, text: "Fix it now", replaces: "Fix it all" })
+      .pipe(Effect.flip);
+    assert.include(stale.message, "reworded");
+    const fresh = { id: todo.id, text: "Fix it now", replaces: "Fix it all, and the header" };
+    assert.strictEqual((yield* todos.update(fresh)).text, "Fix it now");
     yield* todos.delete(todo.id);
     assert.deepStrictEqual((yield* todos.list({ projectId: app })).todos, []);
     const missing = yield* todos.update({ id: todo.id, text: "x" }).pipe(Effect.flip);

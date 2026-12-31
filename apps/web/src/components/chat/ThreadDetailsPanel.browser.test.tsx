@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   configLoaded: true,
   workspaceFile: undefined as string | undefined,
   configAtom: null as unknown,
+  providersAtom: null as unknown,
   hasServerThread: true,
   trackedFolders: [] as string[],
   statusAtom: null as unknown,
@@ -144,6 +145,11 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
+    providersIgnoringCheckedAtAtom: ((environmentId) =>
+      state.providersAtom ??
+      actual.providersIgnoringCheckedAtAtom(
+        environmentId,
+      )) as typeof actual.providersIgnoringCheckedAtAtom,
     serverEnvironment: {
       ...actual.serverEnvironment,
       configValueAtom: (() => state.configAtom) as never,
@@ -1031,16 +1037,11 @@ it("says when the thread that holds a Doing task is not at work", async () => {
       }),
     ) as never,
   );
-  using _providers = vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(
-    Atom.make([
-      {
-        instanceId: "codex",
-        driver: "codex",
-        displayName: "Codex",
-        models: [{ slug: "gpt-5.5", name: "GPT-5.5" }],
-      },
-    ]) as never,
-  );
+  const models = [{ slug: "gpt-5.5", name: "GPT-5.5" }];
+  state.providersAtom = Atom.make([
+    { instanceId: "codex", driver: "codex", displayName: "Codex", models },
+  ]);
+  onTestFinished(() => void (state.providersAtom = null));
   const listIn = (threadId: ThreadId) => (
     <RegistryContext.Provider value={appAtomRegistry}>
       <ThreadDetailsTodos
@@ -1199,6 +1200,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   expect(saved.at(-1)).toEqual({
     id: "todo:0",
     text: "Fix the sidebar and the header",
+    replaces: "Fix the sidebar",
     reopen: true,
   });
   saves[1]!();

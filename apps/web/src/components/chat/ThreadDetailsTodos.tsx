@@ -60,7 +60,7 @@ import {
   useTextFieldSpeech,
 } from "../../speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
@@ -279,8 +279,8 @@ function TodoThreadLink(props: {
   const idle = useAtomValue(shell, selectShellIdle);
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
-  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
-    (candidate) => candidate.instanceId === instanceId,
+  const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
+    providers.find((candidate) => candidate.instanceId === instanceId),
   );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
@@ -510,7 +510,8 @@ function TodoRow(props: {
             if (text === editingFrom.text || text === todo.text) return true;
             // An open task that was completed while it was reworded opens again on the server:
             // nobody did the new words.
-            const change = editingFrom.status === "done" ? { text } : { text, reopen: true };
+            const reopen = editingFrom.status === "done" ? {} : { reopen: true };
+            const change = { text, replaces: editingFrom.text, ...reopen };
             if (!(await commands.update(todo.id, change))) return false;
             // Shorter words may no longer need "Show less".
             setExpanded(false);

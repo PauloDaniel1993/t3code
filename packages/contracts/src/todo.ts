@@ -70,6 +70,8 @@ export type TodoAddInput = typeof TodoAddInput.Type;
 export const TodoUpdateInput = Schema.Struct({
   id: TodoId,
   text: Schema.optional(TodoText),
+  /** The words an edit began from: with others there now, it is refused instead of undoing them. */
+  replaces: Schema.optional(TodoText),
   /** `todo` also drops the item's thread. Only a message puts an item in Doing. */
   status: Schema.optional(Schema.Literals(["todo", "done"])),
   /**

@@ -7,8 +7,10 @@ import type { OrchestrationMessageContext } from "@t3tools/contracts/composerCon
 import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
@@ -55,10 +57,9 @@ const follows = (event: FollowedEvent): boolean => {
 export interface Threads<E> {
   /** Null for a thread that is gone, archived or continued on another machine. */
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
-  /**
-   * The thread's messages that are running or still waiting to run, with the items each carries.
-   * One without items is among them, so none at all means that the thread is not at work.
-   */
+  /** Whether it has a run that works or waits, or background work that outlives its run. */
+  readonly atWork: (threadId: ThreadId) => Effect.Effect<boolean, E>;
+  /** The thread's messages that are running or still waiting to run, with the items each carries. */
   readonly carrying: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
@@ -70,6 +71,13 @@ export interface Threads<E> {
     runId: RunId,
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
 }
+
+/** A thread only keeps an item from the others while it is at work. */
+export const isAtWork = (
+  thread: Pick<OrchestrationV2ThreadShell, "handoffBlocked" | "pendingBackgroundTasks"> | null,
+) =>
+  thread?.handoffBlocked === true ||
+  backgroundWorkHoldsCompletion(thread?.pendingBackgroundTasks ?? []);
 
 /** The items a message carries: only a record its text links reaches the agent. */
 const todoIdsOf = (message: {
@@ -140,7 +148,7 @@ const passOn = Effect.fnUntraced(function* <E>(
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
   const held = yield* todos.heldByThread(threadId);
-  if (held.length === 0 || (yield* threads.carrying(threadId)).length > 0) return;
+  if (held.length === 0 || (yield* threads.atWork(threadId))) return;
   const heirs = yield* carryingElsewhere(threads, threadId, held);
   const wanted = held.filter(({ id }) => heirs.some((carrier) => carrier.todoIds.includes(id)));
   if (wanted.length > 0) yield* todos.release({ held: wanted, heirs, at });
@@ -303,6 +311,7 @@ export const layer = Layer.effectDiscard(
                 : thread.projectId,
             ),
           ),
+      atWork: (threadId) => engine.getThreadShell(threadId).pipe(Effect.map(isAtWork)),
       carrying: Effect.fn("TodoThreadLinks.carrying")(function* (threadId: ThreadId) {
         const { runs } = yield* engine.getThreadRecords(threadId, ["runs"], {
           runStatuses: ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,

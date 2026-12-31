@@ -1,6 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { TODO_TEXT_MAX_CHARS, todoRevision } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
@@ -40,6 +46,8 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const todos = yield* ProjectTodos.ProjectTodos;
     // A background subagent may call after its run ended: the thread then has no active run.
     let outlivesRun = false;
+    const other = ThreadId.make("thread:other-model");
+    let otherWorks = true;
     const ended = RunId.make("run:ended");
     const threadsLayer = Layer.effect(
       ThreadManagementService.ThreadManagementService,
@@ -48,15 +56,20 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
           ...real,
           getThreadShell: (id) =>
             Effect.sync(() =>
-              outlivesRun
+              id === other
                 ? {
                     ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
-                    latestRunId: ended,
-                    pendingBackgroundTasks: [
-                      { kind: "subagent", providerInstanceId: ProviderInstanceId.make("codex") },
-                    ] as never,
+                    ...(otherWorks ? { handoffBlocked: true as const } : {}),
                   }
-                : McpToolAccessTestkit.liveThreadShell(id),
+                : outlivesRun
+                  ? {
+                      ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
+                      latestRunId: ended,
+                      pendingBackgroundTasks: [
+                        { kind: "subagent", providerInstanceId: ProviderInstanceId.make("codex") },
+                      ] as never,
+                    }
+                  : McpToolAccessTestkit.liveThreadShell(id),
             ),
         }),
       ),
@@ -168,6 +181,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     // subagent that outlives its run completes for the run it came from.
     const threads: TodoThreadLinks.Threads<never> = {
       projectOf: () => Effect.succeed(own),
+      atWork: () => Effect.succeed(false),
       carrying: () => Effect.succeed([]),
       liveIn: () => Effect.succeed([]),
       runMessages: () => Effect.succeed([]),
@@ -191,6 +205,23 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       expect((yield* todos.find(own, unsent))?.status).toBe("todo");
     }
     outlivesRun = false;
+
+    // Sent to two models, a to-do is kept by the thread that has it while that one is at work. When
+    // both stopped with a question, the one that is answered finishes it.
+    const shared = yield* todos.add({ projectId: own, text: "Ask first" });
+    yield* todos.linkFromMessage({
+      threadId: other,
+      projectId: own,
+      messageId: MessageId.make("message:other"),
+      todoIds: [shared.id],
+      at: yield* DateTime.now,
+    });
+    const finish = { todoId: shared.id, revision: todoRevision("Ask first") };
+    expect(yield* call("complete_todo", finish)).toMatchObject({
+      message: expect.stringContaining("Another thread is working on this to-do"),
+    });
+    otherWorks = false;
+    expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
 
     // An agent that has to search for its tools is told to look for `*_todo*`: that finds all three.
     expect(ToolSearchToolkit.tools.tool_search.description).toContain("(*_todo*)");

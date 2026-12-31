@@ -1,10 +1,12 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectTodos from "../../../todos/ProjectTodos.ts";
+import { isAtWork } from "../../../todos/TodoThreadLinks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { TodosToolkit } from "./tools.ts";
@@ -13,15 +15,19 @@ const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 const toFailure = (error: TodoError) => invalid(error.message);
 
+const readThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  return yield* threads
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(() => invalid("Could not read the to-do's thread.")));
+});
+
 /** Every tool works on the calling thread's own project, so lists never mix. */
 const readCaller = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const threadId = scope.thread?.threadId;
   if (threadId === undefined) return yield* invalid("Call this from a T3 Code thread.");
-  const threads = yield* ThreadManagementService.ThreadManagementService;
-  const thread = yield* threads
-    .getThreadShell(threadId)
-    .pipe(Effect.mapError(() => invalid("Could not read this thread's project.")));
+  const thread = yield* readThread(threadId);
   if (thread === null) return yield* invalid("This thread no longer exists.");
   // A background subagent that outlives its run still completes for that run.
   const runId = thread.activeRunId ?? thread.latestRunId;
@@ -90,7 +96,14 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
       Effect.gen(function* () {
         const caller = yield* readCaller;
         const todos = yield* ProjectTodos.ProjectTodos;
-        return yield* todos.complete(todoId, caller, revision).pipe(Effect.mapError(toFailure));
+        // Sent to several threads, a to-do may be finished by one after the one that has it stopped.
+        const todo = yield* todos.find(caller.projectId, todoId).pipe(Effect.mapError(toFailure));
+        const holder = todo?.status === "doing" ? todo.threadId : undefined;
+        const busy =
+          holder === undefined || holder === caller.threadId || isAtWork(yield* readThread(holder));
+        return yield* todos
+          .complete(todoId, { ...caller, idleHolder: busy ? undefined : holder }, revision)
+          .pipe(Effect.mapError(toFailure));
       }),
     { linkedCallers },
   ),

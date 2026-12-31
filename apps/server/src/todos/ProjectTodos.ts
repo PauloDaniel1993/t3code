@@ -41,6 +41,8 @@ export interface TodoCaller {
   readonly projectId: ProjectId;
   /** The run its agent is in: rewinding that run reopens what it completed. */
   readonly runId?: RunId | null;
+  /** A thread that is not at work, which therefore does not keep its items from the caller. */
+  readonly idleHolder?: ThreadId | undefined;
 }
 
 export interface TodoCarrier {
@@ -312,7 +314,7 @@ const make = Effect.gen(function* () {
   /** What an agent may complete: its project's items, except one another thread is doing. */
   const allowed = (caller: TodoCaller) =>
     sql`project_id = ${caller.projectId}
-      AND (status <> 'doing' OR thread_id = ${caller.threadId})`;
+      AND (status <> 'doing' OR thread_id IN (${caller.threadId}, ${caller.idleHolder ?? null}))`;
   const unknownTo = (id: TodoId) =>
     `This project has no to-do with id ${id}. Call list_todos for its current list.`;
   const heldElsewhere =
@@ -324,6 +326,7 @@ const make = Effect.gen(function* () {
   const update: ProjectTodos["Service"]["update"] = Effect.fn("ProjectTodos.update")(function* ({
     id,
     text,
+    replaces,
     status,
     reopen,
   }) {
@@ -344,14 +347,21 @@ const make = Effect.gen(function* () {
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${next}, status)
-          WHERE todo_id = ${id}
+          WHERE todo_id = ${id} AND text = COALESCE(${replaces ?? null}, text)
             AND (status <> 'done' OR COALESCE(${next}, 'done') = 'done'
               OR ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS})
           RETURNING ${columns}
         `,
       id,
     );
-    return updated[0] ?? (yield* refused(id, () => tooManyOpen));
+    const reworded =
+      "This task was reworded since your edit began. Copy your words, then press Escape to see the new ones.";
+    return (
+      updated[0] ??
+      (yield* refused(id, (row) =>
+        replaces !== undefined && row.text !== replaces ? reworded : tooManyOpen,
+      ))
+    );
   });
 
   const remove: ProjectTodos["Service"]["delete"] = Effect.fn("ProjectTodos.delete")(
@@ -382,8 +392,9 @@ const make = Effect.gen(function* () {
           // Whoever finished a task keeps it when another thread completes it again.
           return yield* sql`
             UPDATE project_todos SET
-              thread_id = CASE WHEN status = 'done' THEN thread_id
-                ELSE COALESCE(thread_id, ${caller.threadId}) END,
+              message_id = CASE WHEN status = 'done' OR thread_id = ${caller.threadId}
+                THEN message_id ELSE NULL END,
+              thread_id = CASE WHEN status = 'done' THEN thread_id ELSE ${caller.threadId} END,
               done_run_id = CASE WHEN status = 'done' THEN done_run_id
                 ELSE ${caller.runId ?? null} END,
               status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
