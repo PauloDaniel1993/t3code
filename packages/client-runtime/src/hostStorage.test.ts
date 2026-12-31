@@ -33,4 +33,36 @@ describe("summarizeHostStorage", () => {
     });
     expect(storage?.primary).toEqual(storage?.combined);
   });
+
+  const windows = {
+    diskFreeBytes: 10 * GiB,
+    diskTotalBytes: 100 * GiB,
+    disks: [
+      { mount: "C:\\", freeBytes: 10 * GiB, totalBytes: 100 * GiB, isT3Storage: true },
+      { mount: "I:\\", label: "Work", freeBytes: 150 * GiB, totalBytes: 200 * GiB },
+    ],
+  };
+  const linux = {
+    diskFreeBytes: 10 * GiB,
+    diskTotalBytes: 100 * GiB,
+    disks: [
+      { mount: "/", freeBytes: 10 * GiB, totalBytes: 100 * GiB, isT3Storage: true },
+      { mount: "/work", freeBytes: 150 * GiB, totalBytes: 200 * GiB },
+      { mount: "/work/big", freeBytes: 300 * GiB, totalBytes: 400 * GiB },
+    ],
+  };
+
+  it.each([
+    { snapshot: windows, path: "i:\\projects\\app", name: "I:", total: 200 },
+    { snapshot: windows, path: "Z:\\app", name: "C:", total: 100 },
+    { snapshot: windows, path: null, name: "C:", total: 100 },
+    { snapshot: linux, path: "/work/big/app", name: "/work/big", total: 400 },
+    { snapshot: linux, path: "/workshop/app", name: null, total: 100 },
+  ])("reports the disk holding $path as $name", ({ snapshot, path, name, total }) => {
+    const storage = summarizeHostStorage(snapshot, path);
+
+    expect(storage?.primaryName).toBe(name);
+    expect(storage?.primary.totalBytes).toBe(total * GiB);
+    expect(storage?.disks).toHaveLength(snapshot.disks.length);
+  });
 });

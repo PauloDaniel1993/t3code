@@ -142,8 +142,10 @@ function DiskTooltip({
 /** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
 export function ThreadDetailsMachineLoad({
   environmentId,
+  projectPath,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly projectPath: string | null;
 }) {
   const gt = useGT();
   const hiddenThread = use(HiddenThreadContext);
@@ -173,7 +175,9 @@ export function ThreadDetailsMachineLoad({
   if (!connected || sample === null || sample === staleSample) return null;
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
-  const storage = summarizeHostStorage(snapshot);
+  const diskTone = toneOf(pressure?.disk);
+  // The warning is about T3 Code's own disk, so while it shows, the row shows that disk.
+  const storage = summarizeHostStorage(snapshot, diskTone === null ? projectPath : null);
   const cpuTone = toneOf(pressure?.cpu);
   const ioTone = toneOf(pressure?.io);
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
@@ -227,9 +231,15 @@ export function ThreadDetailsMachineLoad({
         />
         {storage !== null ? (
           <UsageRow
-            label={gt({ context: "machine load row label" })`Disk`}
+            label={
+              storage.primaryName === null
+                ? gt({ context: "machine load row label" })`Disk`
+                : gt({
+                    context: "machine load row label, with a drive letter or mount path",
+                  })`Disk (${{ name: storage.primaryName }})`
+            }
             fill={storage.primary.usedPercent}
-            tone={toneOf(pressure?.disk)}
+            tone={diskTone}
             muted
             value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
             ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}

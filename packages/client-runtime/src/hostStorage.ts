@@ -15,6 +15,29 @@ function formatHostDiskName(disk: Pick<HostDiskSnapshot, "mount" | "label">): st
   return disk.label ?? disk.mount;
 }
 
+/** The reported disk that holds `path`, or null when the mount list cannot tell. */
+function findDiskForPath(disks: ReadonlyArray<HostDiskEntry>, path: string): HostDiskEntry | null {
+  const drive = /^([A-Za-z]):/.exec(path)?.[1]?.toUpperCase();
+  let deepest: HostDiskEntry | null = null;
+  for (const disk of disks) {
+    if (drive !== undefined) {
+      if (WINDOWS_DRIVE_ROOT.exec(disk.mount)?.[1]?.toUpperCase() === drive) return disk;
+      continue;
+    }
+    // The server leaves out network mounts, so a path matching only "/" may be on one of those.
+    if (disk.mount === "/") continue;
+    if (path !== disk.mount && !path.startsWith(`${disk.mount}/`)) continue;
+    if (deepest === null || disk.mount.length > deepest.mount.length) deepest = disk;
+  }
+  return deepest;
+}
+
+/** Names a disk only where there are others to confuse it with. */
+function shortDiskName(disk: HostDiskEntry | undefined, diskCount: number): string | null {
+  if (disk === undefined || diskCount < 2 || disk.mount === "/") return null;
+  return disk.mount.replace(/\\$/, "");
+}
+
 interface DiskUsage {
   readonly freeBytes: number;
   readonly usedBytes: number;
@@ -30,6 +53,8 @@ interface HostDiskEntry extends DiskUsage {
 
 export interface HostStorageSummary {
   readonly primary: DiskUsage;
+  /** Drive letter or mount of `primary`; null when it is the only disk or not known. */
+  readonly primaryName: string | null;
   readonly primarySource: "t3" | "disks";
   /** All mounted local disks reported by the server, sorted with T3 storage first. */
   readonly disks: ReadonlyArray<HostDiskEntry>;
@@ -38,6 +63,8 @@ export interface HostStorageSummary {
 
 export function summarizeHostStorage(
   snapshot: Pick<HostResourcesSnapshot, "diskFreeBytes" | "diskTotalBytes" | "disks">,
+  /** Reports the disk holding this path as `primary` when it is known. */
+  preferredPath?: string | null,
 ): HostStorageSummary | null {
   const disks: Array<HostDiskEntry> = [];
   let wslDriveCount = 0;
@@ -72,6 +99,17 @@ export function summarizeHostStorage(
         usedPercent: percentUsed(usedAllBytes, totalAllBytes),
       };
 
+  const preferred = preferredPath ? findDiskForPath(disks, preferredPath) : null;
+  if (preferred !== null) {
+    return {
+      primary: preferred,
+      primaryName: shortDiskName(preferred, disks.length),
+      primarySource: "disks",
+      disks,
+      combined,
+    };
+  }
+
   const diskFree = snapshot.diskFreeBytes ?? null;
   const diskTotal = snapshot.diskTotalBytes ?? null;
   if (diskFree !== null && diskTotal !== null && diskTotal > 0) {
@@ -84,6 +122,10 @@ export function summarizeHostStorage(
         totalBytes: diskTotal,
         usedPercent: percentUsed(primaryUsed, diskTotal),
       },
+      primaryName: shortDiskName(
+        disks.find((disk) => disk.isT3Storage && disk.totalBytes === diskTotal),
+        disks.length,
+      ),
       primarySource: "t3",
       disks,
       combined,
@@ -93,6 +135,7 @@ export function summarizeHostStorage(
   if (disks.length > 0 && totalAllBytes > 0) {
     return {
       primary: combined ?? disks[0]!,
+      primaryName: null,
       primarySource: "disks",
       disks,
       combined,
