@@ -1166,12 +1166,16 @@ const make = Effect.gen(function* () {
   let lastObservedTopologyRevision: number | null = null;
   let indexedReposByProjectId = new Map<ProjectId, ReadonlyArray<IndexedProjectRepo>>();
 
+  /** A project's folders besides its root: those it tracks and those its workspace file lists. */
+  const memberFolderPaths = (project: OrchestrationProjectShell): ReadonlyArray<string> => [
+    ...(project.trackedFolders ?? []).map((folder) => folder.path),
+    ...(project.folders ?? [])
+      .slice(1)
+      .flatMap((folder) => (folder.path === undefined ? [] : [folder.path])),
+  ];
+
   const projectTopologySignature = (project: OrchestrationProjectShell) =>
-    JSON.stringify([
-      project.id,
-      project.workspaceRoot,
-      (project.trackedFolders ?? []).map((folder) => folder.path).toSorted(),
-    ]);
+    JSON.stringify([project.id, project.workspaceRoot, memberFolderPaths(project).toSorted()]);
 
   const indexedRepoSignature = (repo: IndexedProjectRepo) =>
     JSON.stringify([repo.key, repo.host, repo.repository, repo.canonicalKey]);
@@ -1265,20 +1269,20 @@ const make = Effect.gen(function* () {
             ),
       { concurrency: REPOSITORY_CONCURRENCY },
     );
-    // A multi-repository project's folder is usually not a repository itself: each tracked
-    // repository stands in as the project, checked out at its own folder.
+    // A multi-repository project's folder is usually not a repository itself: each repository
+    // in its other folders stands in as the project, checked out at its own folder.
     const expanded = (yield* Effect.forEach(
       withIdentities,
       (project) =>
         Effect.forEach(
-          project.trackedFolders ?? [],
-          (folder) =>
-            repositoryIdentities.resolve(folder.path).pipe(
+          memberFolderPaths(project),
+          (folderPath) =>
+            repositoryIdentities.resolve(folderPath).pipe(
               Effect.orElseSucceed(() => null),
               Effect.map((repositoryIdentity) =>
                 repositoryIdentity === null
                   ? []
-                  : [{ ...project, workspaceRoot: folder.path, repositoryIdentity }],
+                  : [{ ...project, workspaceRoot: folderPath, repositoryIdentity }],
               ),
             ),
           { concurrency: REPOSITORY_CONCURRENCY },

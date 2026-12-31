@@ -333,6 +333,63 @@ it.effect(
     }),
 );
 
+it.effect.each(["tracked", "workspace-file"] as const)(
+  "reads an Azure pull request of a project's %s folder by its link",
+  (kind) =>
+    Effect.gen(function* () {
+      const azure = SourceControlProviderKind.make("azure-devops");
+      const azureProject = (name: string) =>
+        project({
+          id: "p1",
+          title: name,
+          workspaceRoot: `/ws/${name}`,
+          repository: `acme/shop/_git/${name}`,
+          provider: azure,
+          host: "dev.azure.com",
+        });
+      const detailCwds: Array<string> = [];
+      const service = yield* makeService({
+        projects: [
+          {
+            ...azureProject("web"),
+            ...(kind === "tracked"
+              ? { trackedFolders: [{ name: "api", path: "/ws/api" }] }
+              : {
+                  workspaceFile: "/ws/shop.code-workspace",
+                  folders: [
+                    { path: "/ws/web", name: "web", label: "web" },
+                    { path: "/ws/api", name: "api", label: "api" },
+                  ],
+                }),
+          },
+        ],
+        providers: [
+          fakePullRequestProvider(azure, {
+            ...keyedByCanonicalKey,
+            getChangeRequest: ({ cwd }) =>
+              Effect.sync(() => {
+                detailCwds.push(cwd);
+                return hostedChangeRequest("Body");
+              }),
+          }),
+        ],
+        resolveRepositoryIdentity: (cwd) =>
+          Effect.succeed(
+            cwd === "/ws/web" || cwd === "/ws/api"
+              ? azureProject(cwd.slice("/ws/".length)).repositoryIdentity!
+              : null,
+          ),
+      });
+      yield* service.detail({
+        projectId: "p1" as ProjectId,
+        host: "dev.azure.com",
+        repository: "acme/shop/_git/api",
+        number: 7,
+      });
+      assert.deepStrictEqual(detailCwds, ["/ws/api"]);
+    }),
+);
+
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>
   Effect.gen(function* () {
     const service = yield* makeService({

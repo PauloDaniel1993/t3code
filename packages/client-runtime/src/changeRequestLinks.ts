@@ -11,20 +11,43 @@ interface ChangeRequestProject {
   readonly id: ProjectId;
   readonly environmentId: EnvironmentId;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
+  readonly trackedRepositories?: ReadonlyArray<RepositoryIdentity> | undefined;
+  readonly folders?:
+    | ReadonlyArray<{
+        readonly vcs?:
+          | { readonly repositoryIdentity?: RepositoryIdentity | null | undefined }
+          | null
+          | undefined;
+      }>
+    | undefined;
 }
 
-/** The project whose own repository holds the change request, not just one on its host. */
+function isInRepository(
+  identity: RepositoryIdentity | null | undefined,
+  link: ChangeRequestLink,
+): boolean {
+  return (
+    identity?.provider !== undefined &&
+    sourceControlClients.get(identity.provider).isChangeRequestInRepository(identity, link)
+  );
+}
+
+/**
+ * The project one of whose repositories holds the change request, not just one on its host. A
+ * project rooted in that repository comes before one that only has it among its other folders.
+ */
 export function findProjectForChangeRequest<Project extends ChangeRequestProject>(
   projects: ReadonlyArray<Project>,
   link: ChangeRequestLink,
 ): Project | undefined {
-  return projects.find((project) => {
-    const identity = project.repositoryIdentity;
-    return (
-      identity?.provider !== undefined &&
-      sourceControlClients.get(identity.provider).isChangeRequestInRepository(identity, link)
-    );
-  });
+  return (
+    projects.find((project) => isInRepository(project.repositoryIdentity, link)) ??
+    projects.find(
+      (project) =>
+        project.trackedRepositories?.some((identity) => isInRepository(identity, link)) ||
+        project.folders?.some((folder) => isInRepository(folder.vcs?.repositoryIdentity, link)),
+    )
+  );
 }
 
 /** Prefers the project checked out from the link's repository, else lends any project on its host. */
@@ -136,10 +159,10 @@ export function resolvePullRequestPreviewTarget({
       projectId: project.id,
       host: parsed.authority ?? parsed.host,
       repository:
-        (ownProject === undefined
-          ? null
-          : sourceControlClients.repositorySelector(ownProject.repositoryIdentity)) ??
-        parsed.repository,
+        // The short selector may name another of the project's repositories, so only its root's.
+        (isInRepository(ownProject?.repositoryIdentity, parsed)
+          ? sourceControlClients.repositorySelector(ownProject?.repositoryIdentity)
+          : null) ?? parsed.repository,
       number: parsed.number,
     },
   };

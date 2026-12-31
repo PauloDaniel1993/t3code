@@ -1578,7 +1578,9 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
             .filter((entry) => entry.repositoryIdentityResolved)
             .map((entry) => entry.project.workspaceRoot),
           enrichedProjectIds: enriched
-            .filter((entry) => entry.project.workspaceFile)
+            .filter(
+              ({ project }) => project.workspaceFile || project.trackedRepositories !== undefined,
+            )
             .map((entry) => entry.project.id),
         })),
       ),
@@ -2047,11 +2049,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           const enrichedProjectIds = shells
             .filter(
               (project) =>
-                project.workspaceFile &&
-                (projectIds.has(project.id) ||
-                  project.folders?.some(
-                    (folder) => folder.path !== undefined && folderPaths.has(folder.path),
-                  )),
+                project.trackedFolders?.some((folder) => folderPaths.has(folder.path)) ||
+                (project.workspaceFile &&
+                  (projectIds.has(project.id) ||
+                    project.folders?.some(
+                      (folder) => folder.path !== undefined && folderPaths.has(folder.path),
+                    ))),
             )
             .map((project) => project.id);
           const enrichedIds = new Set(enrichedProjectIds);

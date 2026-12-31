@@ -209,6 +209,10 @@ export const make = Effect.gen(function* () {
               sql.or([
                 sql`workspace_file IS NOT NULL`,
                 sql.in("workspace_root", request.affectedBy.workspaceRoots),
+                sql`EXISTS (
+                  SELECT 1 FROM json_each(tracked_folders_json) AS folder
+                  WHERE folder.value ->> 'path' IN ${sql.in(request.affectedBy.workspaceRoots)}
+                )`,
                 sql.in("project_id", request.affectedBy.projectIds),
               ]),
             ]),

@@ -287,6 +287,12 @@ export function makePullRequestServiceHarness(
               projectId: project.id,
               title: project.title,
               workspaceRoot: project.workspaceRoot,
+              ...(project.workspaceFile == null
+                ? {}
+                : {
+                    workspaceFile: project.workspaceFile,
+                    folders: (project.folders ?? []).map(({ path, name }) => ({ path, name })),
+                  }),
               defaultModelSelection: project.defaultModelSelection,
               ...(project.defaultThreadEnvMode === undefined
                 ? {}

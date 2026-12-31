@@ -578,6 +578,47 @@ it.effect("cold folder probes resolve secondary identities without another shell
   }),
 );
 
+it.effect("serves the repositories of tracked folders once resolved", () =>
+  Effect.gen(function* () {
+    const metadata = Layer.merge(
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        resolve: (path) => Effect.succeed(path === "/work/notes" ? null : identity(path)),
+      }),
+      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
+        invalidate: () => Effect.void,
+        resolvePath: () => Effect.succeed(null),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
+      const changes = yield* service.subscribeChanges;
+      const shell = {
+        id: ProjectId.make("project"),
+        title: "project",
+        workspaceRoot: "/work/web",
+        defaultModelSelection: null,
+        scripts: [],
+        trackedFolders: [
+          { path: "/work/api", name: "api" },
+          { path: "/work/notes", name: "notes" },
+        ],
+        createdAt: "2026-12-31T00:00:00.000Z",
+        updatedAt: "2026-12-31T00:00:00.000Z",
+      };
+      assert.notProperty((yield* service.enrichShell(shell)).project, "trackedRepositories");
+      const pending = new Set(["/work/web", "/work/api", "/work/notes"]);
+      while (pending.size > 0) {
+        const change = yield* PubSub.take(changes);
+        if ("workspaceRoot" in change) pending.delete(change.workspaceRoot);
+      }
+      assert.deepEqual(
+        (yield* service.enrichShell(shell, { request: false })).project.trackedRepositories,
+        [identity("/work/api")],
+      );
+    }).pipe(Effect.provide(layer(metadata)));
+  }),
+);
+
 it.effect("serves folder facts once probed, and probes missing ones in the background", () =>
   Effect.gen(function* () {
     const probes = yield* Ref.make<ReadonlyArray<string>>([]);

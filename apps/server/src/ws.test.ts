@@ -1584,7 +1584,7 @@ it.effect("a thread subscription that reads a corrupt database reports the recov
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-it.effect("shell enrichment loads only projects at refreshed workspace roots", () =>
+it.effect("shell enrichment loads only projects at or tracking refreshed workspace roots", () =>
   Effect.gen(function* () {
     const projects = yield* ProjectStore.make;
     const changes = yield* PubSub.unbounded<ProjectEnrichment.ProjectEnrichmentChange>();
@@ -1611,6 +1611,7 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
           workspaceRoot: index < 2 ? workspaceRoot : `${workspaceRoot}/${index}`,
           defaultModelSelection: null,
           scripts: [],
+          ...(index === 2 ? { trackedFolders: [{ path: workspaceRoot, name: "tracked" }] } : {}),
           createdAt: at,
           updatedAt: at,
         },
@@ -1640,6 +1641,11 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
       provideServiceOverride(ProjectEnrichment.ProjectEnrichmentService, {
         subscribeChanges: PubSub.subscribe(changes),
         getAvailable: () => Effect.succeed(unresolved),
+        enrichShell: (project, options) =>
+          Effect.succeed({
+            project: options?.request === false ? { ...project, trackedRepositories: [] } : project,
+            repositoryIdentityResolved: false,
+          }),
       }),
     );
     const [refresh] = yield* stream.pipe(
@@ -1659,10 +1665,12 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
     assert.isDefined(refresh);
     assert.deepEqual(
       refresh.snapshot.projects.map((project) => project.id),
-      ids.slice(0, 2),
+      ids.slice(0, 3),
     );
     assert.deepEqual(refresh.resolvedRepositoryIdentityRoots, [workspaceRoot]);
-    assert.deepEqual(rowsRead, [64, 2], "startup and refresh project rows read");
+    assert.deepEqual(refresh.enrichedProjectIds, [ids[2]!]);
+    assert.deepEqual(refresh.snapshot.projects[2]?.trackedRepositories, []);
+    assert.deepEqual(rowsRead, [64, 3], "startup and refresh project rows read");
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
