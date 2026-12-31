@@ -69,8 +69,9 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<Todo, TodoError>;
     /**
      * Moves the items a message carries to Doing, if they belong to the thread's project. An item
-     * that is already being done stays with the message that started it. A message moves an item
-     * once, so publishing it again never undoes a later status change.
+     * that is already being done stays with the message that started it, and one this message
+     * already holds is left as it is. An item that was given back, by a failed start or by hand,
+     * goes with the message again when it is published or its setup is tried again.
      */
     readonly linkFromMessage: (input: {
       readonly threadId: ThreadId;

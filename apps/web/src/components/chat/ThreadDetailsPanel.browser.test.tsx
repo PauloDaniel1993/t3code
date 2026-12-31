@@ -7,7 +7,7 @@ import {
   type AuthSessionState,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
-import { todoFieldAtom } from "@t3tools/client-runtime/project-todos";
+import { sentTodosInput, todoFieldAtom } from "@t3tools/client-runtime/project-todos";
 import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { TODO_TEXT_MAX_CHARS } from "@t3tools/contracts/todo";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -1059,7 +1059,9 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   const sidebarDone = Atom.make(false);
   const notes = Atom.make("Write the notes");
   const offline = Atom.make(false);
-  using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(() => {
+  const asked: unknown[] = [];
+  using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(({ input }) => {
+    asked.push(input);
     return Atom.make((get) =>
       get(offline)
         ? AsyncResult.fail("offline")
@@ -1152,6 +1154,16 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await expect
     .poll(() => drafts.getComposerDraft(threadRef)?.environmentContexts)
     .toMatchObject([{ text: "Write the release notes" }]);
+  drafts.setEnvironmentContexts(threadRef, []);
+  // A task's words may hold blank lines, two in a row too. The composer asks for its tasks by
+  // their ids, as a send does, and never reads an id back out of the words.
+  const paragraphs = todoContextRecord({
+    id: TodoId.make("todo:paragraphs"),
+    projectId,
+    text: "Fix the export.\n\n\nThen check it.\n\nTwice.",
+  });
+  drafts.addEnvironmentContexts(threadRef, [paragraphs]);
+  await expect.poll(() => asked).toContainEqual(sentTodosInput(projectId, [paragraphs]));
   drafts.setEnvironmentContexts(threadRef, []);
   await editing.click();
   await userEvent.keyboard("{Enter}");

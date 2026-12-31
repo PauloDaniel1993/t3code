@@ -132,6 +132,7 @@ import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
+  heldBackAfterWait,
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
@@ -748,16 +749,21 @@ export function useComposerSend(input: ComposerSendInput) {
                 msg("Attached task was deleted"),
                 msg`"${{ title }}" is no longer on this project's list. Remove it to send.`,
               ]
-            : refused.holder === activeThread?.id
-              ? // Only a side chat is refused a task its own thread is doing.
-                [
-                  msg("Attached task stays with this thread"),
-                  msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+            : refused.reason === "reworded"
+              ? [
+                  msg("Attached task was reworded"),
+                  msg`It now reads "${{ title }}". Check the message, then send again.`,
                 ]
-              : [
-                  msg("Attached task is with another thread"),
-                  msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
-                ];
+              : refused.holder === activeThread?.id
+                ? // Only a side chat is refused a task its own thread is doing.
+                  [
+                    msg("Attached task stays with this thread"),
+                    msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+                  ]
+                : [
+                    msg("Attached task is with another thread"),
+                    msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
+                  ];
         toastManager.add(
           stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),
         );
@@ -780,14 +786,25 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       return refused instanceof Promise ? refused.then(warn) : warn(refused);
     };
-    /** Waits for a task check that had to ask the server, with no second send in between. */
-    const taskRefused = async (check: true | Promise<boolean>) => {
+    /**
+     * Waits for a task check that had to ask the server, with no second send in between. A side
+     * chat opens beside the thread on screen, so it is also dropped if the user left meanwhile.
+     */
+    const taskRefused = async (check: true | Promise<boolean>, sideChat = false) => {
+      if (check === true) return true;
       sendInFlightRef.current = true;
-      try {
-        return await check;
-      } finally {
+      const held = await heldBackAfterWait(check, () =>
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      ).finally(() => {
         sendInFlightRef.current = false;
+      });
+      if (held === "changed" && activeThread) {
+        setThreadError(
+          activeThread.id,
+          m(msg("Draft changed while preparing this message. Review it and send again.")),
+        );
       }
+      return held !== null || (sideChat && !isCurrentRouteThread());
     };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
@@ -828,7 +845,7 @@ export function useComposerSend(input: ComposerSendInput) {
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
       // A side chat is a thread of its own, so it cannot take what this thread is doing.
       const sideTasks = warnUnsendableTask(prompt, sendCtx.environmentContexts, null);
-      if (sideTasks !== false && (await taskRefused(sideTasks))) return;
+      if (sideTasks !== false && (await taskRefused(sideTasks, true))) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,

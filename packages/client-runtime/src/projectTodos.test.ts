@@ -34,7 +34,7 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   const mine = task("a", "doing", here);
   const taken = task("b", "doing", ThreadId.make("thread-b"));
   const old = task("c", "done");
-  const chip = (todo: Todo) => ({ todoId: todo.id, text: `${todo.text} as sent` });
+  const chip = (todo: Todo) => ({ todoId: todo.id, text: todo.text });
   // The message's tasks as they are now: one that is not among them is gone.
   const known = (...todos: Todo[]) => ({
     read: () => ({ todos, completedCount: 150 }),
@@ -56,7 +56,13 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   const gone = chip(task("gone", "todo"));
   expect(unsendableTodo([chip(old), gone], here, known(old))).toEqual({
     reason: "deleted",
-    text: "gone as sent",
+    text: "gone",
+  });
+  // A chip with words its task no longer has, as in a draft restored a moment ago: the message
+  // would tell the agent to do the old ones.
+  expect(unsendableTodo([chip(mine)], here, known({ ...mine, text: "a, reworded" }))).toEqual({
+    reason: "reworded",
+    text: "a, reworded",
   });
   expect(sentTodosInput(app, [gone, chip(old), gone])).toEqual({
     projectId: app,
@@ -70,7 +76,7 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   });
   expect(await unsendableTodo([gone], here, cold({ todos: [], completedCount: 0 }))).toEqual({
     reason: "deleted",
-    text: "gone as sent",
+    text: "gone",
   });
   expect(
     await unsendableTodo([chip(mine)], here, cold({ todos: [mine], completedCount: 0 })),

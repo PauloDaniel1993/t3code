@@ -223,6 +223,10 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     };
     yield* discarded("setup", yield* tick, retried, "preparing");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
+    // The same after the user moved it back by hand: the message that is about to run has it.
+    yield* todos.update({ id: second.id, status: "todo" });
+    yield* discarded("setup", yield* tick, retried, "preparing");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
     yield* discarded("setup", yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
 

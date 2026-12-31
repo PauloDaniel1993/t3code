@@ -5610,6 +5610,8 @@
   "7b203a4bbb5dd4da": ["”", ["title"], "” finns på listan för ett annat projekt eller en annan dator. Ta bort den för att skicka."],
   "aff93896e484399c": "Den bifogade uppgiften har tagits bort",
   "5c7956e04a4d31db": ["”", ["title"], "” finns inte längre på det här projektets lista. Ta bort den för att skicka."],
+  "25e4ee2b408af462": "Den bifogade uppgiften har formulerats om",
+  "63693d06ff933f67": ["Den lyder nu ”", ["title"], "”. Kontrollera meddelandet och skicka igen."],
   "7a6e08f988e20b35": "Den bifogade uppgiften stannar i den här tråden",
   "0dedb573c3eb1146": ["Den här tråden arbetar med ”", ["title"], "”. Ta bort den för att starta sidochatten."],
   "43f653d9c65f476e": "Den bifogade uppgiften ligger hos en annan tråd",

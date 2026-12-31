@@ -5883,6 +5883,8 @@
   "7b203a4bbb5dd4da": ["« ", ["title"], " » est sur la liste d'un autre projet ou d'une autre machine. Retirez-la pour envoyer."],
   "aff93896e484399c": "La tâche jointe a été supprimée",
   "5c7956e04a4d31db": ["« ", ["title"], " » ne figure plus sur la liste de ce projet. Retirez-la pour envoyer."],
+  "25e4ee2b408af462": "La tâche jointe a été reformulée",
+  "63693d06ff933f67": ["Elle indique maintenant « ", ["title"], " ». Vérifiez le message, puis renvoyez-le."],
   "7a6e08f988e20b35": "La tâche jointe reste dans ce fil",
   "0dedb573c3eb1146": ["Ce fil s’occupe de « ", ["title"], " ». Retirez-la pour démarrer la discussion annexe."],
   "43f653d9c65f476e": "La tâche jointe est prise par un autre fil",

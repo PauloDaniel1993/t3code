@@ -6023,6 +6023,8 @@
   "7b203a4bbb5dd4da": ["„", ["title"], "“ steht auf der Liste eines anderen Projekts oder Rechners. Entferne sie, um zu senden."],
   "aff93896e484399c": "Die angehängte Aufgabe wurde gelöscht",
   "5c7956e04a4d31db": ["„", ["title"], "“ steht nicht mehr auf der Liste dieses Projekts. Entferne sie, um zu senden."],
+  "25e4ee2b408af462": "Die angehängte Aufgabe wurde umformuliert",
+  "63693d06ff933f67": ["Sie lautet jetzt „", ["title"], "“. Prüfe die Nachricht und sende sie dann erneut."],
   "7a6e08f988e20b35": "Die angehängte Aufgabe bleibt bei diesem Thread",
   "0dedb573c3eb1146": ["Dieser Thread arbeitet an „", ["title"], "“. Entferne sie, um den Nebenchat zu starten."],
   "43f653d9c65f476e": "Die angehängte Aufgabe liegt bei einem anderen Thread",

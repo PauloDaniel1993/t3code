@@ -713,6 +713,8 @@ export function sentTodoContexts(
   text: string,
   records: ReadonlyArray<ComposerContextRecord>,
 ): TodoContextRecord[] {
+  // Most drafts hold no task: their text is not read for references at all.
+  if (!records.some((record) => record.kind === "todo")) return [];
   const referenced = new Set(
     collectComposerContextReferences(text).map((occurrence) => occurrence.contextId),
   );

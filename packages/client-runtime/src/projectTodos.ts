@@ -31,27 +31,29 @@ export function todoRefusal(
   return target.answeringQuestion ? "question" : null;
 }
 
+/** The ids of a message's tasks, each once and in one order, so two askers ask the same. */
+export const sentTodoIds = (sent: ReadonlyArray<{ readonly todoId: Todo["id"] }>) =>
+  [...new Set(sent.map((record) => record.todoId))].sort();
+
 /** Asks for a message's tasks alone, as they are now, however long ago each was completed. */
 export const sentTodosInput = (
   projectId: ProjectId,
   sent: ReadonlyArray<{ readonly todoId: Todo["id"] }>,
-): TodoListInput => ({
-  projectId,
-  todoIds: [...new Set(sent.map((record) => record.todoId))].sort(),
-});
+): TodoListInput => ({ projectId, todoIds: sentTodoIds(sent) });
 
 export interface UnsendableTodo {
-  readonly reason: "other-thread" | "deleted";
+  readonly reason: "other-thread" | "deleted" | "reworded";
+  /** The task's words as they are now, or as they were sent for one that is gone. */
   readonly text: string;
   /** The thread that is doing it. */
   readonly holder?: ThreadId;
 }
 
 /**
- * The first of a message's tasks that its thread could not complete: another thread is doing it,
- * or it was deleted. `threadId` is null for a thread the message starts. `tasks` gives the tasks
- * as they are now: nothing is asked for a message without one, and one whose tasks are not here
- * yet waits for them. Tasks that cannot be read refuse nothing; the server still guards the link.
+ * The first of a message's tasks that must not go as it is: it was deleted, another thread is
+ * doing it, or its words changed since its chip got them. `threadId` is null for a thread the
+ * message starts. `tasks` gives the tasks as they are now: nothing is asked for a message without
+ * one, and tasks that are not here yet are waited for. Unreadable tasks refuse nothing.
  */
 export function unsendableTodo(
   sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
@@ -75,6 +77,8 @@ export function unsendableTodo(
           ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
         };
       }
+      // The agent would be told to do words the list no longer has.
+      if (todo.text !== record.text) return { reason: "reworded", text: todo.text };
     }
     return null;
   };

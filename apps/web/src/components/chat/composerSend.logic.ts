@@ -28,6 +28,20 @@ export function composerDraftContentChanged(
   );
 }
 
+/**
+ * Waits for a check that had to ask the server before a send. The message is held back when the
+ * check refuses it, and when the draft changed meanwhile: the send works from the text it read
+ * before the wait, so what was typed during it would be neither sent nor kept.
+ */
+export async function heldBackAfterWait(
+  check: Promise<boolean>,
+  readDraft: () => ComposerThreadDraftState | null,
+): Promise<"refused" | "changed" | null> {
+  const before = readDraft();
+  if (await check) return "refused";
+  return composerDraftContentChanged(before, readDraft()) ? "changed" : null;
+}
+
 /** Attached threads the prompt still links to; replacing linked text leaves stale records. */
 export function referencedThreadContexts(draft: {
   readonly prompt: string;

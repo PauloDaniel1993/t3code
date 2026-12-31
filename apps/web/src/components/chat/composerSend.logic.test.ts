@@ -6,6 +6,7 @@ import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import {
   composerDraftContentChanged,
   environmentsReadingEveryThread,
+  heldBackAfterWait,
   multipleModelSendBlock,
 } from "./composerSend.logic";
 
@@ -66,6 +67,22 @@ it("detects draft edits during upload preparation without treating upload metada
       images: [{ ...image, file: new File(["after"], "a.png", { type: "image/png" }) }],
     }),
   ).toBe(true);
+});
+
+it("holds a message back when its draft changed while a check was out", async () => {
+  const draft = { prompt: "Do this" } as ComposerThreadDraftState;
+  let now = draft;
+  const answer = (refuses: boolean, typed?: string) =>
+    new Promise<boolean>((resolve) => {
+      queueMicrotask(() => {
+        if (typed !== undefined) now = { ...draft, prompt: typed };
+        resolve(refuses);
+      });
+    });
+  expect(await heldBackAfterWait(answer(false), () => now)).toBeNull();
+  expect(await heldBackAfterWait(answer(true), () => now)).toBe("refused");
+  // Typed during the wait: sending the text read before it would drop these words.
+  expect(await heldBackAfterWait(answer(false, "Do this and that"), () => now)).toBe("changed");
 });
 
 describe("multipleModelSendBlock", () => {
