@@ -134,10 +134,15 @@ function UpdateEverythingDialogContent({
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
   const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
-  const skipped = rows.filter((row) => row.skipped !== null);
+  const manual = rows.filter((row) => row.manual);
+  const skipped = rows.filter((row) => row.skipped !== null && !row.manual);
   const hasNothingToUpdate = title === undefined && updating.length === 0;
   const hasBody =
-    notes.length > 0 || updating.length > 0 || skipped.length > 0 || releaseNotes !== null;
+    notes.length > 0 ||
+    updating.length > 0 ||
+    manual.length > 0 ||
+    skipped.length > 0 ||
+    releaseNotes !== null;
 
   return (
     <>
@@ -147,9 +152,11 @@ function UpdateEverythingDialogContent({
             (updating.length === 0
               ? checking
                 ? gt`Checking for updates…`
-                : skipped.length > 0
-                  ? gt`Nothing to update`
-                  : gt`Up to date`
+                : manual.length > 0
+                  ? gt`Manual update needed`
+                  : skipped.length > 0
+                    ? gt`Nothing to update`
+                    : gt`Up to date`
               : gt`${plural(
                   { count: updating.length },
                   {
@@ -255,6 +262,15 @@ function UpdateEverythingDialogContent({
                   </div>
                 ))}
               </div>
+            ) : null}
+            {manual.length > 0 ? (
+              <ul className="flex flex-col gap-1 text-sm">
+                {manual.map((row) => (
+                  <li key={row.environmentId} className="wrap-anywhere">
+                    {row.label} <span className="text-warning">{row.skipped}</span>
+                  </li>
+                ))}
+              </ul>
             ) : null}
             {skipped.length > 0 ? (
               <Collapsible>
