@@ -285,6 +285,16 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     assert.deepStrictEqual(yield* statuses, ["a:done", "b:todo"]);
     assert.strictEqual((yield* todos.find(app, second.id))?.threadId, undefined);
 
+    // A thread that moved to another project since cannot complete what a rewind gives it back,
+    // so that goes to To do.
+    yield* todos.update({ id: first.id, status: "todo" });
+    yield* sent("before the move", threadA, [first], yield* tick);
+    yield* todos.complete(first.id, inRun("run-2"), todoRevision(first.text));
+    projects.set(threadA, game);
+    yield* rewind("second turn", "run-2");
+    projects.set(threadA, app);
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
     // A message whose provider never started was read by no agent either.
     yield* sent("never started", threadA, [first], yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:doing", "b:todo"]);

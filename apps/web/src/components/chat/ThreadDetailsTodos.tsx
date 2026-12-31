@@ -1,6 +1,12 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { TODO_PAGE, todoRefusal, todoSections } from "@t3tools/client-runtime/project-todos";
+import {
+  TODO_PAGE,
+  todoEditingRowsAtom,
+  todoFieldAtom,
+  todoRefusal,
+  todoSections,
+} from "@t3tools/client-runtime/project-todos";
 import {
   type EnvironmentThreadShell,
   threadFollowsConnection,
@@ -17,8 +23,8 @@ import {
   type TodoUpdateInput,
 } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import { sliceCodeUnits } from "@t3tools/shared/String";
 import { Link } from "@tanstack/react-router";
-import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages } from "gt-react";
 import {
@@ -88,22 +94,6 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
 
 const NO_TODOS = { todos: [], completedCount: 0 };
 
-/**
- * Unsaved work in the task lists, kept outside the components so it survives the card closing and
- * a row moving between sections: each field's text and its save by its owner key, and each
- * list's rows that are being edited, as they were when the edit began. A save that lands after
- * the card closed and came back clears the field and ends the edit in the card on screen now.
- */
-const fieldAtom = Atom.family((_ownerKey: string) =>
-  Atom.make<{ readonly text: string | null; readonly saving: boolean }>({
-    text: null,
-    saving: false,
-  }).pipe(Atom.keepAlive),
-);
-const editingRowsAtom = Atom.family((_listKey: string) =>
-  Atom.make<ReadonlyArray<Todo>>([]).pipe(Atom.keepAlive),
-);
-
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
 const selectShellIdle = (shell: EnvironmentThreadShell | null) =>
   shell !== null && !threadFollowsConnection(shell) && shell.remoteWorking !== true;
@@ -153,7 +143,7 @@ function TodoField(props: {
 }) {
   const gt = useGT();
   const saved = props.initialText ?? "";
-  const state = fieldAtom(props.ownerKey);
+  const state = todoFieldAtom(props.ownerKey);
   const field = useAtomValue(state);
   const setField = useAtomSet(state);
   const text = field.text ?? saved;
@@ -173,6 +163,15 @@ function TodoField(props: {
   const submit = async (value: string) => {
     const trimmed = value.trim();
     if (trimmed.length === 0 || saving) return;
+    // Dictation writes past the field's limit, which only holds typing back.
+    if (trimmed.length > TODO_TEXT_MAX_CHARS) {
+      toastManager.add({
+        type: "error",
+        title: gt`This task is too long`,
+        description: gt`It has ${{ count: trimmed.length }} characters. A task holds up to ${{ max: TODO_TEXT_MAX_CHARS }}.`,
+      });
+      return;
+    }
     setField((current) => ({ ...current, saving: true }));
     const submitted = await props.onSubmit(trimmed);
     // The card may have closed and come back meanwhile: its new field was locked by the same
@@ -439,7 +438,7 @@ function TodoRow(props: {
     if (await change()) refocus();
   };
   const remove = async () => {
-    const title = todo.text.length > 80 ? `${todo.text.slice(0, 80)}…` : todo.text;
+    const title = todo.text.length > 80 ? `${sliceCodeUnits(todo.text, 80)}…` : todo.text;
     const message = `${gt`Delete "${{ title }}"?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
@@ -675,7 +674,7 @@ export function ThreadDetailsTodos(props: {
     if (compact) setCompactOpen(focusWithin);
   }
   const shown = compact ? compactOpen : open.tasks;
-  const editingAtom = editingRowsAtom(`${environmentId}:${projectId}`);
+  const editingAtom = todoEditingRowsAtom(`${environmentId}:${projectId}`);
   const editing = useAtomValue(editingAtom);
   const setEditingRows = useAtomSet(editingAtom);
   const [focusedEdit, setFocusedEdit] = useState<Todo["id"] | null>(null);

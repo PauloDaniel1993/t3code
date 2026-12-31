@@ -113,8 +113,12 @@ export class ProjectTodos extends Context.Service<
     /**
      * Reopens what a rewound run's agent completed: back to Doing for an item a message holds,
      * which the rewind then releases if that message is part of it, and otherwise to To do.
+     * Answers whether any went back to Doing.
      */
-    readonly reopenCompletedBy: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
+    readonly reopenCompletedBy: (
+      runId: RunId,
+      at: DateTime.Utc,
+    ) => Effect.Effect<boolean, TodoError>;
     /**
      * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
      * or those of other projects when it moved to `stays`.
@@ -222,6 +226,8 @@ const make = Effect.gen(function* () {
         completedCount: counted[0]?.count ?? 0,
       };
     }).pipe(
+      // One snapshot, so a completion between the reads cannot show a task twice or not at all.
+      sql.withTransaction,
       NodeSqliteClient.readOnly,
       Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
     );
@@ -446,7 +452,8 @@ const make = Effect.gen(function* () {
         todoIds,
         (todoId) => sql`
           UPDATE project_todos SET
-            status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at}
+            status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at},
+            done_run_id = NULL
           WHERE todo_id = ${todoId} AND project_id = ${projectId}
             AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
             AND (status <> 'done' OR ${openCount(projectId)} < ${MAX_OPEN_TODOS})
@@ -535,6 +542,7 @@ const make = Effect.gen(function* () {
       ),
     );
     yield* leftComplete(completed.length - reopened.length);
+    return reopened.some((todo) => todo.status === "doing");
   });
 
   const releaseThread: ProjectTodos["Service"]["releaseThread"] = Effect.fn(
@@ -545,7 +553,8 @@ const make = Effect.gen(function* () {
       "Could not release the thread's tasks.",
       sql`
         UPDATE project_todos SET
-          status = 'todo', thread_id = NULL, message_id = NULL, status_at = ${now}
+          status = 'todo', thread_id = NULL, message_id = NULL, done_run_id = NULL,
+          status_at = ${now}
         WHERE thread_id = ${threadId} AND status = 'doing' AND project_id IS NOT ${stays ?? null}
         RETURNING ${columns}
       `,

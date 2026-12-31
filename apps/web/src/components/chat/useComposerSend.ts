@@ -1,6 +1,8 @@
 import * as Equal from "effect/Equal";
 import { recoverFailedSendDraft, removeFailedOptimisticMessage } from "./failedSendRecovery";
 import { type M, useMessages, msg } from "gt-react";
+import { todoHeldElsewhere } from "@t3tools/client-runtime/project-todos";
+import { sliceCodeUnits } from "@t3tools/shared/String";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -161,7 +163,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextsOutsideEnvironment,
-  todoContextsOutsideProject,
+  sentTodoContexts,
 } from "@t3tools/shared/composerContextReferences";
 import {
   draftFanoutSelectionsAtom,
@@ -708,16 +710,42 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
-    const warnForeignTask = (text: string, records: ReadonlyArray<ComposerContextRecord>) => {
+    const warnUnsendableTask = (text: string, records: ReadonlyArray<ComposerContextRecord>) => {
       if (!activeProject) return false;
-      const foreign = todoContextsOutsideProject({ text, records, projectId: activeProject.id })[0];
-      if (!foreign) return false;
+      const sent = sentTodoContexts(text, records);
+      const foreign = sent.find((record) => record.projectId !== activeProject.id);
+      if (foreign) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Attached task is from another project")),
+            description: m(
+              msg`"${{ title: foreign.label }}" is on another project's list. Remove it to send.`,
+            ),
+          }),
+        );
+        return true;
+      }
+      // The composer follows this list while its draft holds a task, so it is the list as it is
+      // now. The server still has the last word: it never links a task another thread holds.
+      const list = AsyncResult.getOrElse(
+        appAtomRegistry.get(
+          serverEnvironment.todosLive({ environmentId, input: { projectId: activeProject.id } }),
+        ),
+        () => null,
+      );
+      const taken = todoHeldElsewhere(
+        sent.map((record) => record.todoId),
+        list,
+        activeThread?.id ?? null,
+      );
+      if (!taken) return false;
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Attached task is from another project")),
+          title: m(msg("Attached task is with another thread")),
           description: m(
-            msg`"${{ title: foreign.label }}" is on another project's list. Remove it to send.`,
+            msg`Another thread is doing "${{ title: sliceCodeUnits(taken.text, 80) }}". Remove it to send, or move it to To do first.`,
           ),
         }),
       );
@@ -760,7 +788,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
-      if (warnForeignTask(prompt, sendCtx.environmentContexts)) return;
+      if (warnUnsendableTask(prompt, sendCtx.environmentContexts)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,
@@ -946,7 +974,7 @@ export function useComposerSend(input: ComposerSendInput) {
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
-    if (warnForeignTask(promptForSend, composerEnvironmentContexts)) return;
+    if (warnUnsendableTask(promptForSend, composerEnvironmentContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {

@@ -23,18 +23,31 @@ const readCaller = Effect.gen(function* () {
     .getThreadShell(threadId)
     .pipe(Effect.mapError(() => invalid("Could not read this thread's project.")));
   if (thread === null) return yield* invalid("This thread no longer exists.");
-  return { threadId, projectId: thread.projectId, runId: thread.activeRunId };
+  // A background subagent that outlives its run still completes for that run.
+  const runId = thread.activeRunId ?? thread.latestRunId;
+  return { threadId, projectId: thread.projectId, runId };
 });
 
 const linkedCallers = { refused: "change this project's to-dos" } as const;
 
 /**
- * The words of one list are held to about 6,000 tokens of its caller's context: past that, each
- * text is cut to an equal share. A row's id, state and dates add about 50 tokens.
+ * The words of one list are held to about 6,000 tokens of its caller's context: past that, the
+ * longest texts are cut to one length, which is what the shorter ones leave of it. A row's id,
+ * state and dates add about 50 tokens.
  */
 const LIST_TEXT_BUDGET = 24_000;
+const CUT = "… [cut; list_todos with this todoId returns it in full]";
 const cut = (text: string, at: number) =>
-  text.length > at ? `${sliceCodeUnits(text, at).trimEnd()}… [cut]` : text;
+  text.length > at ? `${sliceCodeUnits(text, at).trimEnd()}${CUT}` : text;
+const cutLength = (lengths: ReadonlyArray<number>) => {
+  let left = LIST_TEXT_BUDGET;
+  for (const [index, length] of lengths.toSorted((a, b) => a - b).entries()) {
+    const share = Math.floor(left / (lengths.length - index));
+    if (length > share) return share;
+    left -= length;
+  }
+  return Number.POSITIVE_INFINITY;
+};
 
 export const layer = McpToolAccess.toLayer(TodosToolkit, {
   list_todos: McpToolAccess.reads(({ includeCompleted, todoId }) =>
@@ -49,13 +62,8 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         if (todo !== null) return { ...list, todos: [todo] };
         return yield* invalid(`This project has no to-do with the id ${todoId}.`);
       }
-      const words = list.todos.reduce((sum, todo) => sum + todo.text.length, 0);
-      if (words <= LIST_TEXT_BUDGET) return list;
-      const share = Math.floor(LIST_TEXT_BUDGET / list.todos.length);
-      return {
-        ...list,
-        todos: list.todos.map((todo) => ({ ...todo, text: cut(todo.text, share) })),
-      };
+      const at = cutLength(list.todos.map((todo) => todo.text.length));
+      return { ...list, todos: list.todos.map((todo) => ({ ...todo, text: cut(todo.text, at) })) };
     }),
   ),
   add_todo: McpToolAccess.writes(

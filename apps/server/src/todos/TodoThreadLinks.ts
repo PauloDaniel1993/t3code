@@ -139,10 +139,15 @@ export const handle = Effect.fnUntraced(
         // A rewind undoes the whole turn: what its agent completed, whichever message holds
         // that, and the messages steered into it.
         const undone = status === "rolled_back";
-        if (undone) yield* todos.reopenCompletedBy(id, event.occurredAt);
+        const held = undone && (yield* todos.reopenCompletedBy(id, event.occurredAt));
         const steered = undone ? yield* threads.runMessages(event.threadId, id) : [];
         for (const messageId of new Set([userMessageId, ...steered])) {
           yield* release(threads, event.threadId, messageId, event.occurredAt, { undone });
+        }
+        // The thread may have moved to another project since it completed what is its again.
+        if (held) {
+          const projectId = yield* threads.projectOf(event.threadId);
+          yield* todos.releaseThread(event.threadId, projectId ?? undefined);
         }
         return;
       }

@@ -1,13 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as ProjectTodos from "../../../todos/ProjectTodos.ts";
+import * as TodoThreadLinks from "../../../todos/TodoThreadLinks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
@@ -34,10 +37,30 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       issuedAt: 0,
     });
     const todos = yield* ProjectTodos.ProjectTodos;
-    const layerBase = Layer.mergeAll(
-      Layer.succeed(ProjectTodos.ProjectTodos, todos),
-      McpToolAccessTestkit.liveThreadsLayer,
-    );
+    // A background subagent may call after its run ended: the thread then has no active run.
+    let outlivesRun = false;
+    const ended = RunId.make("run:ended");
+    const threadsLayer = Layer.effect(
+      ThreadManagementService.ThreadManagementService,
+      Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+        ThreadManagementService.ThreadManagementService.of({
+          ...real,
+          getThreadShell: (id) =>
+            Effect.sync(() =>
+              outlivesRun
+                ? {
+                    ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
+                    latestRunId: ended,
+                    pendingBackgroundTasks: [
+                      { kind: "subagent", providerInstanceId: ProviderInstanceId.make("codex") },
+                    ] as never,
+                  }
+                : McpToolAccessTestkit.liveThreadShell(id),
+            ),
+        }),
+      ),
+    ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer));
+    const layerBase = Layer.mergeAll(Layer.succeed(ProjectTodos.ProjectTodos, todos), threadsLayer);
     const toolkit = yield* TodosToolkit.pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(TodosHandlers.layer).pipe(Layer.provide(layerBase)),
@@ -104,9 +127,19 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     yield* todos.add({ projectId: own, text: `a${"👍".repeat(999)}` });
     const listed = (yield* call("list_todos", {})) as { todos: ReadonlyArray<{ text: string }> };
     expect(listed.todos).toHaveLength(14);
-    expect(listed.todos.every((todo) => todo.text.endsWith("… [cut]"))).toBe(true);
-    expect(listed.todos.reduce((sum, todo) => sum + todo.text.length, 0)).toBeLessThan(24_200);
+    const marker = "… [cut; list_todos with this todoId returns it in full]";
+    expect(listed.todos.every((todo) => todo.text.endsWith(marker))).toBe(true);
+    const words = () => listed.todos.reduce((sum, todo) => sum + todo.text.length, 0);
+    expect(words()).toBeLessThan(24_000 + 14 * marker.length);
     expect(listed.todos.every((todo) => todo.text.isWellFormed())).toBe(true);
+    // Short to-dos are returned whole, and what they leave of the budget goes to the long ones.
+    const short = yield* Effect.forEach(Array.from({ length: 30 }), (_, index) =>
+      todos.add({ projectId: own, text: `Short ${index}` }),
+    );
+    const mixed = (yield* call("list_todos", {})) as { todos: ReadonlyArray<{ text: string }> };
+    expect(mixed.todos.filter((todo) => todo.text.startsWith("Short"))).toHaveLength(30);
+    expect(mixed.todos.reduce((sum, todo) => sum + todo.text.length, 0)).toBeGreaterThan(23_000);
+    yield* Effect.forEach(short, (todo) => todos.delete(todo.id), { discard: true });
     const whole = longTodos[3]!;
     expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({ todos: [whole] });
     // By its id a completed one is read too, however many were completed after it.
@@ -118,6 +151,30 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     expect(yield* call("list_todos", { todoId: foreign.id })).toMatchObject({
       code: "invalid_request",
     });
+
+    // A completion belongs to its caller's run, so rewinding that run reopens it. A background
+    // subagent that outlives its run completes for the run it came from.
+    const threads: TodoThreadLinks.Threads<never> = {
+      projectOf: () => Effect.succeed(own),
+      carrying: () => Effect.succeed([]),
+      runMessages: () => Effect.succeed([]),
+    };
+    for (const runId of [RunId.make("run:mcp-test"), ended]) {
+      outlivesRun = runId === ended;
+      const { id: unsent } = yield* todos.add({ projectId: own, text: `Completed in ${runId}` });
+      expect(yield* call("complete_todo", { todoId: unsent })).toMatchObject({ status: "done" });
+      yield* TodoThreadLinks.handle(
+        {
+          type: "run.updated",
+          threadId,
+          occurredAt: yield* DateTime.now,
+          payload: { id: runId, userMessageId: "message:none", status: "rolled_back" },
+        } as never,
+        threads,
+      ).pipe(Effect.provideService(ProjectTodos.ProjectTodos, todos));
+      expect((yield* todos.find(own, unsent))?.status).toBe("todo");
+    }
+    outlivesRun = false;
 
     // An agent that has to search for its tools is told to look for `*_todo*`: that finds all five.
     expect(ToolSearchToolkit.tools.tool_search.description).toContain("(*_todo*)");

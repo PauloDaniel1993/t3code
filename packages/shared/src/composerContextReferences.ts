@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   ComposerContextId,
@@ -558,7 +558,7 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
         `todoId: ${record.todoId}`,
         `text${note}:`,
         indent(quoted),
-        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If it is unfinished, failing or waiting on the user, leave it open.`,
+        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
     }
     case "environment":
@@ -708,21 +708,17 @@ export function unlinkTodoContexts<Record extends ComposerContextRecord>(
   };
 }
 
-// A task stays on its own project's list, even when a draft moves to another project.
-export function todoContextsOutsideProject(input: {
-  text: string;
-  records: ReadonlyArray<ComposerContextRecord>;
-  projectId: ProjectId;
-}): TodoContextRecord[] {
+/** The task records a message's text refers to: the tasks it is sent with. */
+export function sentTodoContexts(
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord>,
+): TodoContextRecord[] {
   const referenced = new Set(
-    collectComposerContextReferences(input.text).map((occurrence) => occurrence.contextId),
+    collectComposerContextReferences(text).map((occurrence) => occurrence.contextId),
   );
-  return input.records.filter(
+  return records.filter(
     (record): record is TodoContextRecord =>
-      record.kind === "todo" &&
-      "todoId" in record &&
-      referenced.has(record.contextId) &&
-      record.projectId !== input.projectId,
+      record.kind === "todo" && "todoId" in record && referenced.has(record.contextId),
   );
 }
 

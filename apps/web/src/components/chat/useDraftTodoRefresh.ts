@@ -1,5 +1,5 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import { heldTodoRecords } from "@t3tools/client-runtime/project-todos";
 import { useEffect } from "react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
@@ -39,9 +39,6 @@ export function useDraftTodoRefresh(
         ),
     );
     // Adding a task the draft already holds changes nothing but its words.
-    drafts.addEnvironmentContexts(
-      composerTarget,
-      live.todos.map(todoContextRecord).filter((record) => held.has(record.contextId)),
-    );
+    drafts.addEnvironmentContexts(composerTarget, heldTodoRecords(live, held));
   }, [live, composerTarget, chips]);
 }

@@ -5,6 +5,8 @@ import {
   type TodoListResult,
   type TodoStatus,
 } from "@t3tools/contracts/todo";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import * as Atom from "effect/reactivity/Atom";
 
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
@@ -27,6 +29,40 @@ export function todoRefusal(
   }
   return target.answeringQuestion ? "question" : null;
 }
+
+/**
+ * The first of a message's tasks that another thread is doing, by the list as it is now. Sending
+ * it would start the same work in a second thread, which the first could not complete.
+ */
+export const todoHeldElsewhere = (
+  sent: ReadonlyArray<Todo["id"]>,
+  list: TodoListResult | null,
+  threadId: ThreadId | null,
+) =>
+  list?.todos.find(
+    (todo) =>
+      sent.includes(todo.id) &&
+      todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !== null,
+  );
+
+/** The records of the tasks a draft holds, with the words those tasks have now. */
+export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>
+  list.todos.map(todoContextRecord).filter((record) => held.has(record.contextId));
+
+/**
+ * Unsaved work in a task list, kept outside any component so it survives the list leaving the
+ * screen and a row moving between sections: each field's text and its save by its owner key,
+ * and each list's rows that are being edited, as they were when the edit began.
+ */
+export const todoFieldAtom = Atom.family((_ownerKey: string) =>
+  Atom.make<{ readonly text: string | null; readonly saving: boolean }>({
+    text: null,
+    saving: false,
+  }).pipe(Atom.keepAlive),
+);
+export const todoEditingRowsAtom = Atom.family((_listKey: string) =>
+  Atom.make<ReadonlyArray<Todo>>([]).pipe(Atom.keepAlive),
+);
 
 /** How many more rows one "Show more" brings in. */
 export const TODO_PAGE = 100;
@@ -66,7 +102,12 @@ export function todoSections(
     );
   const open = (status: TodoStatus): TodoSection => {
     const all = inSection(status);
-    const rows = all.filter((todo, index) => index < shown.open || opened.has(todo.id));
+    // The page is the list's own; a row kept for its edit is added to it, not counted in it.
+    const rows = all.filter((todo, index) =>
+      settled === null
+        ? index < shown.open
+        : opened.has(todo.id) || settled[status].rows.some((row) => row.id === todo.id),
+    );
     return {
       rows,
       count: settled?.[status].count ?? all.length,

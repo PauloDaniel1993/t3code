@@ -2,7 +2,7 @@ import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { Todo, TodoStatus } from "@t3tools/contracts/todo";
 import { expect, it } from "vite-plus/test";
 
-import { TODO_PAGE, todoRefusal, todoSections } from "./projectTodos.ts";
+import { TODO_PAGE, todoHeldElsewhere, todoRefusal, todoSections } from "./projectTodos.ts";
 
 const app = ProjectId.make("project-app");
 const here = ThreadId.make("thread-a");
@@ -22,6 +22,14 @@ it("refuses a task from another project, held by another thread, or in an answer
   expect(todoRefusal(task("a", "doing", ThreadId.make("thread-b")), target)).toBe("other-thread");
   expect(todoRefusal(task("a", "todo"), { ...target, projectId: null })).toBe("other-project");
   expect(todoRefusal(task("a", "todo"), { ...target, answeringQuestion: true })).toBe("question");
+
+  // At send time the same rule is asked of the list as it is now, for the tasks a message carries.
+  const taken = task("b", "doing", ThreadId.make("thread-b"));
+  const list = { todos: [task("a", "doing", here), taken], completedCount: 0 };
+  expect(todoHeldElsewhere([taken.id], list, here)).toBe(taken);
+  expect(todoHeldElsewhere([taken.id], list, null)).toBe(taken);
+  expect(todoHeldElsewhere([list.todos[0]!.id], list, here)).toBeUndefined();
+  expect(todoHeldElsewhere([taken.id], null, here)).toBeUndefined();
 });
 
 it("pages the sections and keeps a row being edited where it was opened", () => {
@@ -45,6 +53,11 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   const deleted = todoSections({ todos: open, completedCount: 150 }, shown, [doing]);
   expect(deleted.doing.rows).toEqual([doing]);
   expect([deleted.doing.count, deleted.done.count]).toEqual([0, 150]);
+  // Its editor takes no place on the page: the hundredth task stays on screen.
+  const gone = task("gone", "todo");
+  const full = todoSections({ todos: open.slice(0, TODO_PAGE), completedCount: 0 }, shown, [gone]);
+  expect(full.todo.rows).toEqual([gone, ...open.slice(0, TODO_PAGE)]);
+  expect(full.todo).toMatchObject({ count: TODO_PAGE, more: 0 });
   // While the list still sends it, the live row is used, in the section the edit began in.
   const live = { ...doing, text: "reworded", status: "done" as const };
   const moved = todoSections({ todos: [live], completedCount: 1 }, shown, [doing]);
