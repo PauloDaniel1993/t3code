@@ -1,5 +1,5 @@
-# Builds the fork's own Windows and Linux app (`T3 v2.local`) on every push to dev, force-pushes
-# included, and publishes it where installed copies look for updates. See docs/operations/06_fork-desktop-updates.md.
+# Builds the fork's own Windows and Linux app (`T3 v2.local`) and the server packages on every push to
+# dev, force-pushes included, and publishes them where installed copies look for updates. See docs/operations/06_fork-desktop-updates.md.
 name: Fork Desktop Release
 
 on:
@@ -63,12 +63,18 @@ jobs:
             platform: win
             target: nsis
             feed: nightly.yml
+            server_key: win32-x64
+            rust_target: x86_64-pc-windows-msvc
+            monitor: t3-resource-monitor.exe
           # The AppImage target also builds the .deb.
           - label: Linux
             runner: ubuntu-24.04
             platform: linux
             target: AppImage
             feed: nightly-linux.yml
+            server_key: linux-x64
+            rust_target: x86_64-unknown-linux-gnu
+            monitor: t3-resource-monitor
     outputs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
@@ -110,7 +116,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev pkg-config imagemagick xvfb \
-            libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+            libgtk-3-0t64 libnss3 libasound2t64 libgbm1 patchelf libatomic1
 
       # The date and run number only go up, so a rebased dev still counts as newer. Every platform
       # takes the date from the push: they share one release, and midnight can fall between them.
@@ -164,6 +170,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # What `t3 service` installs and updates to. It reuses the web client and resource monitor that the
+      # app build above just made.
+      - name: Build server package
+        shell: bash
+        env: &server_build_env
+          T3CODE_TELEMETRY_CHANNEL: dev
+          T3CODE_CLERK_PUBLISHABLE_KEY: ${{ vars.T3CODE_CLERK_PUBLISHABLE_KEY }}
+          T3CODE_CLERK_JWT_TEMPLATE: ${{ vars.T3CODE_CLERK_JWT_TEMPLATE }}
+          T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID }}
+          T3CODE_RELAY_URL: ${{ vars.T3CODE_RELAY_URL }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          node scripts/update-release-package-versions.ts "$VERSION"
+          node apps/server/scripts/cli.ts build-exe --verbose
+          monitor="$RUNNER_TEMP/server-monitor/${{ matrix.server_key }}"
+          mkdir -p "$monitor"
+          cp "native/resource-monitor/target/${{ matrix.rust_target }}/release/${{ matrix.monitor }}" "$monitor/"
+          node scripts/build-cli-archive.ts --platform ${{ matrix.platform }} --arch x64 \
+            --version "$VERSION" --resource-monitor-dir "$RUNNER_TEMP/server-monitor" --output-dir release
+          node scripts/smoke-cli-archive.ts --archive release/t3-"$VERSION"-${{ matrix.server_key }}.* \
+            --expect-version "$VERSION"
+
+      # GitHub often has no free Mac, so Linux builds this one. It has no resource monitor, and nothing
+      # here can run it.
+      - name: Build Mac server package
+        if: matrix.platform == 'linux'
+        env: *server_build_env
+        run: |
+          name=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$name.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $RUNNER_TEMP/$name.tar.gz" |
+            sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/$name:$PATH"
+          node apps/server/scripts/cli.ts build-exe --verbose --target darwin-arm64
+          mkdir -p "$RUNNER_TEMP/no-monitor"
+          node scripts/build-cli-archive.ts --platform mac --arch arm64 --version "$VERSION" \
+            --resource-monitor-dir "$RUNNER_TEMP/no-monitor" --output-dir release
+
       - name: Upload app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -173,6 +219,8 @@ jobs:
             release/*.exe.blockmap
             release/*.AppImage
             release/*.deb
+            release/t3-*.zip
+            release/t3-*.tar.gz
             release/${{ matrix.feed }}
           if-no-files-found: error
           compression-level: 0
@@ -202,6 +250,13 @@ jobs:
       - name: Announce the version to Macs
         run: |
           { grep -E '^(version|releaseDate):' release/nightly-linux.yml; echo 'files: []'; } > release/nightly-mac.yml
+
+      # A server refuses to install a package that this list does not name.
+      - name: List server package checksums
+        working-directory: release
+        run: |
+          test "$(ls t3-*-{win32-x64.zip,linux-x64.tar.gz,darwin-arm64.tar.gz} | wc -l)" = 3
+          sha256sum t3-*.zip t3-*.tar.gz > SHA256SUMS
 
       # Installed copies must never see a release whose files are still uploading, so it starts as a
       # draft. A rerun replaces what its first attempt left behind.
