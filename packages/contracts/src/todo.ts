@@ -1,0 +1,71 @@
+import * as Schema from "effect/Schema";
+
+import {
+  ForwardCompatibleArray,
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TodoId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+
+/** A project's to-do list, kept by the user and shared by every thread of that project. */
+
+export const TODO_TEXT_MAX_CHARS = 4_000;
+
+export const TodoText = TrimmedNonEmptyString.check(Schema.isMaxLength(TODO_TEXT_MAX_CHARS));
+
+export const TodoStatus = Schema.Literals(["todo", "doing", "done"]);
+export type TodoStatus = typeof TodoStatus.Type;
+
+export const Todo = Schema.Struct({
+  id: TodoId,
+  projectId: ProjectId,
+  text: TodoText,
+  status: TodoStatus,
+  /** The thread that last got this item in a message. */
+  threadId: Schema.optional(ThreadId),
+  createdAt: IsoDateTime,
+  completedAt: Schema.optional(IsoDateTime),
+});
+export type Todo = typeof Todo.Type;
+
+/** The most completed items one list carries. */
+export const TODO_COMPLETED_LIMIT_MAX = 2_000;
+
+export const TodoListInput = Schema.Struct({
+  projectId: ProjectId,
+  /** How many completed items to send, newest first. 0 sends only their count. */
+  completedLimit: Schema.optional(
+    NonNegativeInt.check(Schema.isLessThanOrEqualTo(TODO_COMPLETED_LIMIT_MAX)),
+  ),
+});
+export type TodoListInput = typeof TodoListInput.Type;
+
+export const TodoListResult = Schema.Struct({
+  /** Newest first. Every open item, and only the latest completed ones. */
+  todos: ForwardCompatibleArray(Todo),
+  completedCount: NonNegativeInt,
+});
+export type TodoListResult = typeof TodoListResult.Type;
+
+export const TodoAddInput = Schema.Struct({ projectId: ProjectId, text: TodoText });
+export type TodoAddInput = typeof TodoAddInput.Type;
+
+export const TodoUpdateInput = Schema.Struct({
+  id: TodoId,
+  text: Schema.optional(TodoText),
+  /** `todo` also drops the item's thread. Only a message puts an item in Doing. */
+  status: Schema.optional(Schema.Literals(["todo", "done"])),
+});
+export type TodoUpdateInput = typeof TodoUpdateInput.Type;
+
+export const TodoDeleteInput = Schema.Struct({ id: TodoId });
+export type TodoDeleteInput = typeof TodoDeleteInput.Type;
+
+export class TodoError extends Schema.TaggedError<TodoError>()("TodoError", {
+  message: Schema.String,
+  todoId: Schema.optional(TodoId),
+  cause: Schema.optional(Schema.Defect()),
+}) {}

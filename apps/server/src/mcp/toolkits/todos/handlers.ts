@@ -1,0 +1,78 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { TodoError } from "@t3tools/contracts/todo";
+import * as Effect from "effect/Effect";
+
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectTodos from "../../../todos/ProjectTodos.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import { TodosToolkit } from "./tools.ts";
+
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const toFailure = (error: TodoError) => invalid(error.message);
+
+/** Every tool works on the calling thread's own project, so lists never mix. */
+const readCaller = Effect.gen(function* () {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const threadId = scope.thread?.threadId;
+  if (threadId === undefined) return yield* invalid("Call this from a T3 Code thread.");
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const thread = yield* threads
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(() => invalid("Could not read this thread's project.")));
+  if (thread === null) return yield* invalid("This thread no longer exists.");
+  return { threadId, projectId: thread.projectId };
+});
+
+const linkedCallers = { refused: "change this project's to-dos" } as const;
+
+export const layer = McpToolAccess.toLayer(TodosToolkit, {
+  list_todos: McpToolAccess.reads(({ includeCompleted }) =>
+    Effect.gen(function* () {
+      const { projectId } = yield* readCaller;
+      const todos = yield* ProjectTodos.ProjectTodos;
+      return yield* todos
+        .list(includeCompleted ? { projectId } : { projectId, completedLimit: 0 })
+        .pipe(Effect.mapError(toFailure));
+    }),
+  ),
+  add_todo: McpToolAccess.writes(
+    ({ text }) =>
+      Effect.gen(function* () {
+        const { projectId } = yield* readCaller;
+        const todos = yield* ProjectTodos.ProjectTodos;
+        return yield* todos.add({ projectId, text }).pipe(Effect.mapError(toFailure));
+      }),
+    { linkedCallers },
+  ),
+  complete_todo: McpToolAccess.writes(
+    ({ todoId }) =>
+      Effect.gen(function* () {
+        const caller = yield* readCaller;
+        const todos = yield* ProjectTodos.ProjectTodos;
+        return yield* todos.complete(todoId, caller).pipe(Effect.mapError(toFailure));
+      }),
+    { linkedCallers },
+  ),
+  update_todo: McpToolAccess.writes(
+    ({ todoId, text, status }) =>
+      Effect.gen(function* () {
+        const { projectId } = yield* readCaller;
+        const todos = yield* ProjectTodos.ProjectTodos;
+        return yield* todos
+          .update({ id: todoId, text, status }, projectId)
+          .pipe(Effect.mapError(toFailure));
+      }),
+    { linkedCallers },
+  ),
+  delete_todo: McpToolAccess.writes(
+    ({ todoId }) =>
+      Effect.gen(function* () {
+        const { projectId } = yield* readCaller;
+        const todos = yield* ProjectTodos.ProjectTodos;
+        return yield* todos.delete(todoId, projectId).pipe(Effect.mapError(toFailure));
+      }),
+    { linkedCallers },
+  ),
+});

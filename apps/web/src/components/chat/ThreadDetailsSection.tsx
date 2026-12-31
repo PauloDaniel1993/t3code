@@ -8,6 +8,7 @@ export function ThreadDetailsSection({
   actions,
   separated = true,
   showHeading = true,
+  onHeadingClick,
   children,
   ...props
 }: Omit<ComponentProps<"section">, "className" | "style" | "title" | "aria-labelledby"> & {
@@ -16,6 +17,8 @@ export function ThreadDetailsSection({
   actions?: ReactNode;
   separated?: boolean;
   showHeading?: boolean;
+  /** Lets a click anywhere on the heading row do what the section's own toggle in `actions` does. */
+  onHeadingClick?: () => void;
 }) {
   return (
     <section
@@ -33,7 +36,15 @@ export function ThreadDetailsSection({
         className={cn(
           "mb-1 flex min-h-8 min-w-0 items-center justify-between gap-2 px-2.5",
           !showHeading && "hidden",
+          onHeadingClick && "cursor-pointer",
         )}
+        // Pointer only: the toggle in `actions` is the control for keyboards and screen readers.
+        onClick={
+          onHeadingClick &&
+          ((event) => {
+            if (!(event.target as Element).closest("button, a")) onHeadingClick();
+          })
+        }
       >
         <h3
           id={headingId}

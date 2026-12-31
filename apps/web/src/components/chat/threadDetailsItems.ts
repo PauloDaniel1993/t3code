@@ -17,6 +17,11 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: true,
   },
   {
+    id: "todos",
+    label: msg({ context: "thread details item: the project's own task list" })`Tasks`,
+    defaultVisible: true,
+  },
+  {
     id: "servers",
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
     defaultVisible: true,
@@ -98,6 +103,11 @@ export const THREAD_DETAILS_BLOCKS = [
   { id: "branch", group: "versionControl", label: msg("Branch and pull request") },
   { id: "git", group: "versionControl", label: msg("Git actions") },
   { id: "repositories", group: "versionControl", label: msg("Repositories") },
+  {
+    id: "todos",
+    group: null,
+    label: msg({ context: "thread details item: the project's own task list" })`Tasks`,
+  },
   {
     id: "servers",
     group: null,

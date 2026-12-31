@@ -3541,6 +3541,14 @@
   "aee22143bb614c5a": [["count", "plural", { "few": ["Zażądano utworzenia wątku ", ["count"], " razy"], "many": ["Zażądano utworzenia wątku ", ["count"], " razy"], "one": ["Zażądano utworzenia wątku ", ["count"], " raz"], "other": ["Zażądano utworzenia wątku ", ["count"], " razy"] }]],
   "2f3126c252580c5c": [["count", "plural", { "one": ["Listed tasks ", ["count"], " time"], "other": ["Listed tasks ", ["count"], " times"] }]],
   "39f95dfbdf27dff1": [["count", "plural", { "one": ["Tried to list tasks ", ["count"], " time"], "other": ["Tried to list tasks ", ["count"], " times"] }]],
+  "682a120f84cd8e94": [["count", "plural", { "one": ["Dodano ", ["count"], " zadanie"], "few": ["Dodano ", ["count"], " zadania"], "many": ["Dodano ", ["count"], " zadań"], "other": ["Dodano ", ["count"], " zadania"] }]],
+  "d0e0606d47cefda8": [["count", "plural", { "one": ["Próbowano dodać ", ["count"], " zadanie"], "few": ["Próbowano dodać ", ["count"], " zadania"], "many": ["Próbowano dodać ", ["count"], " zadań"], "other": ["Próbowano dodać ", ["count"], " zadania"] }]],
+  "f759e9c5b945be79": [["count", "plural", { "one": ["Ukończono ", ["count"], " zadanie"], "few": ["Ukończono ", ["count"], " zadania"], "many": ["Ukończono ", ["count"], " zadań"], "other": ["Ukończono ", ["count"], " zadania"] }]],
+  "6326d8da7b929913": [["count", "plural", { "one": ["Próbowano ukończyć ", ["count"], " zadanie"], "few": ["Próbowano ukończyć ", ["count"], " zadania"], "many": ["Próbowano ukończyć ", ["count"], " zadań"], "other": ["Próbowano ukończyć ", ["count"], " zadania"] }]],
+  "7338a144e8995f20": [["count", "plural", { "one": ["Zmieniono ", ["count"], " zadanie"], "few": ["Zmieniono ", ["count"], " zadania"], "many": ["Zmieniono ", ["count"], " zadań"], "other": ["Zmieniono ", ["count"], " zadania"] }]],
+  "3aa73c678b78ea14": [["count", "plural", { "one": ["Próbowano zmienić ", ["count"], " zadanie"], "few": ["Próbowano zmienić ", ["count"], " zadania"], "many": ["Próbowano zmienić ", ["count"], " zadań"], "other": ["Próbowano zmienić ", ["count"], " zadania"] }]],
+  "8ab6e27cbcb899c2": [["count", "plural", { "one": ["Usunięto ", ["count"], " zadanie"], "few": ["Usunięto ", ["count"], " zadania"], "many": ["Usunięto ", ["count"], " zadań"], "other": ["Usunięto ", ["count"], " zadania"] }]],
+  "2893f388a957af95": [["count", "plural", { "one": ["Próbowano usunąć ", ["count"], " zadanie"], "few": ["Próbowano usunąć ", ["count"], " zadania"], "many": ["Próbowano usunąć ", ["count"], " zadań"], "other": ["Próbowano usunąć ", ["count"], " zadania"] }]],
   "d0318fa3dbd215cf": [
     [
       "attachments",
@@ -5993,6 +6001,7 @@
   "2b4bba10fa47d233": "Ścieżka",
   "f9c26ab7f31b864b": "Wątek",
   "9387a8d2fa579d7d": "Maszyna",
+  "fa28359392a89a76": "Zadanie",
   "4430660a0919afca": "Umiejętność",
   "0b63f56d3b1ca80b": "Dla tej umiejętności nie ma dostępnego opisu.",
   "d42a2b9261acefcf": "Wyświetl instrukcje",

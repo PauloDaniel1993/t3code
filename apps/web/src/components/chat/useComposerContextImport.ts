@@ -16,7 +16,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -111,6 +111,7 @@ export function useComposerContextImport(input: {
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly activeThread: ChatComposerProps["activeThread"];
   readonly activeThreadId: ChatComposerProps["activeThreadId"];
+  readonly activeProjectId: ProjectId | null;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly attachmentDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly attachmentTargetKey: string;
@@ -134,6 +135,7 @@ export function useComposerContextImport(input: {
     linkedEnvironments,
     activeThread,
     activeThreadId,
+    activeProjectId,
     composerDraftTarget,
     attachmentDraftTarget,
     attachmentTargetKey,
@@ -454,7 +456,9 @@ export function useComposerContextImport(input: {
                     ? existing.record.id
                     : undefined,
                 })
-              : existing?.kind === "thread" || existing?.kind === "environment"
+              : existing?.kind === "thread" ||
+                  existing?.kind === "environment" ||
+                  existing?.kind === "todo"
                 ? existing.record
                 : existing
                   ? (uploadedContextRecordFromDraft(existing) ?? undefined)
@@ -541,6 +545,15 @@ export function useComposerContextImport(input: {
           // A machine means the same machine from any thread, so a pasted one is kept,
           // but not in an answer to an agent's question, which carries no machines.
           if (questionAttachmentTarget !== null) break;
+          addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+            appendReference: false,
+          });
+          rewritten.set(record.contextId, record.contextId);
+          break;
+        }
+        case "todo": {
+          // A task stays on its own project's list, and an answer to a question carries none.
+          if (questionAttachmentTarget !== null || record.projectId !== activeProjectId) break;
           addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
             appendReference: false,
           });

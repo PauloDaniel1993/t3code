@@ -61,6 +61,11 @@ export type T3McpToolSummaryAction =
   | "widget-set"
   | "widget-list"
   | "widget-delete"
+  | "list-todos"
+  | "add-todo"
+  | "complete-todo"
+  | "update-todo"
+  | "delete-todo"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -183,6 +188,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "read-pr-guide",
     "pull-request",
   ),
+  list_todos: tool(["List", "Listing", "Listed", "tasks"], "list-todos"),
+  add_todo: tool(["Add", "Adding", "Added", "a task"], "add-todo"),
+  complete_todo: tool(["Complete", "Completing", "Completed", "a task"], "complete-todo"),
+  update_todo: tool(["Update", "Updating", "Updated", "a task"], "update-todo"),
+  delete_todo: tool(["Delete", "Deleting", "Deleted", "a task"], "delete-todo"),
   list_issues: tool(["List", "Listing", "Listed", "issues"], "list-issues"),
   read_issue: tool(["Read", "Reading", "Read", "an issue"], "read-issue"),
   create_issue: tool(["File", "Filing", "Filed", "an issue"], "create-issue"),

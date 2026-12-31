@@ -1,0 +1,748 @@
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type Todo,
+  TODO_COMPLETED_LIMIT_MAX,
+  TODO_TEXT_MAX_CHARS,
+  type TodoStatus,
+  type TodoUpdateInput,
+} from "@t3tools/contracts/todo";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import { Link } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
+import { msg, useGT, useMessages } from "gt-react";
+import {
+  ChevronDownIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleIcon,
+  CornerDownLeftIcon,
+  EllipsisIcon,
+  MessageSquareIcon,
+  MessageSquarePlusIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+
+import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
+import { requestConfirmDialog } from "../../confirmDialog";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { observeResize } from "../../lib/observeResize";
+import { cn } from "../../lib/utils";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "../../speech/useTextFieldSpeech";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { environmentThreadShells } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { textDirection } from "../../textDirection";
+import { CircleCheckFilledIcon } from "../Icons";
+import { Button, InlineButton } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
+import { COMPOSER_TODO_DRAG_TYPE, encodeTodoDragPayload, todoRefusal } from "./composerMentionDrag";
+import { ThreadDetailsSection } from "./ThreadDetailsSection";
+
+const SECTIONS = [
+  { status: "todo", label: msg({ context: "task list section: not started" })`To do` },
+  { status: "doing", label: msg({ context: "task list section: in progress" })`Doing` },
+  { status: "done", label: msg({ context: "task list section: finished" })`Complete` },
+] as const satisfies ReadonlyArray<{ status: TodoStatus; label: unknown }>;
+
+const OpenSections = Schema.Struct({
+  tasks: Schema.Boolean,
+  todo: Schema.Boolean,
+  doing: Schema.Boolean,
+  done: Schema.Boolean,
+});
+const DEFAULT_OPEN: typeof OpenSections.Type = {
+  tasks: true,
+  todo: true,
+  doing: true,
+  done: false,
+};
+
+const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
+
+function useTodoCommands(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const m = useMessages();
+  const options = { reportFailure: false } as const;
+  const add = useAtomCommand(serverEnvironment.addTodo, options);
+  const update = useAtomCommand(serverEnvironment.updateTodo, options);
+  const remove = useAtomCommand(serverEnvironment.deleteTodo, options);
+  const succeeded = (result: Awaited<ReturnType<typeof add | typeof update | typeof remove>>) => {
+    if (result._tag === "Success") return true;
+    if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update the task list`,
+        description: thrownErrorMessage(error, m) ?? String(error),
+      });
+    }
+    return false;
+  };
+  return {
+    add: async (projectId: ProjectId, text: string) =>
+      succeeded(await add({ environmentId, input: { projectId, text } })),
+    update: async (id: Todo["id"], change: Pick<TodoUpdateInput, "text" | "status">) =>
+      succeeded(await update({ environmentId, input: { id, ...change } })),
+    remove: async (id: Todo["id"]) => succeeded(await remove({ environmentId, input: { id } })),
+  };
+}
+
+/** A task's text with the mic, for adding and for editing. Enter saves; Shift+Enter breaks the line. */
+function TodoField(props: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId;
+  ownerKey: string;
+  initialText?: string;
+  autoFocus?: boolean;
+  label: string;
+  action: ReactNode;
+  actionLabel: string;
+  onSubmit: (text: string) => Promise<boolean>;
+  onCancel?: () => void;
+}) {
+  const gt = useGT();
+  const [text, setText] = useState(props.initialText ?? "");
+  const [saving, setSaving] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const speech = useTextFieldSpeech({
+    environmentId: props.environmentId,
+    projectId: props.projectId,
+    ownerKey: props.ownerKey,
+    text,
+    textareaRef,
+    onTextChange: setText,
+    disabled: saving,
+  });
+  const submit = async (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || saving) return;
+    setSaving(true);
+    const saved = await props.onSubmit(trimmed);
+    setSaving(false);
+    if (saved) setText("");
+  };
+  const submitAfterDictation = () => speech.submitAfterDictation((value) => void submit(value));
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) submitAfterDictation();
+    } else if (event.key === "Escape" && props.onCancel) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    }
+  };
+  const cancel = () => {
+    speech.cancel();
+    props.onCancel?.();
+  };
+  return (
+    // The controls drop to a line of their own when a dictation notice makes them too wide.
+    <form
+      className="flex min-w-0 flex-wrap items-end rounded-lg border border-input bg-background pe-1 text-base/6 ring-ring/24 transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-3 has-[textarea:focus-visible]:ring-inset sm:text-xs/5 dark:bg-input/32"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submitAfterDictation();
+      }}
+    >
+      <div className="min-w-28 flex-1">
+        <TextFieldDictationCover speech={speech}>
+          <Textarea
+            ref={textareaRef}
+            unstyled
+            size="sm"
+            rows={1}
+            className="flex w-full [&_textarea]:resize-none"
+            autoFocus={props.autoFocus}
+            aria-label={props.label}
+            placeholder={props.label}
+            maxLength={TODO_TEXT_MAX_CHARS}
+            value={text}
+            readOnly={speech.freezesEditor || saving}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
+        </TextFieldDictationCover>
+      </div>
+      <div className="ms-auto flex min-h-[calc(1lh+6px)] max-w-full flex-wrap items-center justify-end gap-0.5">
+        <TextFieldSpeechControls speech={speech} disabled={saving} />
+        {props.onCancel ? (
+          <Button
+            type="button"
+            variant="ghost-muted"
+            size="icon-xs"
+            aria-label={gt`Cancel`}
+            onClick={cancel}
+          >
+            <XIcon />
+          </Button>
+        ) : null}
+        <Button
+          type="submit"
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={props.actionLabel}
+          disabled={
+            saving || speech.preparing || (text.trim().length === 0 && !speech.blocksSubmission)
+          }
+        >
+          {props.action}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function TodoThreadLink(props: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  current: boolean;
+}) {
+  const gt = useGT();
+  const { environmentId, threadId } = props;
+  const title = useAtomValue(
+    environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
+    selectShellTitle,
+  );
+  const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground/70";
+  if (props.current) return <span className={className}>{gt`In this thread`}</span>;
+  if (!title) return null;
+  return (
+    <Link
+      to="/$environmentId/$threadId"
+      params={{ environmentId, threadId }}
+      draggable={false}
+      className={cn(className, "hover:text-foreground hover:underline")}
+    >
+      <MessageSquareIcon aria-hidden className="size-3 shrink-0" />
+      <span className="min-w-0 truncate" dir={textDirection(title)}>
+        {title}
+      </span>
+    </Link>
+  );
+}
+
+const STATUS_MARKS = {
+  todo: { Icon: CircleIcon, className: "text-muted-foreground/70" },
+  doing: { Icon: CircleDashedIcon, className: "text-info-foreground" },
+  done: { Icon: CircleCheckFilledIcon, className: "text-success-foreground" },
+} as const;
+
+/**
+ * A task's state, drawn the way the sidebar draws a thread's. Click to complete or reopen. It is a
+ * checkbox named by the task's text, so "checked" is what says the task is complete.
+ */
+function TodoStatusMark(props: {
+  status: TodoStatus;
+  textId: string;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const { Icon, className } = STATUS_MARKS[props.status];
+  const open = props.status !== "done";
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={!open}
+      aria-labelledby={props.textId}
+      disabled={props.disabled}
+      onClick={props.onToggle}
+      className={cn(
+        "group/mark flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset not-disabled:cursor-pointer disabled:opacity-64",
+        className,
+      )}
+    >
+      <Icon
+        aria-hidden
+        className={cn("size-3.5", open && "group-hover/mark:group-enabled/mark:hidden")}
+      />
+      {open ? (
+        <CircleCheckIcon
+          aria-hidden
+          className="hidden size-3.5 text-success-foreground group-hover/mark:group-enabled/mark:block"
+        />
+      ) : null}
+    </button>
+  );
+}
+
+/**
+ * Where keyboard focus goes when a row leaves its list: the row after it, the one before, or the
+ * block's own toggle. Without this the page would take the focus and the user would lose their place.
+ */
+function focusAfterLeaving(row: HTMLElement | null): () => void {
+  const mark = (neighbour: Element | null | undefined) =>
+    neighbour?.querySelector<HTMLElement>('[role="checkbox"]');
+  const target =
+    mark(row?.nextElementSibling) ??
+    mark(row?.previousElementSibling) ??
+    row?.closest("[data-project-todos]")?.querySelector<HTMLElement>("button[aria-expanded]");
+  return () => {
+    const active = row?.ownerDocument.activeElement;
+    if (active && active !== row?.ownerDocument.body && !row?.contains(active)) return;
+    if (target?.isConnected) target.focus();
+  };
+}
+
+/** Moves keyboard focus to the first task "Show more" brings in, since the button itself may go. */
+function focusFirstAdded(button: HTMLElement) {
+  const item = button.closest("li");
+  const list = item?.parentElement;
+  const last = item?.previousElementSibling;
+  if (!list || !last) return;
+  const observer = new MutationObserver(() => {
+    const added = last.nextElementSibling;
+    if (!added || added === item) return;
+    observer.disconnect();
+    const active = list.ownerDocument.activeElement;
+    if (active !== button && active !== list.ownerDocument.body) return;
+    added.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
+  });
+  observer.observe(list, { childList: true });
+  setTimeout(() => observer.disconnect(), 10_000);
+}
+
+function TodoRow(props: {
+  todo: Todo;
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  canEdit: boolean;
+  commands: ReturnType<typeof useTodoCommands>;
+  onAddToMessage: (todo: Todo) => void;
+}) {
+  const gt = useGT();
+  const { todo, commands } = props;
+  const textId = useId();
+  const menuLabelId = useId();
+  const rowRef = useRef<HTMLLIElement>(null);
+  const refocusMenu = useRef(false);
+  const [editing, setEditing] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const done = todo.status === "done";
+  const measure = (text: HTMLParagraphElement | null) => {
+    if (!text) return;
+    const update = () => setClipped(text.scrollHeight > text.clientHeight + 1);
+    update();
+    return observeResize(text, update);
+  };
+  const stopEditing = () => {
+    refocusMenu.current = true;
+    setEditing(false);
+  };
+  /** A status change or a delete takes the row out of this list. */
+  const leave = async (change: () => Promise<boolean>) => {
+    const refocus = focusAfterLeaving(rowRef.current);
+    if (await change()) refocus();
+  };
+  const remove = async () => {
+    if (!done) {
+      const title = todo.text.length > 80 ? `${todo.text.slice(0, 80)}…` : todo.text;
+      const message = `${gt`Delete "${{ title }}"?`}\n${gt`This cannot be undone.`}`;
+      const confirmed =
+        (await requestConfirmDialog(message, { variant: "destructive" })) ??
+        window.confirm(message);
+      if (!confirmed) return;
+    }
+    await leave(() => commands.remove(todo.id));
+  };
+  if (editing) {
+    return (
+      <li className="px-2.5 py-1">
+        <TodoField
+          environmentId={props.environmentId}
+          projectId={todo.projectId}
+          ownerKey={JSON.stringify(["project-todo-edit", props.environmentId, todo.id])}
+          initialText={todo.text}
+          autoFocus
+          label={gt`Edit task`}
+          action={<CornerDownLeftIcon />}
+          actionLabel={gt`Save task`}
+          onSubmit={async (text) => {
+            const saved = text === todo.text || (await commands.update(todo.id, { text }));
+            if (saved) stopEditing();
+            return saved;
+          }}
+          onCancel={stopEditing}
+        />
+      </li>
+    );
+  }
+  return (
+    <li
+      ref={rowRef}
+      data-todo-status={todo.status}
+      draggable
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "copyMove";
+        event.dataTransfer.setData(COMPOSER_TODO_DRAG_TYPE, encodeTodoDragPayload(todo));
+        event.dataTransfer.setData("text/plain", todo.text);
+        setDragging(true);
+      }}
+      onDragEnd={() => setDragging(false)}
+      className={cn(
+        "group/todo flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-1.5 hover:bg-foreground/4 active:cursor-grabbing",
+        dragging && "opacity-50",
+      )}
+    >
+      <TodoStatusMark
+        status={todo.status}
+        textId={textId}
+        disabled={!props.canEdit}
+        onToggle={() =>
+          void leave(() => commands.update(todo.id, { status: done ? "todo" : "done" }))
+        }
+      />
+      <div className="min-w-0 flex-1">
+        <p
+          id={textId}
+          ref={measure}
+          dir={textDirection(todo.text)}
+          className={cn(
+            "text-xs/5 whitespace-pre-line wrap-anywhere",
+            !expanded && "line-clamp-3",
+            done ? "text-muted-foreground" : "text-foreground/90",
+          )}
+        >
+          {todo.text}
+        </p>
+        {clipped || expanded ? (
+          <div className="text-2xs/4">
+            <InlineButton
+              tone="muted"
+              aria-expanded={expanded}
+              aria-controls={textId}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? gt`Show less` : gt`Show more`}
+            </InlineButton>
+          </div>
+        ) : null}
+        {todo.threadId ? (
+          <TodoThreadLink
+            environmentId={props.environmentId}
+            threadId={todo.threadId}
+            current={todo.threadId === props.threadId}
+          />
+        ) : null}
+      </div>
+      <div className="flex h-5 shrink-0 items-center opacity-0 group-focus-within/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                ref={(button) => {
+                  // Editing replaces the row, so the menu it was opened from takes the focus back.
+                  if (!button || !refocusMenu.current) return;
+                  refocusMenu.current = false;
+                  button.focus();
+                }}
+                variant="ghost-muted"
+                size="icon-micro"
+                aria-labelledby={`${menuLabelId} ${textId}`}
+              />
+            }
+          >
+            <EllipsisIcon />
+            <span id={menuLabelId} className="sr-only">{gt`Task actions`}</span>
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => props.onAddToMessage(todo)}>
+              <MessageSquarePlusIcon />
+              {gt`Add to message`}
+            </MenuItem>
+            {props.canEdit ? (
+              <>
+                <MenuItem onClick={() => setEditing(true)}>
+                  <PencilIcon />
+                  {gt({ context: "verb, change a task's text" })`Edit`}
+                </MenuItem>
+                {todo.status === "doing" ? (
+                  <MenuItem
+                    onClick={() => void leave(() => commands.update(todo.id, { status: "todo" }))}
+                  >
+                    <Undo2Icon />
+                    {gt`Move to To do`}
+                  </MenuItem>
+                ) : null}
+                <MenuItem variant="destructive" onClick={() => void remove()}>
+                  <Trash2Icon />
+                  {gt({ context: "verb, delete a task" })`Delete`}
+                </MenuItem>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * To do, Doing and Complete sit inside Tasks, so their headers are quieter than the card's block
+ * titles and open from the left. An empty one has nothing to open: it dims and loses its chevron.
+ */
+function TodoSectionHeader(props: {
+  id: string;
+  label: string;
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const empty = props.count === 0;
+  const className = cn(
+    // The count sits under the Tasks count, which has a chevron to its right.
+    "flex h-6 w-full items-center gap-1.5 rounded-md ps-2.5 pe-7.5 text-left text-2xs text-muted-foreground",
+    empty
+      ? "opacity-50 select-none"
+      : "cursor-pointer outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset",
+  );
+  const content = (
+    <>
+      <ChevronDownIcon
+        aria-hidden
+        className={cn(
+          "size-3 shrink-0 transition-transform",
+          !props.expanded && "-rotate-90",
+          empty && "invisible",
+        )}
+      />
+      <span id={props.id} className="min-w-0 flex-1 truncate">
+        {props.label}
+      </span>
+      <span className="tabular-nums">{props.count}</span>
+    </>
+  );
+  if (empty) return <div className={className}>{content}</div>;
+  return (
+    <button
+      type="button"
+      aria-expanded={props.expanded}
+      className={className}
+      onClick={props.onToggle}
+    >
+      {content}
+    </button>
+  );
+}
+
+const COMPLETED_PAGE = 100;
+
+/** The project's task list: the same in every thread of the project, and in no other project. */
+export function ThreadDetailsTodos(props: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId;
+  threadId: ThreadId;
+  composerTarget: ComposerThreadTarget;
+  onComposerFocusRequest: () => void;
+  /** A short card keeps one line, which opens the list. */
+  compact: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const sectionId = useId();
+  const { environmentId, projectId, compact } = props;
+  const canEdit = useAtomValue(serverEnvironment.addTodo.permissionAtom(environmentId));
+  const commands = useTodoCommands(environmentId);
+  const [open, setOpen] = useLocalStorage("t3code:project-todos-open", DEFAULT_OPEN, OpenSections);
+  const toggle = (section: keyof typeof DEFAULT_OPEN) =>
+    setOpen((current) => ({ ...current, [section]: !current[section] }));
+  // A short card starts closed, unless the card shrank while the user was working in the list.
+  const [compactOpen, setCompactOpen] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const [wasCompact, setWasCompact] = useState(compact);
+  if (compact !== wasCompact) {
+    setWasCompact(compact);
+    if (compact) setCompactOpen(focusWithin);
+  }
+  const shown = compact ? compactOpen : open.tasks;
+  const [completedLimit, setCompletedLimit] = useState(COMPLETED_PAGE);
+  // Completed tasks are only sent while they are on screen; their count always is.
+  const completedShown = shown && open.done ? completedLimit : 0;
+  const live = useEnvironmentQuery(
+    serverEnvironment.todosLive({
+      environmentId,
+      input:
+        completedShown === COMPLETED_PAGE
+          ? { projectId }
+          : { projectId, completedLimit: completedShown },
+    }),
+  ).data;
+  // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
+  const [list, setList] = useState(live);
+  if (live && live !== list) setList(live);
+  if (!list) return null;
+
+  const byStatus = {
+    todo: list.todos.filter((todo) => todo.status === "todo"),
+    doing: list.todos.filter((todo) => todo.status === "doing"),
+    done: list.todos.filter((todo) => todo.status === "done"),
+  };
+  const counts = {
+    todo: byStatus.todo.length,
+    doing: byStatus.doing.length,
+    done: list.completedCount,
+  };
+  const openCount = counts.todo + counts.doing;
+  const total = openCount + counts.done;
+  const olderCompleted = Math.min(
+    COMPLETED_PAGE,
+    counts.done - byStatus.done.length,
+    TODO_COMPLETED_LIMIT_MAX - completedLimit,
+  );
+  const addToMessage = (todo: Todo) => {
+    const refusal = todoRefusal(todo, { projectId, threadId: props.threadId });
+    if (refusal) {
+      toastManager.add({
+        type: "error",
+        title: gt`Unable to add to chat`,
+        description:
+          refusal === "other-thread"
+            ? gt`Another thread is doing this task. Move it to To do first.`
+            : gt`This task belongs to another project.`,
+      });
+      return;
+    }
+    useComposerDraftStore
+      .getState()
+      .addEnvironmentContexts(props.composerTarget, [todoContextRecord(todo)]);
+    props.onComposerFocusRequest();
+  };
+
+  const toggleLabel = (isOpen: boolean) =>
+    isOpen
+      ? gt`Collapse tasks, ${{ count: openCount }} open`
+      : gt`Expand tasks, ${{ count: openCount }} open`;
+  const chevron = (isOpen: boolean) => (
+    <ChevronDownIcon
+      aria-hidden
+      className={cn("size-3 shrink-0 transition-transform", !isOpen && "-rotate-90")}
+    />
+  );
+
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-todos-heading"
+      title={gt`Tasks`}
+      showHeading={!compact}
+      data-project-todos
+      data-thread-details-compact-rows={compact ? "" : undefined}
+      onHeadingClick={() => toggle("tasks")}
+      actions={
+        <Button
+          variant="ghost-muted"
+          size="micro"
+          aria-expanded={open.tasks}
+          aria-label={toggleLabel(open.tasks)}
+          onClick={() => toggle("tasks")}
+        >
+          <span className="text-2xs tabular-nums">{openCount}</span>
+          {chevron(open.tasks)}
+        </Button>
+      }
+    >
+      {compact ? (
+        <button
+          key="compact"
+          type="button"
+          aria-expanded={compactOpen}
+          aria-label={toggleLabel(compactOpen)}
+          className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
+          onClick={() => setCompactOpen(!compactOpen)}
+        >
+          <span className="min-w-0 flex-1 truncate">{gt`Tasks`}</span>
+          <span className="text-2xs font-medium tabular-nums">{openCount}</span>
+          {chevron(compactOpen)}
+        </button>
+      ) : null}
+      {/* The card leaves this list out of its height, so opening it never hides other rows. */}
+      <div
+        key="list"
+        data-thread-details-task-list
+        hidden={!shown}
+        className="flex flex-col"
+        onFocus={() => setFocusWithin(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
+        }}
+      >
+        {canEdit ? (
+          <div className="px-2.5 pb-1">
+            <TodoField
+              environmentId={environmentId}
+              projectId={projectId}
+              ownerKey={JSON.stringify(["project-todo", environmentId, projectId])}
+              label={gt`Add a task`}
+              action={<PlusIcon />}
+              actionLabel={gt`Add task`}
+              onSubmit={(text) => commands.add(projectId, text)}
+            />
+          </div>
+        ) : null}
+        {total === 0
+          ? null
+          : SECTIONS.map(({ status, label }) => (
+              <div key={status}>
+                <TodoSectionHeader
+                  id={`${sectionId}-${status}`}
+                  label={m(label)}
+                  count={counts[status]}
+                  expanded={open[status]}
+                  onToggle={() => toggle(status)}
+                />
+                {open[status] && byStatus[status].length > 0 ? (
+                  <ul aria-labelledby={`${sectionId}-${status}`} className="flex flex-col">
+                    {byStatus[status].map((todo) => (
+                      <TodoRow
+                        key={todo.id}
+                        todo={todo}
+                        environmentId={environmentId}
+                        threadId={props.threadId}
+                        canEdit={canEdit}
+                        commands={commands}
+                        onAddToMessage={addToMessage}
+                      />
+                    ))}
+                    {status === "done" && olderCompleted > 0 ? (
+                      <li className="px-2.5 py-1 text-2xs/4">
+                        <InlineButton
+                          tone="muted"
+                          onClick={(event) => {
+                            focusFirstAdded(event.currentTarget);
+                            setCompletedLimit(completedLimit + COMPLETED_PAGE);
+                          }}
+                        >
+                          {gt`Show ${{ count: olderCompleted }} more`}
+                        </InlineButton>
+                      </li>
+                    ) : null}
+                  </ul>
+                ) : null}
+              </div>
+            ))}
+      </div>
+    </ThreadDetailsSection>
+  );
+}

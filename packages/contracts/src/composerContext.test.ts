@@ -112,6 +112,13 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
     threadId: "thread-1",
     title: "Fix login flow",
   },
+  todo: {
+    ...base,
+    kind: "todo",
+    label: "Fix the sidebar",
+    todoId: "todo:1",
+    text: "Fix the sidebar",
+  },
   environment: {
     ...base,
     kind: "environment",

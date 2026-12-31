@@ -3362,6 +3362,14 @@
   "aee22143bb614c5a": [["count", "plural", { "one": ["Requested thread creation ", ["count"], " time"], "other": ["Requested thread creation ", ["count"], " times"] }]],
   "2f3126c252580c5c": [["count", "plural", { "one": ["Listed tasks ", ["count"], " time"], "other": ["Listed tasks ", ["count"], " times"] }]],
   "39f95dfbdf27dff1": [["count", "plural", { "one": ["Tried to list tasks ", ["count"], " time"], "other": ["Tried to list tasks ", ["count"], " times"] }]],
+  "682a120f84cd8e94": [["count", "plural", { "one": ["Added ", ["count"], " task"], "other": ["Added ", ["count"], " tasks"] }]],
+  "d0e0606d47cefda8": [["count", "plural", { "one": ["Tried to add ", ["count"], " task"], "other": ["Tried to add ", ["count"], " tasks"] }]],
+  "f759e9c5b945be79": [["count", "plural", { "one": ["Completed ", ["count"], " task"], "other": ["Completed ", ["count"], " tasks"] }]],
+  "6326d8da7b929913": [["count", "plural", { "one": ["Tried to complete ", ["count"], " task"], "other": ["Tried to complete ", ["count"], " tasks"] }]],
+  "7338a144e8995f20": [["count", "plural", { "one": ["Updated ", ["count"], " task"], "other": ["Updated ", ["count"], " tasks"] }]],
+  "3aa73c678b78ea14": [["count", "plural", { "one": ["Tried to update ", ["count"], " task"], "other": ["Tried to update ", ["count"], " tasks"] }]],
+  "8ab6e27cbcb899c2": [["count", "plural", { "one": ["Deleted ", ["count"], " task"], "other": ["Deleted ", ["count"], " tasks"] }]],
+  "2893f388a957af95": [["count", "plural", { "one": ["Tried to delete ", ["count"], " task"], "other": ["Tried to delete ", ["count"], " tasks"] }]],
   "d0318fa3dbd215cf": [
     [
       "attachments",
@@ -5110,6 +5118,7 @@
   "2b4bba10fa47d233": "Path",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Machine",
+  "fa28359392a89a76": "Task",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No description is available for this skill.",
   "d42a2b9261acefcf": "View instructions",

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   ComposerContextId,
@@ -8,8 +8,10 @@ import {
   type KnownComposerContextRecord,
   type EnvironmentContextRecord,
   type ThreadContextRecord,
+  type TodoContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { Todo } from "@t3tools/contracts/todo";
 
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
@@ -103,6 +105,21 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
     environmentId: ref.environmentId,
     threadId: ref.threadId,
     title: label,
+  };
+}
+
+/** One record per to-do, so dragging the same item in twice reuses its chip. */
+export function todoContextRecord(
+  todo: Pick<Todo, "id" | "projectId" | "text">,
+): TodoContextRecord {
+  return {
+    version: 1,
+    kind: "todo",
+    contextId: toKindScopedComposerContextId("todo", todo.id),
+    label: sanitizeComposerContextLabel(todo.text, "todo"),
+    todoId: todo.id,
+    projectId: todo.projectId,
+    text: todo.text,
   };
 }
 
@@ -528,6 +545,13 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
       );
       return lines.join("\n");
     }
+    case "todo":
+      return [
+        `todoId: ${record.todoId}`,
+        "text:",
+        indent(separateSkillSigils(record.text)),
+        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId })}). If it is unfinished, failing or waiting on the user, leave it open.`,
+      ].join("\n");
     case "environment":
       return [
         `label: ${record.label}`,
@@ -644,6 +668,24 @@ export function threadContextsOutsideEnvironment(input: {
       referenced.has(record.contextId) &&
       record.environmentId !== input.environmentId &&
       !input.linkedEnvironments.has(record.environmentId),
+  );
+}
+
+// A task stays on its own project's list, even when a draft moves to another project.
+export function todoContextsOutsideProject(input: {
+  text: string;
+  records: ReadonlyArray<ComposerContextRecord>;
+  projectId: ProjectId;
+}): TodoContextRecord[] {
+  const referenced = new Set(
+    collectComposerContextReferences(input.text).map((occurrence) => occurrence.contextId),
+  );
+  return input.records.filter(
+    (record): record is TodoContextRecord =>
+      record.kind === "todo" &&
+      "todoId" in record &&
+      referenced.has(record.contextId) &&
+      record.projectId !== input.projectId,
   );
 }
 

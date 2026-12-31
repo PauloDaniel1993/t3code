@@ -25,6 +25,7 @@ import {
   isVideoAttachment,
 } from "../../types";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
+import { TodoContextChip } from "../TodoContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
@@ -431,6 +432,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             leading={context.reference.leading ?? false}
             trailing={context.reference.trailing ?? false}
           />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "todo",
+      canRender: (record) => record.kind === "todo",
+      render: (record, context) =>
+        record.kind === "todo" ? (
+          <TodoContextChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

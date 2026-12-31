@@ -70,6 +70,8 @@ const PRESENTATIONS = {
   environment: { accent: "#3f9a4f", symbol: "server.rack", icon: "server" },
   secret: { accent: "#009f6e", symbol: "lock", icon: "lock" },
   response: { accent: "#7f8793", symbol: "", icon: null },
+  // A task from the project's list, in web's color for it.
+  todo: { accent: "#0096af", symbol: "checklist", icon: null },
 } as const satisfies Record<string, Look>;
 
 const PULL_REQUEST_PRESENTATIONS = {

@@ -61,7 +61,6 @@ import type {
   ComposerContextId,
   ResponseContextRecord,
   ThreadContextRecord,
-  EnvironmentContextRecord,
   ComposerContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -150,6 +149,7 @@ import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
   dataTransferHasComposerMention,
   makeComposerMentionDragHandlers,
+  todoRefusal,
 } from "./composerMentionDrag";
 import { serializeComposerImages } from "./composerImagePersistence";
 import {
@@ -239,6 +239,7 @@ import {
   environmentContextRecord,
   formatComposerContextReference,
   threadContextRecord,
+  todoContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import {
@@ -266,6 +267,7 @@ import {
   leadingBoundary,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  type DraftIdentityRecord,
   attachmentContextRecord,
   copyableAttachmentContextRecord,
   previewAnnotationContextId,
@@ -523,7 +525,7 @@ export interface ChatComposerHandle {
     previewAnnotations: PreviewAnnotationPayload[];
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
-    environmentContexts: EnvironmentContextRecord[];
+    environmentContexts: DraftIdentityRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -1953,6 +1955,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     linkedEnvironments,
     activeThread,
     activeThreadId,
+    activeProjectId,
     composerDraftTarget,
     attachmentDraftTarget,
     attachmentTargetKey,
@@ -4527,12 +4530,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return inserted;
     },
+    insertTodoAtEnd: (todo) => {
+      const refusal = todoRefusal(todo, { projectId: activeProjectId, threadId: activeThreadId });
+      if (refusal) return refusal;
+      const record = todoContextRecord(todo);
+      const inserted = insertComposerTextAtEndStable(
+        `${formatInlineContextReference(environmentContextReference(record))} `,
+        { ensureLeadingBoundary: true },
+      );
+      if (inserted) {
+        addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+          appendReference: false,
+        });
+      }
+      return inserted ? "inserted" : "busy";
+    },
     setDragActive: setIsDragOverComposer,
-    onInsertRejected: () => {
+    onInsertRejected: (reason) => {
       toastManager.add({
         type: "error",
         title: gt`Unable to add to chat`,
-        description: gt`The composer is busy; try again once it is ready.`,
+        description:
+          reason === "other-project"
+            ? gt`This task belongs to another project.`
+            : reason === "other-thread"
+              ? gt`Another thread is doing this task. Move it to To do first.`
+              : gt`The composer is busy; try again once it is ready.`,
       });
     },
   });

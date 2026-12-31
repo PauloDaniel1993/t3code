@@ -3365,6 +3365,14 @@
   "aee22143bb614c5a": [["count", "plural", { "one": ["Begärde att skapa tråd ", ["count"], " gång"], "other": ["Begärde att skapa tråd ", ["count"], " gånger"] }]],
   "2f3126c252580c5c": [["count", "plural", { "one": ["Listed tasks ", ["count"], " time"], "other": ["Listed tasks ", ["count"], " times"] }]],
   "39f95dfbdf27dff1": [["count", "plural", { "one": ["Tried to list tasks ", ["count"], " time"], "other": ["Tried to list tasks ", ["count"], " times"] }]],
+  "682a120f84cd8e94": [["count", "plural", { "one": ["La till ", ["count"], " uppgift"], "other": ["La till ", ["count"], " uppgifter"] }]],
+  "d0e0606d47cefda8": [["count", "plural", { "one": ["Försökte lägga till ", ["count"], " uppgift"], "other": ["Försökte lägga till ", ["count"], " uppgifter"] }]],
+  "f759e9c5b945be79": [["count", "plural", { "one": ["Slutförde ", ["count"], " uppgift"], "other": ["Slutförde ", ["count"], " uppgifter"] }]],
+  "6326d8da7b929913": [["count", "plural", { "one": ["Försökte slutföra ", ["count"], " uppgift"], "other": ["Försökte slutföra ", ["count"], " uppgifter"] }]],
+  "7338a144e8995f20": [["count", "plural", { "one": ["Uppdaterade ", ["count"], " uppgift"], "other": ["Uppdaterade ", ["count"], " uppgifter"] }]],
+  "3aa73c678b78ea14": [["count", "plural", { "one": ["Försökte uppdatera ", ["count"], " uppgift"], "other": ["Försökte uppdatera ", ["count"], " uppgifter"] }]],
+  "8ab6e27cbcb899c2": [["count", "plural", { "one": ["Tog bort ", ["count"], " uppgift"], "other": ["Tog bort ", ["count"], " uppgifter"] }]],
+  "2893f388a957af95": [["count", "plural", { "one": ["Försökte ta bort ", ["count"], " uppgift"], "other": ["Försökte ta bort ", ["count"], " uppgifter"] }]],
   "d0318fa3dbd215cf": [
     [
       "attachments",
@@ -5362,6 +5370,7 @@
   "2b4bba10fa47d233": "Sökväg",
   "f9c26ab7f31b864b": "Tråd",
   "9387a8d2fa579d7d": "Dator",
+  "fa28359392a89a76": "Uppgift",
   "4430660a0919afca": "Färdighet",
   "0b63f56d3b1ca80b": "Ingen beskrivning finns för den här färdigheten.",
   "d42a2b9261acefcf": "Visa instruktioner",

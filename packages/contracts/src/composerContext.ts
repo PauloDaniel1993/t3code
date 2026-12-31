@@ -11,9 +11,12 @@ import {
   NonNegativeInt,
   PositiveInt,
   ThreadId,
+  ProjectId,
+  TodoId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { TodoText } from "./todo.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
@@ -30,6 +33,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "todo",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -270,6 +274,17 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+/** An item of the project's to-do list. Sending it moves the item to Doing in that thread. */
+export const TodoContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("todo"),
+  todoId: TodoId,
+  /** The list it is on. Only a thread of that project can take it. */
+  projectId: ProjectId,
+  text: TodoText,
+});
+export type TodoContextRecord = typeof TodoContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -302,6 +317,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  TodoContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

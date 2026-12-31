@@ -7,7 +7,7 @@ import {
   type AuthSessionState,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VcsRef } from "@t3tools/contracts/git";
 import { ThreadIssueLink } from "@t3tools/contracts/issue";
@@ -253,6 +253,7 @@ import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
 import { vcsEnvironment } from "../../state/vcs";
 import { useThreadRepositoryPinsStore } from "../../threadRepositoryPinsStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -262,6 +263,7 @@ import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
+import { ThreadDetailsTodos } from "./ThreadDetailsTodos";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { WorkspaceThread } from "@t3tools/shared/workspaceFolders";
@@ -812,4 +814,71 @@ it("gives screen readers the context row's details in its name, on an element wi
   // NVDA browse mode ignores the name of an element without a role.
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
+});
+
+it("keeps the project's tasks reachable on a short card", async () => {
+  const projectId = ProjectId.make("project");
+  const task = (id: string, text: string, status: "todo" | "done") => ({
+    id: TodoId.make(id),
+    projectId,
+    text,
+    status,
+    createdAt: "2026-12-31T00:00:00.000Z",
+    ...(status === "done" ? { completedAt: "2026-12-31T01:00:00.000Z" } : {}),
+  });
+  const requested: Array<number | undefined> = [];
+  using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(({ input }) => {
+    requested.push(input.completedLimit);
+    return Atom.make(
+      AsyncResult.success({
+        // Completed tasks are only sent when asked for.
+        todos: [
+          task("todo:1", "Fix the sidebar", "todo"),
+          ...(input.completedLimit === 0 ? [] : [task("todo:2", "Write the notes", "done")]),
+        ],
+        completedCount: 1,
+      }),
+    ) as never;
+  });
+  using _canEdit = vi
+    .spyOn(serverEnvironment.addTodo, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  const todos = (compact: boolean) => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ThreadDetailsTodos
+        environmentId={threadRef.environmentId}
+        projectId={projectId}
+        threadId={threadRef.threadId}
+        composerTarget={threadRef}
+        onComposerFocusRequest={() => {}}
+        compact={compact}
+      />
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(todos(true));
+
+  const row = page.getByRole("button", { name: "Expand tasks, 1 open" });
+  await expect.element(page.getByText("Fix the sidebar")).not.toBeVisible();
+  await row.click();
+  // The mark is a checkbox named by its task, inside a list named by its section.
+  const list = page.getByRole("list", { name: "To do" });
+  await expect.element(list.getByRole("checkbox", { name: "Fix the sidebar" })).not.toBeChecked();
+  expect(requested).toEqual([0]);
+
+  await page.getByRole("button", { name: /^Complete/ }).click();
+  await expect
+    .element(
+      page.getByRole("list", { name: "Complete" }).getByRole("checkbox", {
+        name: "Write the notes",
+      }),
+    )
+    .toBeChecked();
+  expect(requested).toEqual([0, undefined]);
+
+  // What is being typed survives the card growing back to full size.
+  await page.getByRole("textbox", { name: "Add a task" }).fill("Half a thought");
+  await screen.rerender(todos(false));
+  await expect
+    .element(page.getByRole("textbox", { name: "Add a task" }))
+    .toHaveValue("Half a thought");
 });

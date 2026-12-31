@@ -39,6 +39,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadDetailsTodos } from "./ThreadDetailsTodos";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -166,6 +167,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
+  const keepsTodos = useAtomValue(
+    serverEnvironment.configValueAtom(props.environmentId),
+    (config) => config?.environment.capabilities.projectTodos === true,
+  );
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
@@ -449,6 +454,19 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               showActions={visible.gitActions}
             />
           ) : null,
+          todos:
+            visible.todos && keepsTodos && project !== null ? (
+              <ThreadDetailsTodos
+                // Each project has its own list, so nothing carries over between them.
+                key={props.projectId}
+                compact={density !== "full"}
+                environmentId={props.environmentId}
+                projectId={props.projectId}
+                threadId={props.threadId}
+                composerTarget={props.composerDraftTarget}
+                onComposerFocusRequest={props.onComposerFocusRequest}
+              />
+            ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />

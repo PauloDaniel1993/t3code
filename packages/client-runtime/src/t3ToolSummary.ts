@@ -1702,6 +1702,121 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "list-todos": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Listed tasks ${{ count }} time`,
+                other: part`Listed tasks ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to list tasks ${{ count }} time`,
+                other: part`Tried to list tasks ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "add-todo": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Added ${{ count }} task`,
+                other: part`Added ${{ count }} tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to add ${{ count }} task`,
+                other: part`Tried to add ${{ count }} tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "complete-todo": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Completed ${{ count }} task`,
+                other: part`Completed ${{ count }} tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to complete ${{ count }} task`,
+                other: part`Tried to complete ${{ count }} tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "update-todo": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Updated ${{ count }} task`,
+                other: part`Updated ${{ count }} tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to update ${{ count }} task`,
+                other: part`Tried to update ${{ count }} tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "delete-todo": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Deleted ${{ count }} task`,
+                other: part`Deleted ${{ count }} tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to delete ${{ count }} task`,
+                other: part`Tried to delete ${{ count }} tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "theme-set": {
       const count = selected.length;
       label = done

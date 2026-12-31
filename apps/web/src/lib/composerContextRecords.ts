@@ -15,7 +15,8 @@ import {
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   type ComposerContextId,
   type ComposerContextRecord,
-  type EnvironmentContextRecord,
+  EnvironmentContextRecord,
+  TodoContextRecord,
   type FileContextRecord,
   type ImageContextRecord,
   type KnownComposerContextRecord,
@@ -61,6 +62,7 @@ import {
   normalizeTerminalContextText,
   type TerminalContextDraft,
 } from "./terminalContext";
+import * as Schema from "effect/Schema";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { MessageResolver } from "~/i18n/messages";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -424,11 +426,16 @@ export function responseContextRecord(
   };
 }
 
-/** One record per machine: mentioning the same machine twice reuses the chip. */
-export function environmentContextReference(
-  record: EnvironmentContextRecord,
-): ComposerContextReference {
-  return { kind: "environment", contextId: record.contextId, label: record.label };
+/**
+ * What a draft keeps in `environmentContexts`: chips that are only an identity, so the draft holds
+ * no other state for them. Machines came first; the project's to-dos travel the same way.
+ */
+export const DraftIdentityRecord = Schema.Union([EnvironmentContextRecord, TodoContextRecord]);
+export type DraftIdentityRecord = typeof DraftIdentityRecord.Type;
+
+/** One record per machine or to-do: mentioning the same one twice reuses the chip. */
+export function environmentContextReference(record: DraftIdentityRecord): ComposerContextReference {
+  return { kind: record.kind, contextId: record.contextId, label: record.label };
 }
 
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {
@@ -626,7 +633,7 @@ export function buildMessageContext(input: {
   reviewComments: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
-  environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  environmentContexts?: ReadonlyArray<DraftIdentityRecord>;
   replyTo?: ResponseContextRecord | null;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
 }): OrchestrationMessageContext | undefined {

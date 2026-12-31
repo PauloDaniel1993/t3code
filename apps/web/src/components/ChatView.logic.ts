@@ -28,7 +28,6 @@ import {
 import type {
   OrchestrationMessageContext,
   ThreadContextRecord,
-  EnvironmentContextRecord,
   ResponseContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -116,6 +115,7 @@ import {
   stripInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  type DraftIdentityRecord,
   previewAnnotationContextLabel,
   reviewCommentContextLabel,
   terminalContextReference,
@@ -1596,7 +1596,7 @@ export interface ComposerSendContents {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
-  readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly environmentContexts: ReadonlyArray<DraftIdentityRecord>;
   /** The response the message replies to. `prompt` already leads with its reference. */
   readonly replyTo: ResponseContextRecord | null;
 }

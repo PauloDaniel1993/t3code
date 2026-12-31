@@ -18,7 +18,6 @@ import {
 } from "@t3tools/contracts/chatAttachment";
 import type {
   ComposerContextRecord,
-  EnvironmentContextRecord,
   ResponseContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts/composerContext";
@@ -49,7 +48,11 @@ import {
   releaseDraftAttachments,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import { asKnownContextRecord, buildMessageContext } from "../../lib/composerContextRecords";
+import {
+  type DraftIdentityRecord,
+  asKnownContextRecord,
+  buildMessageContext,
+} from "../../lib/composerContextRecords";
 import {
   collectInlineContextIds,
   removeInlineContextReference,
@@ -99,7 +102,7 @@ interface QueuedRunEditContent {
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
-  readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly environmentContexts: ReadonlyArray<DraftIdentityRecord>;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
@@ -111,6 +114,7 @@ const isOwnedByEditDraft = (
   switch (asKnownContextRecord(record)?.kind) {
     case "thread":
     case "environment":
+    case "todo":
     case "terminal":
     case "review-comment":
     case "preview-annotation":

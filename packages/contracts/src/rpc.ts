@@ -519,6 +519,15 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  Todo,
+  TodoAddInput,
+  TodoDeleteInput,
+  TodoError,
+  TodoListInput,
+  TodoListResult,
+  TodoUpdateInput,
+} from "./todo.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -749,6 +758,10 @@ export const WS_METHODS = {
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
+  todosSubscribe: "todos.subscribe",
+  todosAdd: "todos.add",
+  todosUpdate: "todos.update",
+  todosDelete: "todos.delete",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2809,6 +2822,31 @@ const WsHomeWidgetsApplyEditsRpc = Rpc.make(WS_METHODS.homeWidgetsApplyEdits, {
   error: Schema.Union([HomeWidgetError, EnvironmentAuthorizationError]),
 });
 
+const WsTodosSubscribeRpc = Rpc.make(WS_METHODS.todosSubscribe, {
+  payload: TodoListInput,
+  success: TodoListResult,
+  error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsTodosAddRpc = Rpc.make(WS_METHODS.todosAdd, {
+  payload: TodoAddInput,
+  success: Todo,
+  error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
+});
+
+const WsTodosUpdateRpc = Rpc.make(WS_METHODS.todosUpdate, {
+  payload: TodoUpdateInput,
+  success: Todo,
+  error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
+});
+
+const WsTodosDeleteRpc = Rpc.make(WS_METHODS.todosDelete, {
+  payload: TodoDeleteInput,
+  success: TodoDeleteInput,
+  error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2982,6 +3020,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,
+  WsTodosSubscribeRpc,
+  WsTodosAddRpc,
+  WsTodosUpdateRpc,
+  WsTodosDeleteRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,

@@ -161,6 +161,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextsOutsideEnvironment,
+  todoContextsOutsideProject,
 } from "@t3tools/shared/composerContextReferences";
 import {
   draftFanoutSelectionsAtom,
@@ -707,6 +708,21 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
+    const warnForeignTask = (text: string, records: ReadonlyArray<ComposerContextRecord>) => {
+      if (!activeProject) return false;
+      const foreign = todoContextsOutsideProject({ text, records, projectId: activeProject.id })[0];
+      if (!foreign) return false;
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Attached task is from another project")),
+          description: m(
+            msg`"${{ title: foreign.label }}" is on another project's list. Remove it to send.`,
+          ),
+        }),
+      );
+      return true;
+    };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
@@ -744,6 +760,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
+      if (warnForeignTask(prompt, sendCtx.environmentContexts)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,
@@ -929,6 +946,7 @@ export function useComposerSend(input: ComposerSendInput) {
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
+    if (warnForeignTask(promptForSend, composerEnvironmentContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {

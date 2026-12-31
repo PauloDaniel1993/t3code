@@ -9,7 +9,13 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+  TodoId,
+} from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { type ComposerContextRecord, ComposerContextId } from "@t3tools/contracts/composerContext";
 import { expect, it, vi } from "vite-plus/test";
@@ -27,6 +33,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { toastManager } from "../ui/toast";
 import { pendingDraftWork } from "./pendingDraftWork";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { useComposerContextImport } from "./useComposerContextImport";
 
 vi.mock("~/state/use-atom-query-runner", async (importOriginal) => ({
@@ -156,6 +163,7 @@ it.each([
     linkedEnvironments: new Map(),
     activeThread: undefined,
     activeThreadId: isQuestion ? thread.threadId : null,
+    activeProjectId: null,
     composerDraftTarget: target,
     attachmentDraftTarget: target,
     attachmentTargetKey: target,
@@ -380,6 +388,7 @@ it.each([
       linkedEnvironments: new Map(),
       activeThread: undefined,
       activeThreadId: null,
+      activeProjectId: null,
       composerDraftTarget: target,
       attachmentDraftTarget: target,
       attachmentTargetKey: target,
@@ -487,6 +496,7 @@ it.each([
       linkedEnvironments: new Map(),
       activeThread: undefined,
       activeThreadId: null,
+      activeProjectId: null,
       composerDraftTarget: target,
       attachmentDraftTarget: target,
       attachmentTargetKey: target,
@@ -542,3 +552,52 @@ it.each([
     ]);
   },
 );
+
+it("keeps a pasted or restored task, but only in its own project", async () => {
+  const target = DraftId.make("clipboard-task");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  const input = {
+    environmentId: EnvironmentId.make("clipboard-target"),
+    linkedEnvironments: new Map(),
+    activeThread: undefined,
+    activeThreadId: null,
+    activeProjectId: ProjectId.make("project-app"),
+    composerDraftTarget: target,
+    attachmentDraftTarget: target,
+    attachmentTargetKey: target,
+    questionAttachmentTarget: null,
+    pendingUserInputs: [],
+    composerContextRecords: new Map(),
+    composerImages: [],
+    pendingThreadImportsRef: { current: new Map() },
+    addComposerFilesToDraft: (files: Parameters<typeof store.addFiles>[1]) =>
+      store.addFiles(target, files, { appendReference: true }),
+  } satisfies ImportInput;
+  let importer!: Importer;
+  await using _screen = await render(
+    <Harness
+      input={input}
+      ready={(value) => {
+        importer = value;
+      }}
+    />,
+  );
+  const own = todoContextRecord({
+    id: TodoId.make("todo:own"),
+    projectId: ProjectId.make("project-app"),
+    text: "Fix the sidebar",
+  });
+  const foreign = todoContextRecord({
+    id: TodoId.make("todo:foreign"),
+    projectId: ProjectId.make("project-game"),
+    text: "Balance the dragon",
+  });
+  let imported!: ReturnType<Importer["importContextRecords"]>;
+  await act(async () => {
+    imported = importer.importContextRecords([own, foreign], null);
+  });
+  expect(imported.get(own.contextId)).toBe(own.contextId);
+  expect(imported.has(foreign.contextId)).toBe(false);
+  expect(store.getComposerDraft(target)?.environmentContexts).toEqual([own]);
+});
