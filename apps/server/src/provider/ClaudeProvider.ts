@@ -41,6 +41,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import type {
   ModelInfo as ClaudeModelInfo,
   Options as ClaudeQueryOptions,
+  Query as ClaudeQuery,
   SlashCommand as ClaudeSlashCommand,
   SDKControlGetUsageResponse,
   SDKUserMessage,
@@ -594,7 +595,7 @@ const encodeClaudeProbeSettingsFile = Schema.encodeEffect(
 );
 
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
-const probeClaudeCapabilities = (
+const probeClaudeCapabilities = Effect.fn("ClaudeProvider.probeCapabilities")((
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
@@ -604,8 +605,11 @@ const probeClaudeCapabilities = (
   const includeUsage = includeStatus !== false;
   const includeSettings = includeStatus === true;
   const abort = new AbortController();
-  const abortProbe = Effect.sync(() => {
-    if (!abort.signal.aborted) abort.abort();
+  let query: ClaudeQuery | undefined;
+  let closingInBackground = false;
+  const closeProbe = Effect.promise(async () => {
+    abort.abort();
+    await query?.return(undefined).catch(() => undefined);
   });
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
@@ -648,6 +652,8 @@ const probeClaudeCapabilities = (
         { mode: 0o600 },
       );
     }
+    // The SDK's abort requests shutdown. Await its cleanup before releasing the settings file or cwd.
+    yield* Effect.addFinalizer(() => (closingInBackground ? Effect.void : closeProbe));
     const platform = yield* HostProcess.Platform;
     const spawnVia =
       platform === "win32"
@@ -678,6 +684,7 @@ const probeClaudeCapabilities = (
             settingsFile,
           }),
         });
+        query = q;
         const init = await q.initializationResult();
         return { q, init, graceMs, launchBaseUrl: launchAuthEnv.ANTHROPIC_BASE_URL };
       },
@@ -753,18 +760,20 @@ const probeClaudeCapabilities = (
       }).pipe(
         Effect.tap(() =>
           graceMs > 0
-            ? Effect.sleep(graceMs).pipe(Effect.andThen(abortProbe), Effect.forkDetach)
-            : abortProbe,
+            ? Effect.gen(function* () {
+                yield* Effect.sleep(graceMs).pipe(Effect.andThen(closeProbe), Effect.forkDetach);
+                closingInBackground = true;
+              }).pipe(Effect.uninterruptible)
+            : Effect.void,
         ),
       ),
     ),
-    Effect.onError(() => abortProbe),
     Effect.tapError((error) =>
       Effect.logWarning("Claude capability probe failed.", { errorTag: error._tag }),
     ),
     Effect.scoped,
   );
-};
+});
 
 type ClaudeCapabilitiesProbeError = Effect.Error<ReturnType<typeof probeClaudeCapabilities>>;
 

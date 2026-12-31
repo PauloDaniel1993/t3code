@@ -22,8 +22,7 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import * as SqlClient from "effect/sql/SqlClient";
-import type * as Statement from "effect/sql/Statement";
+import * as Statement from "effect/sql/Statement";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 
@@ -159,14 +158,10 @@ it.effect(
   "no-task archive, unarchive and delete read only the parent's keyed records and preserve the upstream plan",
   () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
       const statements: string[] = [];
-      const countedSql = new Proxy(sql, {
-        apply(target, thisArg, args) {
-          const statement: Statement.Statement<unknown> = Reflect.apply(target, thisArg, args);
-          statements.push(statement.compile()[0]);
-          return statement;
-        },
+      const traceStatements = Effect.provideService(Statement.CurrentTransformer, (statement) => {
+        statements.push(statement.compile()[0]);
+        return Effect.succeed(statement);
       });
       const program = Effect.gen(function* () {
         const store = yield* ProjectionStoreV2;
@@ -220,14 +215,16 @@ it.effect(
             countedStore,
             allocator,
             () => Effect.die("no children means no additional plans"),
-          )(parentPlan);
+          )(parentPlan).pipe(traceStatements);
           assert.strictEqual(result, parentPlan);
+          assert.lengthOf(statements, 2);
           assert.isTrue(
             statements.every(
               (query) =>
                 !query.trimStart().startsWith("SELECT") ||
                 (query.includes("thread_id =") && !query.includes("projection_runs")),
             ),
+            statements.join("\n"),
           );
         }
         assert.deepEqual(
@@ -235,13 +232,7 @@ it.effect(
           Array.from({ length: 3 }, () => [id, ["subagents"]]),
         );
       });
-      yield* program.pipe(
-        Effect.provide(
-          Layer.merge(projectionLayer, idAllocatorLayer).pipe(
-            Layer.provide(Layer.succeed(SqlClient.SqlClient, countedSql)),
-          ),
-        ),
-      );
+      yield* program.pipe(Effect.provide(Layer.merge(projectionLayer, idAllocatorLayer)));
     }).pipe(Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer))),
 );
 

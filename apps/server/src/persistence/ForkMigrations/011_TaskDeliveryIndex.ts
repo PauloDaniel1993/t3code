@@ -9,5 +9,5 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS fork_v2_task_delivery_idx
     ON orchestration_v2_projection_subagents (
       thread_id, json_extract(payload_json, '$.completionDelivery.deliveredAt')
-    ) WHERE origin = 'app_owned'`;
+    ) WHERE origin = 'app_owned' AND json_valid(payload_json)`;
 });

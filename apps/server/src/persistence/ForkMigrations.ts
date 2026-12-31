@@ -24,6 +24,7 @@ import ForkMigration0011 from "./ForkMigrations/011_TaskDeliveryIndex.ts";
 import ForkMigration0012 from "./ForkMigrations/012_ProjectionProjectsWorkspaceFile.ts";
 import ForkMigration0013 from "./ForkMigrations/013_FlowRuns.ts";
 import ForkMigration0014 from "./ForkMigrations/014_ScheduledTaskFlow.ts";
+import GuardTaskDeliveryIndex from "./ForkMigrations/016_GuardTaskDeliveryIndex.ts";
 
 const FORK_MIGRATIONS_TABLE = "fork_sql_migrations";
 
@@ -44,6 +45,7 @@ const forkMigrationEntries = [
   [14, "ScheduledTaskFlow", ForkMigration0014],
   // Preview databases may have built the original index without the JSON guard.
   [15, "GuardDeferredSlashCommandIndex", DeferredSlashCommandIndex],
+  [16, "GuardTaskDeliveryIndex", GuardTaskDeliveryIndex],
 ] as const;
 
 export const latestForkMigrationId = Math.max(0, ...forkMigrationEntries.map(([id]) => id));

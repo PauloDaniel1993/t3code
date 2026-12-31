@@ -242,11 +242,12 @@ it.layer(AdapterHarness.testLayer())("ACP workspace session lifecycle", (it) => 
       yield* thread.resume({
         runtimePolicy: { workspace: workspace([folderB]) },
       });
+      const childId = ThreadId.make("acp-workspace-child");
       const forked = yield* thread.fork({
-        targetThreadId: ThreadId.make("acp-workspace-child"),
+        targetThreadId: childId,
         runtimePolicy: { workspace: workspace([folderA]) },
       });
-      yield* h.session.rollbackThread({
+      const rolledBack = yield* h.session.rollbackThread({
         providerThread: forked,
         providerThreadTurns: [],
         target: {
@@ -254,6 +255,12 @@ it.layer(AdapterHarness.testLayer())("ACP workspace session lifecycle", (it) => 
           checkpointId: CheckpointId.make("acp-workspace-checkpoint"),
           appRunOrdinal: 0,
         },
+      });
+      assert.isNull(rolledBack.providerThread.nativeThreadRef);
+      yield* h.ensureThread({
+        threadId: childId,
+        existingProviderThread: rolledBack.providerThread,
+        runtimePolicy: { workspace: workspace([folderA]) },
       });
       assert.deepEqual(runtimeInputs, [[folderA, folderB], [folderA]]);
       const activations = requests.filter(

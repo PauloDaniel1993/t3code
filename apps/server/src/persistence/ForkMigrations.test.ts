@@ -41,7 +41,7 @@ it.effect("keeps upstream and fork histories separate on fresh startup and resta
     const base = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
     const fork = yield* sql`SELECT * FROM fork_sql_migrations ORDER BY migration_id`;
     assert.lengthOf(base, migrationManifest.length);
-    assert.lengthOf(fork, 15);
+    assert.lengthOf(fork, 16);
     assert.deepEqual(
       yield* sql`SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 78 ORDER BY migration_id`,
       migrationManifest
@@ -76,6 +76,11 @@ it.effect("preserves saved workspace, task and flow data when upgrading the prev
     const nativeAgents = JSON.stringify([{ id: "native-a" }]);
     yield* runMigrations({ toMigrationInclusive: 88 });
     yield* runForkMigrations({ toMigrationInclusive: 14 });
+    yield* sql`DROP INDEX fork_v2_task_delivery_idx`;
+    yield* sql`CREATE INDEX fork_v2_task_delivery_idx
+      ON orchestration_v2_projection_subagents (
+        thread_id, json_extract(payload_json, '$.completionDelivery.deliveredAt')
+      ) WHERE origin = 'app_owned'`;
     yield* sql`
       INSERT INTO projection_projects (
         project_id, title, workspace_root, scripts_json, created_at, updated_at,
@@ -129,7 +134,11 @@ it.effect("preserves saved workspace, task and flow data when upgrading the prev
       yield* sql`SELECT migration_id FROM effect_sql_migrations`,
       migrationManifest.length,
     );
-    assert.lengthOf(yield* sql`SELECT migration_id FROM fork_sql_migrations`, 15);
+    assert.lengthOf(yield* sql`SELECT migration_id FROM fork_sql_migrations`, 16);
+    const [deliveryIndex] = yield* sql<{ readonly sql: string }>`
+      SELECT sql FROM sqlite_schema WHERE name = 'fork_v2_task_delivery_idx'
+    `;
+    assert.include(deliveryIndex?.sql, "AND json_valid(payload_json)");
   }).pipe(Effect.provide(Database)),
 );
 

@@ -617,7 +617,12 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
         Story.call(Provider.interruptTurn, { threadId: parent }),
         Story.succeed(Provider.interruptTurn),
         Story.emit(Provider.turnInterrupted(parent)),
+        Story.call(Provider.unloadThread, { threadId: child }),
+        Story.succeed(Provider.unloadThread),
         Story.call(Provider.unloadThread, { threadId: parent }),
+        Story.succeed(Provider.unloadThread),
+        // The parent detach also visits the child on the shared session.
+        Story.call(Provider.unloadThread, { threadId: child }),
         Story.succeed(Provider.unloadThread),
         Story.runs(parent, ["interrupted", "cancelled"]),
         Story.when(Thread.unarchive(parent)),

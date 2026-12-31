@@ -45,7 +45,7 @@ export const withTaskDeliveryWatermarks = (sql: SqlClient.SqlClient) =>
       FROM (
         SELECT task.thread_id, MAX(json_extract(task.payload_json, '$.completionDelivery.deliveredAt')) AS delivered_at
         FROM orchestration_v2_projection_subagents AS task
-        WHERE task.origin = 'app_owned' AND task.thread_id = ${rows[0]!.thread_id}
+        WHERE task.origin = 'app_owned' AND json_valid(task.payload_json) AND task.thread_id = ${rows[0]!.thread_id}
         GROUP BY task.thread_id
       ) AS delivery
       LEFT JOIN orchestration_v2_legacy_imports AS imported ON imported.thread_id = delivery.thread_id
@@ -55,7 +55,7 @@ export const withTaskDeliveryWatermarks = (sql: SqlClient.SqlClient) =>
       FROM (
         SELECT task.thread_id, MAX(json_extract(task.payload_json, '$.completionDelivery.deliveredAt')) AS delivered_at
         FROM orchestration_v2_projection_subagents AS task
-        WHERE task.origin = 'app_owned'
+        WHERE task.origin = 'app_owned' AND json_valid(task.payload_json)
         GROUP BY task.thread_id
       ) AS delivery
       LEFT JOIN orchestration_v2_legacy_imports AS imported ON imported.thread_id = delivery.thread_id

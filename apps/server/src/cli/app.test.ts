@@ -299,13 +299,18 @@ describe("t3 app", () => {
         const baseDir = NodePath.join(root, "missing-t3-home");
         const error = yield* runCli(["app", "--base-dir", baseDir]).pipe(Effect.flip);
 
+        const message = expect.stringContaining("Could not reach the T3 Code desktop app.");
         expect(error).toMatchObject({
-          _tag: "DesktopAppUnreachableError",
-          candidateAddresses: [expect.any(String)],
-          workspaceRoot: yield* HostProcess.WorkingDirectory,
-          message: expect.stringContaining("Could not reach the T3 Code desktop app."),
-          cause: { code: "ENOENT" },
+          _tag: "UserError",
+          cause: {
+            _tag: "DesktopAppUnreachableError",
+            candidateAddresses: [expect.any(String)],
+            workspaceRoot: yield* HostProcess.WorkingDirectory,
+            message,
+            cause: { code: "ENOENT" },
+          },
         });
+        expect(CliError.getUserMessage(error)).toEqual(message);
         expect(yield* pathExists(baseDir)).toBe(false);
       }),
     ),

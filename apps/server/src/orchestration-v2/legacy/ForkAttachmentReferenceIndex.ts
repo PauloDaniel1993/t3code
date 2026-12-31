@@ -49,6 +49,7 @@ const sources = [
     name: "guest",
     table: "orchestration_v2_projection_threads",
     key: "thread_id",
+    updateOf: " OF payload_json, thread_id",
     payload: (
       row: string,
     ) => `(SELECT json_group_array(json_extract(message.value, '$.attachments'))
@@ -122,7 +123,7 @@ const definitions = [
       {
         type: "trigger",
         name: `fork_v2_attachment_${source.name}_update`,
-        ddl: `CREATE TRIGGER fork_v2_attachment_${source.name}_update AFTER UPDATE ON ${source.table}
+        ddl: `CREATE TRIGGER fork_v2_attachment_${source.name}_update AFTER UPDATE${"updateOf" in source ? source.updateOf : ""} ON ${source.table}
           WHEN ${source.changed}
           BEGIN ${remove}; ${inserts(source, "NEW").join("; ")}; END`,
       },

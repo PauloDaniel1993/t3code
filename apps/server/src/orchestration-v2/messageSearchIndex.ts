@@ -41,9 +41,17 @@ const excludedThreadSql = (alias: string) => `
   OR ${messageSearchJsonFieldSql(`${alias}.payload_json`, "handoff.state")} IS 'departed'
 `;
 
-/** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, workflow step, or departed). */
+// SQLite needs explicit archived/deleted predicates to select the partial active shell index.
 export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "threads") =>
-  sql.literal(`NOT (${excludedThreadSql(alias)})`);
+  sql.literal(`(
+    ${alias}.deleted_at IS NULL
+    AND ${alias}.archived_at IS NULL
+    AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') END) IS NOT 'subagent'
+    AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.sideChat') END) IS NOT 1
+    AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.workflowStep') END) IS NOT 1
+    AND NOT (${isDelegatedThreadSql(`${alias}.payload_json`)})
+    AND ${messageSearchJsonFieldSql(`${alias}.payload_json`, "handoff.state")} IS NOT 'departed'
+  )`);
 
 /**
  * Exclude attachment placeholders, generated notices, and non-searchable threads

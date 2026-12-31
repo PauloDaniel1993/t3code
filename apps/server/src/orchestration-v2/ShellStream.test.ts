@@ -257,10 +257,11 @@ describe("shellStreamItemFromThreadShell", () => {
       sequence: 6,
       location: "active",
       threadId: "thread-a",
+      deleted: true,
     });
   });
 
-  it("emits a removal from the active list for other missing shells", () => {
+  it("emits an active-shell removal when an active thread is deleted", () => {
     expect(
       shellStreamItemFromThreadShell({
         stored: storedThreadEvent(6, "thread-a", {
@@ -274,6 +275,7 @@ describe("shellStreamItemFromThreadShell", () => {
       sequence: 6,
       location: "active",
       threadId: "thread-a",
+      deleted: true,
     });
   });
 });
