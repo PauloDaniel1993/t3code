@@ -39,30 +39,29 @@ export interface TodoSection {
 }
 
 /**
- * The list as its three sections show it. Open tasks all arrive and are revealed a page at a
- * time; completed ones are asked for a page at a time. `editing` is the row the user is
- * rewording: it stays in the section it was opened in until the edit ends, even if the task has
- * moved or is no longer sent, so the text being typed is never dropped.
+ * The list as its three sections show it, a page at a time. `editing` holds the rows being
+ * reworded, as they were when each edit began: such a row stays on screen where it was opened
+ * until its edit ends, even if the task has moved, left the page or is no longer sent.
  */
 export function todoSections(
   list: TodoListResult,
   shown: { readonly open: number; readonly completed: number },
-  editing: Todo | null,
+  editing: ReadonlyArray<Todo>,
 ): Record<TodoStatus, TodoSection> {
-  const held =
-    editing && list.todos.find((todo) => todo.id === editing.id)?.status !== editing.status
-      ? editing
-      : null;
-  const todos = held ? [held, ...list.todos.filter((todo) => todo.id !== held.id)] : list.todos;
+  const opened = new Map(editing.map((todo) => [todo.id, todo.status]));
+  const sent = new Set(list.todos.map((todo) => todo.id));
+  const todos = [...editing.filter((todo) => !sent.has(todo.id)), ...list.todos];
+  const inSection = (status: TodoStatus) =>
+    todos.filter((todo) => (opened.get(todo.id) ?? todo.status) === status);
   const open = (status: TodoStatus): TodoSection => {
-    const all = todos.filter((todo) => todo.status === status);
+    const all = inSection(status);
     return {
-      rows: all.slice(0, shown.open),
+      rows: all.filter((todo, index) => index < shown.open || opened.has(todo.id)),
       count: all.length,
       more: Math.max(0, Math.min(TODO_PAGE, all.length - shown.open)),
     };
   };
-  const done = todos.filter((todo) => todo.status === "done");
+  const done = inSection("done");
   return {
     todo: open("todo"),
     doing: open("doing"),

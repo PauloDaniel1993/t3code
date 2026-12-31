@@ -12,7 +12,7 @@ import {
 
 /** A project's to-do list, kept by the user and shared by every thread of that project. */
 
-export const TODO_TEXT_MAX_CHARS = 4_000;
+export const TODO_TEXT_MAX_CHARS = 2_000;
 
 export const TodoText = TrimmedNonEmptyString.check(Schema.isMaxLength(TODO_TEXT_MAX_CHARS));
 

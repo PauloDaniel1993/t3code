@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
@@ -898,4 +898,38 @@ it("keeps the project's tasks reachable on a short card", async () => {
   appAtomRegistry.set(firstStatus, "done");
   await expect.element(page.getByRole("button", { name: /^Complete\s*2/ })).toBeVisible();
   await expect.element(edit).toHaveValue("Fix the sidebar today");
+
+  // A second row can be reworded at the same time; the first keeps its words.
+  await page.getByRole("button", { name: "Task actions Write the notes" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const second = page
+    .getByRole("list", { name: "Complete" })
+    .getByRole("textbox", { name: "Edit task" });
+  await second.fill("Write the release notes");
+  await expect.element(edit).toHaveValue("Fix the sidebar today");
+
+  // Closing the card takes the list off the page. Nothing unsaved is lost when it opens again.
+  await screen.unmount();
+  await using _reopened = await render(todos(false));
+  await expect
+    .element(page.getByRole("textbox", { name: "Add a task" }))
+    .toHaveValue("Half a thought");
+  await expect.element(edit).toHaveValue("Fix the sidebar today");
+  await expect.element(second).toHaveValue("Write the release notes");
+
+  // Cancelling ends an edit and drops its words; focus stays in the list.
+  await second.click();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(
+      page
+        .getByRole("list", { name: "Complete" })
+        .getByRole("checkbox", { name: "Write the notes" }),
+    )
+    .toBeChecked();
+  await edit.click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(edit).not.toBeInTheDocument();
+  expect(document.activeElement).not.toBe(document.body);
+  await page.getByRole("textbox", { name: "Add a task" }).fill("");
 });

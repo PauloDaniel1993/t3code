@@ -261,7 +261,7 @@ export class ProjectNotEmptyError extends Schema.TaggedError<ProjectNotEmptyErro
   },
 ) {
   override get message(): string {
-    return `Project ${this.projectId} (${this.title}) is not empty. Pass --force to remove it and its threads.`;
+    return `Project ${this.projectId} (${this.title}) is not empty. Pass --force to remove it with its threads and project tasks.`;
   }
 
   override get [CliError.userMessage]() {
@@ -763,7 +763,7 @@ const projectRemoveCommand = Command.make("remove", {
     Argument.withDescription("Project id or workspace root to remove."),
   ),
   force: Flag.Boolean("force").pipe(
-    Flag.withDescription("Delete the project and all of its threads."),
+    Flag.withDescription("Delete the project and all of its threads and project tasks."),
     Flag.withDefault(false),
   ),
 }).pipe(

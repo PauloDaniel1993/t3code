@@ -4643,11 +4643,45 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         addEnvironmentContexts: (threadRef, records, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
-          const existingIds = new Set(
-            (get().draftsByThreadKey[threadKey]?.environmentContexts ?? []).map(
-              (record) => record.contextId,
+          const attached = get().draftsByThreadKey[threadKey]?.environmentContexts ?? [];
+          // A task reworded since it was attached: its chip and its record take the new words.
+          const reworded = new Map(
+            records.flatMap((record) =>
+              record.kind === "todo" &&
+              attached.some(
+                (previous) =>
+                  previous.contextId === record.contextId &&
+                  previous.kind === "todo" &&
+                  previous.text !== record.text,
+              )
+                ? [[record.contextId as string, record] as const]
+                : [],
             ),
           );
+          if (reworded.size > 0) {
+            set((state) => {
+              const existing = state.draftsByThreadKey[threadKey];
+              if (!existing) return state;
+              return {
+                draftsByThreadKey: {
+                  ...state.draftsByThreadKey,
+                  [threadKey]: {
+                    ...existing,
+                    prompt: replaceComposerContextReferences(existing.prompt, (reference) => {
+                      const label = reworded.get(reference.contextId)?.label;
+                      return label === undefined
+                        ? reference.source
+                        : formatInlineContextReference({ ...reference, label });
+                    }),
+                    environmentContexts: existing.environmentContexts.map(
+                      (record) => reworded.get(record.contextId) ?? record,
+                    ),
+                  },
+                },
+              };
+            });
+          }
+          const existingIds = new Set(attached.map((record) => record.contextId));
           const incoming = records.filter((record) => {
             if (existingIds.has(record.contextId)) return false;
             existingIds.add(record.contextId);

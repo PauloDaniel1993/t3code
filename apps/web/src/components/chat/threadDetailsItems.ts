@@ -18,7 +18,7 @@ export const THREAD_DETAILS_ITEMS = [
   },
   {
     id: "todos",
-    label: msg({ context: "thread details item: the project's own task list" })`Tasks`,
+    label: msg({ context: "thread details item: the project's own task list" })`Project tasks`,
     defaultVisible: true,
   },
   {
@@ -106,7 +106,7 @@ export const THREAD_DETAILS_BLOCKS = [
   {
     id: "todos",
     group: null,
-    label: msg({ context: "thread details item: the project's own task list" })`Tasks`,
+    label: msg({ context: "thread details item: the project's own task list" })`Project tasks`,
   },
   {
     id: "servers",

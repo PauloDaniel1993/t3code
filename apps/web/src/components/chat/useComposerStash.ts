@@ -64,6 +64,7 @@ import { remainingComposerAttachmentSlots } from "./composerThreadImport";
 import { composerImageDedupKey } from "./composerAttachmentFiles";
 import {
   replaceComposerContextReferences,
+  todoReferenceText,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { resizeSnapShotSource } from "../../lib/snapShotSource";
@@ -361,7 +362,7 @@ export function useComposerStash(input: {
           })
         : // A task of another project's list cannot be sent from here, so it restores as its words.
           reference.kind === "todo"
-          ? reference.label
+          ? todoReferenceText(reference, entry.records ?? [])
           : reference.source;
     });
     const currentPrompt = promptRef.current;

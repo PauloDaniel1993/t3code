@@ -33,6 +33,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -80,6 +81,16 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
   done: false,
 };
 
+/**
+ * Unsaved work in the task lists, kept outside the components so it survives the card closing and
+ * a row moving between sections: each field's text by its owner key, and each list's rows that
+ * are being edited, as they were when the edit began.
+ */
+const unsaved = {
+  text: new Map<string, string>(),
+  editing: new Map<string, ReadonlyArray<Todo>>(),
+};
+
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
 
 function useTodoCommands(environmentId: EnvironmentId) {
@@ -124,7 +135,13 @@ function TodoField(props: {
   onCancel?: () => void;
 }) {
   const gt = useGT();
-  const [text, setText] = useState(props.initialText ?? "");
+  const saved = props.initialText ?? "";
+  const [text, setText] = useState(() => unsaved.text.get(props.ownerKey) ?? saved);
+  const change = (value: string) => {
+    if (value === saved) unsaved.text.delete(props.ownerKey);
+    else unsaved.text.set(props.ownerKey, value);
+    setText(value);
+  };
   const [saving, setSaving] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const speech = useTextFieldSpeech({
@@ -133,16 +150,18 @@ function TodoField(props: {
     ownerKey: props.ownerKey,
     text,
     textareaRef,
-    onTextChange: setText,
+    onTextChange: change,
     disabled: saving,
   });
   const submit = async (value: string) => {
     const trimmed = value.trim();
     if (trimmed.length === 0 || saving) return;
     setSaving(true);
-    const saved = await props.onSubmit(trimmed);
+    const submitted = await props.onSubmit(trimmed);
     setSaving(false);
-    if (saved) setText("");
+    if (!submitted) return;
+    unsaved.text.delete(props.ownerKey);
+    setText("");
   };
   const submitAfterDictation = () => speech.submitAfterDictation((value) => void submit(value));
   const onKeyDown = (event: KeyboardEvent) => {
@@ -158,6 +177,7 @@ function TodoField(props: {
   };
   const cancel = () => {
     speech.cancel();
+    unsaved.text.delete(props.ownerKey);
     props.onCancel?.();
   };
   return (
@@ -183,7 +203,7 @@ function TodoField(props: {
             maxLength={TODO_TEXT_MAX_CHARS}
             value={text}
             readOnly={speech.freezesEditor || saving}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => change(event.target.value)}
             onKeyDown={onKeyDown}
           />
         </TextFieldDictationCover>
@@ -229,7 +249,15 @@ function TodoThreadLink(props: {
     selectShellTitle,
   );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
-  if (props.current) return <span className={className}>{gt`In this thread`}</span>;
+  const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
+  if (props.current) {
+    return (
+      <span className={className}>
+        {icon}
+        {gt`In this thread`}
+      </span>
+    );
+  }
   if (!title) return null;
   return (
     <Link
@@ -238,7 +266,7 @@ function TodoThreadLink(props: {
       draggable={false}
       className={cn(className, "hover:text-foreground hover:underline")}
     >
-      <MessageSquareIcon aria-hidden className="size-3 shrink-0" />
+      {icon}
       <span className="min-w-0 truncate" dir={textDirection(title)}>
         {title}
       </span>
@@ -334,7 +362,9 @@ function TodoRow(props: {
   canEdit: boolean;
   /** The list owns this, so the edit outlives the row moving to another section. */
   editing: boolean;
-  onEditingChange: (editing: Todo | null) => void;
+  onEditingChange: (editing: boolean) => void;
+  /** Shown where its edit began, although the task is now in another section or gone. */
+  held: boolean;
   commands: ReturnType<typeof useTodoCommands>;
   onAddToMessage: (todo: Todo) => void;
 }) {
@@ -355,8 +385,11 @@ function TodoRow(props: {
     return observeResize(text, update);
   };
   const stopEditing = () => {
-    refocusMenu.current = true;
-    props.onEditingChange(null);
+    // A held row leaves this list when its edit ends, so focus goes to a neighbour, not its menu.
+    const refocus = props.held ? focusAfterLeaving(rowRef.current) : null;
+    refocusMenu.current = !props.held;
+    flushSync(() => props.onEditingChange(false));
+    refocus?.();
   };
   /** A status change or a delete takes the row out of this list. */
   const leave = async (change: () => Promise<boolean>) => {
@@ -373,7 +406,7 @@ function TodoRow(props: {
   };
   if (editing) {
     return (
-      <li className="px-2.5 py-1">
+      <li ref={rowRef} className="px-2.5 py-1">
         <TodoField
           environmentId={props.environmentId}
           projectId={todo.projectId}
@@ -385,8 +418,11 @@ function TodoRow(props: {
           actionLabel={gt`Save task`}
           onSubmit={async (text) => {
             const saved = text === todo.text || (await commands.update(todo.id, { text }));
-            if (saved) stopEditing();
-            return saved;
+            if (!saved) return false;
+            // Shorter words may no longer need "Show less".
+            if (text !== todo.text) setExpanded(false);
+            stopEditing();
+            return true;
           }}
           onCancel={stopEditing}
         />
@@ -478,7 +514,7 @@ function TodoRow(props: {
             </MenuItem>
             {props.canEdit ? (
               <>
-                <MenuItem onClick={() => props.onEditingChange(todo)}>
+                <MenuItem onClick={() => props.onEditingChange(true)}>
                   <PencilIcon />
                   {gt({ context: "verb, change a task's text" })`Edit`}
                 </MenuItem>
@@ -581,12 +617,20 @@ export function ThreadDetailsTodos(props: {
     if (compact) setCompactOpen(focusWithin);
   }
   const shown = compact ? compactOpen : open.tasks;
-  const [editing, setEditing] = useState<Todo | null>(null);
+  const listKey = `${environmentId}:${projectId}`;
+  const [editing, setEditingRows] = useState(() => unsaved.editing.get(listKey) ?? []);
+  const setEditing = (todo: Todo, on: boolean) => {
+    const others = editing.filter((row) => row.id !== todo.id);
+    const next = on ? [...others, todo] : others;
+    if (next.length > 0) unsaved.editing.set(listKey, next);
+    else unsaved.editing.delete(listKey);
+    setEditingRows(next);
+  };
   const [openLimit, setOpenLimit] = useState(TODO_PAGE);
   const [completedLimit, setCompletedLimit] = useState(TODO_PAGE);
   // Completed tasks are only sent while they are on screen; their count always is.
   const completedShown = shown && open.done ? completedLimit : 0;
-  const live = useEnvironmentQuery(
+  const { data: live, error } = useEnvironmentQuery(
     serverEnvironment.todosLive({
       environmentId,
       input:
@@ -594,11 +638,25 @@ export function ThreadDetailsTodos(props: {
           ? { projectId }
           : { projectId, completedLimit: completedShown },
     }),
-  ).data;
+  );
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
-  if (!list) return null;
+  if (!list) {
+    if (error === null) return null;
+    return (
+      <ThreadDetailsSection
+        headingId="thread-details-todos-heading"
+        title={gt`Project tasks`}
+        showHeading={!compact}
+        data-project-todos
+      >
+        <p className="px-2.5 py-1.5 text-2xs text-destructive">
+          {gt`Could not load project tasks: ${{ error }}`}
+        </p>
+      </ThreadDetailsSection>
+    );
+  }
 
   const sections = todoSections(list, { open: openLimit, completed: completedLimit }, editing);
   const openCount = sections.todo.count + sections.doing.count;
@@ -702,7 +760,7 @@ export function ThreadDetailsTodos(props: {
               // A closed section still holds the row being edited, so its text is kept.
               const rows = open[status]
                 ? sections[status].rows
-                : sections[status].rows.filter((todo) => todo.id === editing?.id);
+                : sections[status].rows.filter((todo) => editing.some((row) => row.id === todo.id));
               return (
                 <div key={status}>
                   <TodoSectionHeader
@@ -725,8 +783,9 @@ export function ThreadDetailsTodos(props: {
                           environmentId={environmentId}
                           threadId={props.threadId}
                           canEdit={canEdit}
-                          editing={editing?.id === todo.id}
-                          onEditingChange={setEditing}
+                          editing={editing.some((row) => row.id === todo.id)}
+                          onEditingChange={(on) => setEditing(todo, on)}
+                          held={todo.status !== status}
                           commands={commands}
                           onAddToMessage={addToMessage}
                         />

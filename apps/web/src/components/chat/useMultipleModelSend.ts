@@ -7,6 +7,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { unlinkTodoContexts } from "@t3tools/shared/composerContextReferences";
 import { useNavigate } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
@@ -163,7 +164,24 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         environmentId,
       );
       const starts = Promise.all(
-        targets.map(async (target) => {
+        targets.map(async (target, index) => {
+          // One thread holds a task, so the first model's thread takes the linked ones and the
+          // others get the same tasks as words.
+          const copy =
+            index === 0 || context === undefined
+              ? null
+              : { context, ...unlinkTodoContexts(target.text, context.records) };
+          const message = withMessageContext(
+            copy === null
+              ? { text: target.text, context }
+              : {
+                  text: copy.text,
+                  context:
+                    copy.records.length === 0
+                      ? undefined
+                      : { ...copy.context, records: copy.records },
+                },
+          );
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
@@ -184,10 +202,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     messageId: newMessageId(),
                     role: "user",
                     attachments,
-                    ...withMessageContext({
-                      text: target.text,
-                      context,
-                    }),
+                    ...message,
                   },
                   modelSelection: target.selection,
                   titleSeed: title,

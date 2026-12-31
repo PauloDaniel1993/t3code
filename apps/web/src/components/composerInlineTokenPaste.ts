@@ -11,6 +11,7 @@ import {
   formatComposerContextReference,
   replaceComposerContextReferences,
   threadLinkContextReferences,
+  todoReferenceText,
 } from "@t3tools/shared/composerContextReferences";
 
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
@@ -93,7 +94,7 @@ export function importPastedComposerText(
         })
       : // A task the import refused, from another project's list, pastes as its words.
         occurrence.kind === "todo"
-        ? occurrence.label
+        ? todoReferenceText(occurrence, fragment?.records ?? [])
         : occurrence.source;
   });
   if (rewrittenIds.size === 0) return text;

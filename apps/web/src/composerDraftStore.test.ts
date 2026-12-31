@@ -24,7 +24,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
@@ -98,6 +98,7 @@ import { insertInlineContextReference } from "@t3tools/client-runtime/composer-e
 import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
 import {
   environmentContextRecord,
+  todoContextRecord,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
@@ -988,6 +989,16 @@ describe("composerDraftStore environment contexts", () => {
       useComposerDraftStore.getInitialState(),
     );
     const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
+
+    // A task is its words, so one reworded since it was attached is refreshed, not kept.
+    const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1") };
+    store.addEnvironmentContexts(threadRef, [todoContextRecord({ ...task, text: "Fix it" })]);
+    const reworded = todoContextRecord({ ...task, text: "Fix the sidebar" });
+    store.addEnvironmentContexts(threadRef, [reworded]);
+    const refreshed = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(refreshed?.environmentContexts).toEqual([vps, reworded]);
+    expect(refreshed?.prompt).toContain("[Fix the sidebar](");
+    expect(refreshed?.prompt).not.toContain("[Fix it](");
     expect(restored?.environmentContexts).toEqual([vps]);
     expect(restored?.prompt).toBe(draft?.prompt);
 

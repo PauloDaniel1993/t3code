@@ -28,7 +28,7 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   const open = Array.from({ length: TODO_PAGE + 5 }, (_, index) => task(`open-${index}`, "todo"));
   const doing = task("doing", "doing", here);
   const shown = { open: TODO_PAGE, completed: TODO_PAGE };
-  const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, null);
+  const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, []);
   expect(sections.todo).toMatchObject({ count: TODO_PAGE + 5, more: 5 });
   expect(sections.todo.rows).toHaveLength(TODO_PAGE);
   expect(sections.doing.rows).toEqual([doing]);
@@ -36,11 +36,20 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   expect(sections.done).toEqual({ rows: [], count: 150, more: TODO_PAGE });
 
   // The agent finished the task while the user was rewording it, and Complete is closed.
-  const finished = todoSections({ todos: open, completedCount: 151 }, shown, doing);
+  const finished = todoSections({ todos: open, completedCount: 151 }, shown, [doing]);
   expect(finished.doing.rows).toEqual([doing]);
-  // Once the list shows it in the same section again, the live row is used.
-  const live = { ...doing, text: "reworded" };
-  expect(todoSections({ todos: [live], completedCount: 0 }, shown, doing).doing.rows).toEqual([
-    live,
+  // While the list still sends it, the live row is used, in the section the edit began in.
+  const live = { ...doing, text: "reworded", status: "done" as const };
+  const moved = todoSections({ todos: [live], completedCount: 1 }, shown, [doing]);
+  expect(moved.doing.rows).toEqual([live]);
+  expect(moved.done.rows).toEqual([]);
+
+  // Two rows are being edited, and a new task pushes the last one off the first page.
+  const [first, last] = [open[0]!, open[TODO_PAGE - 1]!];
+  const pushed = todoSections({ todos: [task("new", "todo"), ...open], completedCount: 0 }, shown, [
+    first,
+    last,
   ]);
+  expect(pushed.todo.rows).toHaveLength(TODO_PAGE + 1);
+  expect(pushed.todo.rows.at(-1)).toEqual(last);
 });

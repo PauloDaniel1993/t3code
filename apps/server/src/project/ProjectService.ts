@@ -39,6 +39,7 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -72,6 +73,7 @@ import {
   projectFolders,
   sameProjectFolders,
 } from "../workspace/WorkspaceFolders.ts";
+import * as ProjectTodos from "../todos/ProjectTodos.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { allocateFolderLabels, isSamePath } from "@t3tools/shared/workspaceFolders";
@@ -354,6 +356,7 @@ const FOLDER_SYNC_INTERVAL_MS = 30_000;
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const taskFolders = yield* Effect.serviceOption(TaskFolderStore.TaskFolderStore);
+  const sql = yield* SqlClient.SqlClient;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const threadProjections = yield* ProjectionStore.ProjectionStoreV2;
@@ -1749,8 +1752,19 @@ export const make = Effect.gen(function* () {
     const projectThreads = [...snapshot.threads, ...snapshot.archivedThreads].sort(
       (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
     );
-    if (projectThreads.length > 0 && input.force !== true) {
-      return yield* new ProjectNotEmptyError({ projectId });
+    if (input.force !== true) {
+      // The project's task list is deleted with it, so tasks count like threads.
+      const hasTasks =
+        projectThreads.length === 0 &&
+        (yield* ProjectTodos.hasAny(projectId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(
+            (cause) => new ProjectOperationError({ operation: "list-threads", projectId, cause }),
+          ),
+        ));
+      if (projectThreads.length > 0 || hasTasks) {
+        return yield* new ProjectNotEmptyError({ projectId });
+      }
     }
     // A thread the client did not list was either counted unloaded at its snapshot or changed since.
     // Subagent and side-chat threads are left out: clients neither hold nor count them.

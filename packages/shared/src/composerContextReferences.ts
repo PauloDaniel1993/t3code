@@ -402,7 +402,9 @@ function formatComposerContextProviderMarker(
     .replace(/[\r\n;\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const providerLabel = kind === "response" ? separateSkillSigils(cleanLabel) : cleanLabel;
+  // Quoted words, not the user's own prompt: a `$name` in them must not start a skill.
+  const providerLabel =
+    kind === "response" || kind === "todo" ? separateSkillSigils(cleanLabel) : cleanLabel;
   return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(providerLabel)}; ref=${contextId}]`;
 }
 
@@ -669,6 +671,31 @@ export function threadContextsOutsideEnvironment(input: {
       record.environmentId !== input.environmentId &&
       !input.linkedEnvironments.has(record.environmentId),
   );
+}
+
+/** A task that cannot go where its chip is going reads there as its own words, in full. */
+export function todoReferenceText(
+  reference: { readonly contextId: string; readonly label: string },
+  records: ReadonlyArray<ComposerContextRecord>,
+): string {
+  const record = records.find((candidate) => candidate.contextId === reference.contextId);
+  return record?.kind === "todo" && "todoId" in record ? record.text : reference.label;
+}
+
+/**
+ * A message without its linked tasks, each chip replaced by the task's words: for a copy of the
+ * message that goes to a second thread, since only one thread holds a task.
+ */
+export function unlinkTodoContexts(
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord>,
+): { text: string; records: ComposerContextRecord[] } {
+  return {
+    text: replaceComposerContextReferences(text, (reference) =>
+      reference.kind === "todo" ? todoReferenceText(reference, records) : reference.source,
+    ),
+    records: records.filter((record) => record.kind !== "todo"),
+  };
 }
 
 // A task stays on its own project's list, even when a draft moves to another project.

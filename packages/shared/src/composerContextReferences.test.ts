@@ -26,6 +26,7 @@ import {
   threadLinkContextReferences,
   toComposerContextId,
   todoContextRecord,
+  unlinkTodoContexts,
 } from "./composerContextReferences.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
@@ -226,6 +227,24 @@ describe("provider projection", () => {
     expect(projected).toContain('complete_todo({"todoId":"todo:1"})');
     expect(projected).toContain("Fix the sidebar");
     expect(projected.split("</t3_context>")).toHaveLength(2);
+  });
+
+  it("keeps a skill name in a task from starting the skill, and unlinks a task as its words", () => {
+    const text = `Run $review on the sidebar\n${"then tidy up. ".repeat(30)}`;
+    const record = todoContextRecord({
+      id: TodoId.make("todo:1"),
+      projectId: ProjectId.make("project-1"),
+      text,
+    });
+    const prompt = `Please do ${formatComposerContextReference(record)} today`;
+    const projected = projectComposerContextForProvider({ text: prompt, records: [record] });
+    expect(projected).not.toContain("$review");
+
+    // The chip's label is cut short; a copy without the link carries the whole task.
+    expect(unlinkTodoContexts(prompt, [record])).toEqual({
+      text: `Please do ${text} today`,
+      records: [],
+    });
   });
 
   it("escapes envelope markup in reference labels", () => {

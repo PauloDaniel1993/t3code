@@ -37,6 +37,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as ProjectService from "./ProjectService.ts";
+import * as ProjectTodos from "../todos/ProjectTodos.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as WorkspaceFiles from "./WorkspaceFiles.ts";
 import * as WorkspaceFolderResolver from "./WorkspaceFolderResolver.ts";
@@ -441,13 +442,22 @@ it.effect("deletes a project without force once its imported threads were delete
       `;
       assert.deepEqual(legacy, [{ deleted_at: null }]);
 
+      // Its task list is deleted with it, so a task keeps it from counting as empty.
+      const todos = yield* ProjectTodos.ProjectTodos;
+      const task = yield* todos.add({ projectId, text: "Ship it" });
+      const withTask = yield* service
+        .delete({ commandId: CommandId.make("command:emptied:with-task"), projectId })
+        .pipe(Effect.flip);
+      assert.equal(withTask._tag, "ProjectNotEmptyError");
+      yield* todos.delete(task.id);
+
       const deleted = yield* service.delete({
         commandId: CommandId.make("command:emptied:project-delete"),
         projectId,
       });
       assert.isNotNull(deleted.deletedAt);
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
-    }).pipe(Effect.provide(layerServices));
+    }).pipe(Effect.provide(ProjectTodos.layer.pipe(Layer.provideMerge(layerServices))));
   }).pipe(Effect.provide(layerDatabase)),
 );
 

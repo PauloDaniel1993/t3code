@@ -24,8 +24,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
-/** Every change sends the whole list, so both ends of it stay bounded. */
-const MAX_OPEN_TODOS = 500;
+/**
+ * Every change sends the whole list, so both ends of it stay bounded: with the text limit, the
+ * open tasks of a full list come to about 400 KB.
+ */
+const MAX_OPEN_TODOS = 200;
 const COMPLETED_SHOWN = 100;
 
 /** The thread an agent calls from, which limits it to that project's list. */
@@ -68,13 +71,14 @@ export class ProjectTodos extends Context.Service<
     }) => Effect.Effect<void, TodoError>;
     /**
      * Returns to To do the unfinished items a message put in Doing: all of them when it was
-     * discarded before it ran, or those it no longer carries after an edit.
+     * discarded before it ran, or those it no longer carries after an edit. Answers with the
+     * items it returned.
      */
     readonly releaseMessage: (
       messageId: MessageId,
       at: DateTime.Utc,
       stillCarried?: ReadonlyArray<TodoId>,
-    ) => Effect.Effect<void, TodoError>;
+    ) => Effect.Effect<ReadonlyArray<Todo>, TodoError>;
     /**
      * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
      * or those of other projects when it moved to `stays`.
@@ -83,6 +87,8 @@ export class ProjectTodos extends Context.Service<
       threadId: ThreadId,
       stays?: ProjectId,
     ) => Effect.Effect<void, TodoError>;
+    /** The threads that have an item in Doing. */
+    readonly heldThreads: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
     readonly deleteProject: (projectId: ProjectId) => Effect.Effect<void, TodoError>;
   }
 >()("t3/todos/ProjectTodos") {}
@@ -107,6 +113,16 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
   createdAt: row.createdAt,
   ...(row.status === "done" ? { completedAt: row.statusAt } : {}),
+});
+
+/**
+ * Whether a project has any task. Project removal asks this, and it also runs from the CLI
+ * without a server, so it needs the database and nothing else.
+ */
+export const hasAny = Effect.fn("ProjectTodos.hasAny")(function* (projectId: ProjectId) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM project_todos WHERE project_id = ${projectId} LIMIT 1`;
+  return rows.length > 0;
 });
 
 const make = Effect.gen(function* () {
@@ -337,7 +353,7 @@ const make = Effect.gen(function* () {
   )(function* (messageId, at, stillCarried = []) {
     const dropped =
       stillCarried.length === 0 ? sql`1 = 1` : sql`NOT ${sql.in("todo_id", stillCarried)}`;
-    yield* write(
+    return yield* write(
       "Could not release the message's tasks.",
       sql`
         UPDATE project_todos SET
@@ -364,6 +380,14 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const heldThreads: ProjectTodos["Service"]["heldThreads"] = sql<{ threadId: ThreadId }>`
+    SELECT DISTINCT thread_id AS "threadId" FROM project_todos
+    WHERE status = 'doing' AND thread_id IS NOT NULL
+  `.pipe(
+    Effect.map((rows) => rows.map((row) => row.threadId)),
+    Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+  );
+
   const deleteProject: ProjectTodos["Service"]["deleteProject"] = Effect.fn(
     "ProjectTodos.deleteProject",
   )(function* (projectId) {
@@ -383,6 +407,7 @@ const make = Effect.gen(function* () {
     linkFromMessage,
     releaseMessage,
     releaseThread,
+    heldThreads,
     deleteProject,
   });
 });

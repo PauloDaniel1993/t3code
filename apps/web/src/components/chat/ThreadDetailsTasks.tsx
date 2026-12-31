@@ -76,8 +76,8 @@ export function ThreadDetailsTasks({
           aria-expanded={expanded}
           aria-label={
             expanded
-              ? gt`Collapse tasks, ${{ done }} of ${{ total: plan.steps.length }} completed`
-              : gt`Expand tasks, ${{ done }} of ${{ total: plan.steps.length }} completed`
+              ? gt`Collapse agent tasks, ${{ done }} of ${{ total: plan.steps.length }} completed`
+              : gt`Expand agent tasks, ${{ done }} of ${{ total: plan.steps.length }} completed`
           }
           onClick={() => setExpanded((value) => !value)}
         >

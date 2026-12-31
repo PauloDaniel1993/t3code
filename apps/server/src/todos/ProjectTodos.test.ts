@@ -31,34 +31,40 @@ const projects = new Map([
   [threadB, app],
   [gameThread, game],
 ]);
-const handle = (event: unknown) =>
-  TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, (threadId) =>
-    Effect.succeed(projects.get(threadId) ?? null),
-  );
+const threads: TodoThreadLinks.Threads<string> = {
+  projectOf: (threadId) => Effect.succeed(projects.get(threadId) ?? null),
+  waiting: () => Effect.succeed([]),
+};
+const handle = (event: unknown, asked = threads) =>
+  TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
 
-const sent = (
+const message = (
   messageId: string,
   threadId: ThreadId,
   todos: ReadonlyArray<Todo>,
   occurredAt: DateTime.Utc,
-) =>
-  handle({
-    type: "message.updated",
-    threadId,
-    occurredAt,
-    payload: {
-      id: MessageId.make(messageId),
-      role: "user",
-      context: { version: 1, records: todos.map(todoContextRecord) },
-    },
-  });
+) => ({
+  type: "message.updated",
+  threadId,
+  occurredAt,
+  payload: {
+    id: MessageId.make(messageId),
+    role: "user",
+    context: { version: 1, records: todos.map(todoContextRecord) },
+  },
+});
+const sent = (...input: Parameters<typeof message>) => handle(message(...input));
 
-const discarded = (messageId: string, occurredAt: DateTime.Utc) =>
-  handle({
-    type: "run.updated",
-    occurredAt,
-    payload: { userMessageId: MessageId.make(messageId), status: "cancelled", startedAt: null },
-  });
+const discarded = (messageId: string, occurredAt: DateTime.Utc, asked = threads) =>
+  handle(
+    {
+      type: "run.updated",
+      threadId: threadA,
+      occurredAt,
+      payload: { userMessageId: MessageId.make(messageId), status: "cancelled", startedAt: null },
+    },
+    asked,
+  );
 
 const tick = TestClock.adjust("1 second").pipe(Effect.andThen(DateTime.now));
 
@@ -190,6 +196,46 @@ it.effect("returns an item to To do when its queued message never runs", () =>
   }).pipe(Effect.provide(layer())),
 );
 
+it.effect("keeps an item with a thread while one of its messages carries it", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const status = todos
+      .list({ projectId: app })
+      .pipe(Effect.map(({ todos }) => [todos[0]?.status, todos[0]?.threadId]));
+    const todo = yield* todos.add({ projectId: app, text: "Fix the sidebar" });
+
+    // Two messages wait in the thread with the same item. The first is discarded: the second
+    // takes the item over. Then the second goes too, and nothing carries it any more.
+    yield* sent("first", threadA, [todo], yield* tick);
+    yield* sent("second", threadA, [todo], yield* tick);
+    const second = { messageId: MessageId.make("second"), todoIds: [todo.id] };
+    yield* discarded("first", yield* tick, {
+      ...threads,
+      waiting: () => Effect.succeed([second]),
+    });
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* discarded("second", yield* tick);
+    assert.deepStrictEqual(yield* status, ["todo", undefined]);
+
+    // An event that cannot be handled is given up on without stopping the ones behind it.
+    const failed = yield* handle(message("third", threadA, [todo], yield* tick), {
+      ...threads,
+      projectOf: () => Effect.fail("database is busy"),
+    }).pipe(Effect.forkChild);
+    yield* TestClock.adjust("10 seconds");
+    yield* Fiber.join(failed);
+    assert.deepStrictEqual(yield* status, ["todo", undefined]);
+    yield* sent("fourth", threadA, [todo], yield* tick);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+
+    // At start, a thread that is still there keeps its items; one that is gone gives them back.
+    yield* TodoThreadLinks.releaseGone(threads);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* TodoThreadLinks.releaseGone({ ...threads, projectOf: () => Effect.succeed(null) });
+    assert.deepStrictEqual(yield* status, ["todo", undefined]);
+  }).pipe(Effect.provide(layer())),
+);
+
 it.effect("edits, reopens and deletes, and streams only its own project", () =>
   Effect.gen(function* () {
     const todos = yield* ProjectTodos.ProjectTodos;
@@ -225,21 +271,21 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     const todos = yield* ProjectTodos.ProjectTodos;
     const finished = yield* todos.add({ projectId: app, text: "Finished earlier" });
     yield* todos.update({ id: finished.id, status: "done" });
-    const open = yield* Effect.forEach(Array.from({ length: 500 }), (_, index) =>
+    const open = yield* Effect.forEach(Array.from({ length: 200 }), (_, index) =>
       todos.add({ projectId: app, text: `Task ${index}` }),
     );
 
     const full = yield* todos.add({ projectId: app, text: "One too many" }).pipe(Effect.flip);
-    assert.include(full.message, "500 open tasks");
+    assert.include(full.message, "200 open tasks");
     const stillDone = yield* todos.update({ id: finished.id, status: "todo" }).pipe(Effect.flip);
-    assert.include(stillDone.message, "500 open tasks");
+    assert.include(stillDone.message, "200 open tasks");
     // A message cannot reopen a finished task past the limit either, however many it carries.
     yield* sent("over", threadA, [finished], yield* tick);
     yield* todos.update({ id: open[0]!.id, status: "done" });
     yield* sent("two for one place", threadA, [finished, open[0]!], yield* tick);
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);
-    assert.lengthOf(openOnly.todos, 500);
+    assert.lengthOf(openOnly.todos, 200);
     // The limit is per project.
     yield* todos.add({ projectId: game, text: "Balance the dragon" });
 
