@@ -30,6 +30,12 @@ SHALL be unchanged by owning tasks.
   blue spinner while running, a green check when finished, and carries a return marker when the task
   returned results to the parent
 
+#### Scenario: Task waiting on the user
+
+- **WHEN** a task waits on the user for an approval or an answer
+- **THEN** its row shows the icon the parent row shows for that request in place of the run state,
+  lists above the other task rows, and stays in view while the list scrolls
+
 #### Scenario: Task rows stay in the group
 
 - **WHEN** a task thread becomes settled, snoozed, or quiet
@@ -44,8 +50,8 @@ SHALL be unchanged by owning tasks.
 #### Scenario: Collapsing a group
 
 - **WHEN** the user clicks the disclosure chevron
-- **THEN** the task rows hide, the count chip remains, and the collapse state persists per parent
-  thread across reloads
+- **THEN** the task rows hide except the open task and tasks that wait on the user, the count chip
+  remains, and the collapse state persists per parent thread across reloads
 
 #### Scenario: Default expansion
 

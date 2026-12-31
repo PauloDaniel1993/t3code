@@ -2,7 +2,13 @@
 import { act, type ReactNode } from "react";
 import { create as createRenderer, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  NodeId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
@@ -607,18 +613,46 @@ describe("open task row", () => {
     expect(current()).toHaveLength(1);
     const disclosure = renderer!.root.findAllByType("button")[0]!;
     act(() => disclosure.props.onClick({ stopPropagation() {}, preventDefault() {} }));
-    expect(current()).toHaveLength(0);
-    const hint = () => {
-      const props = renderer!.root.findAllByType("button")[0]!.props;
-      return { classes: (props.className as string).split(/\s+/), label: props["aria-label"] };
-    };
-    expect(hint().classes).toContain("text-foreground");
-    expect(hint().classes).not.toContain("text-muted-foreground");
-    expect(hint().label).toBe("Show 2 tasks, contains the open task");
+    // Collapsed by hand, the list keeps the open task and nothing else.
+    expect(current()).toHaveLength(1);
+    expect(renderer!.root.findAllByType("button")).toHaveLength(2);
+    expect(renderer!.root.findAllByType("button")[0]!.props["aria-label"]).toBe("Show 2 tasks");
     act(() => renderer!.update(view("local:elsewhere")));
-    expect(hint().classes).not.toContain("text-foreground");
-    expect(hint().classes).toContain("text-muted-foreground");
-    expect(hint().label).toBe("Show 2 tasks");
+    expect(renderer!.root.findAllByType("button")).toHaveLength(1);
+  });
+
+  it("lists a task that waits on the user first and keeps it in a collapsed list", () => {
+    const quiet = { ...task("quiet"), latestRun: null };
+    const waiting = { ...task("waiting"), latestRun: null };
+    const tasks = [
+      quiet,
+      {
+        ...waiting,
+        source: {
+          ...waiting.source,
+          activityRunStatus: "running" as const,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("request"),
+            kind: "command" as const,
+            createdAt: DateTime.makeUnsafe("2026-09-29T00:00:00.000Z"),
+          },
+        },
+      },
+    ];
+    const titles = () =>
+      renderer!.root
+        .findAllByType("button")
+        .filter((button) => button.props.onContextMenu !== undefined)
+        .map((button) => button.findAllByType("span")[1]!.children.join(""));
+    useUiStateStore.setState({ sidebarTaskGroupsExpandedById: { "local:parent": true } });
+    act(() => {
+      renderer = create(render(tasks));
+    });
+    expect(titles().slice(0, 2)).toEqual(["waiting", "quiet"]);
+    act(() =>
+      useUiStateStore.setState({ sidebarTaskGroupsExpandedById: { "local:parent": false } }),
+    );
+    expect(titles()).toEqual(["waiting"]);
   });
 
   it("does not treat an open provider-native agent thread as a hidden open task", () => {

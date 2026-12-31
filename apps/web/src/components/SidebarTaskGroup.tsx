@@ -5,6 +5,7 @@ import {
   formatSidebarTaskElapsed,
   formatSidebarTaskDuration,
   resolveSidebarTaskState,
+  sidebarTaskRequest,
   sidebarTaskWasReturned,
   sidebarTaskCountLabel,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
@@ -126,7 +127,6 @@ function useTaskGroup({
     rollup,
     agentCount,
     unread,
-    hasOpenTask,
     expanded: override ?? defaultOpen,
     setExpanded,
   };
@@ -135,14 +135,14 @@ function useTaskGroup({
 export const SidebarTaskDisclosure = memo(
   function SidebarTaskDisclosure(props: GroupProps) {
     const gt = useGT();
-    const { agentCount, expanded, hasOpenTask, key, setExpanded, unread } = useTaskGroup(props);
+    const { agentCount, expanded, key, setExpanded, unread } = useTaskGroup(props);
     const label = sidebarTaskCountLabel(props.tasks.length, agentCount);
     if (label === "") return null;
     return (
       <button
         type="button"
         aria-expanded={expanded}
-        aria-label={`${expanded ? "Hide" : "Show"} ${label}${unread ? ", New task results" : ""}${!expanded && hasOpenTask ? ", contains the open task" : ""}`}
+        aria-label={`${expanded ? "Hide" : "Show"} ${label}${unread ? ", New task results" : ""}`}
         onClick={(event) => {
           event.stopPropagation();
           event.preventDefault();
@@ -150,11 +150,7 @@ export const SidebarTaskDisclosure = memo(
           if (expanded) closeSidebarTaskPeek();
         }}
         onDoubleClick={(event) => event.stopPropagation()}
-        className={cn(
-          "relative z-20 inline-flex shrink-0 items-center gap-1 rounded-sm text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          // A collapsed group still points at the open task it hides.
-          !expanded && hasOpenTask ? "text-foreground" : "text-muted-foreground",
-        )}
+        className="relative z-20 inline-flex shrink-0 items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ChevronDownIcon aria-hidden className={cn("size-3", !expanded && "-rotate-90")} />
         {label}
@@ -194,10 +190,18 @@ export const SidebarTaskGroup = memo(
   function SidebarTaskGroup(props: TaskGroupProps) {
     const gt = useGT();
     const { parentRef, subagents, rollup, expanded, agentCount } = useTaskGroup(props);
-    const { visible, leased, rowRef } = useSidebarTaskVisibility(
-      expanded,
-      scopedThreadKey(parentRef),
-    );
+    // Tasks that wait on the user list first. A collapsed list keeps them and the open task.
+    const asking = props.tasks.filter((thread) => sidebarTaskRequest(thread) !== null);
+    const rows = [
+      ...asking,
+      ...props.tasks.filter(
+        (thread) =>
+          sidebarTaskRequest(thread) === null &&
+          (expanded || taskThreadKey(thread) === props.openThreadKey),
+      ),
+    ];
+    const shown = expanded ? props.tasks.length > 0 || agentCount > 0 : rows.length > 0;
+    const { visible, leased, rowRef } = useSidebarTaskVisibility(shown, scopedThreadKey(parentRef));
     useThreadFamily(
       leased ? parentRef.environmentId : null,
       leased ? props.parent.lineage.rootThreadId : null,
@@ -214,10 +218,9 @@ export const SidebarTaskGroup = memo(
     const taskForThread = (thread: EnvironmentThreadShell) =>
       thread.environmentId === parentRef.environmentId ? tasksByThreadId.get(thread.id) : undefined;
     const ticking =
-      expanded &&
       visible &&
-      (rollup.groups.some((group) => group.label.startsWith("Earlier turn")) ||
-        props.tasks.some((thread) => {
+      ((expanded && rollup.groups.some((group) => group.label.startsWith("Earlier turn"))) ||
+        rows.some((thread) => {
           const state = resolveSidebarTaskState(thread, taskForThread(thread));
           return state === "queued" || state === "running";
         }));
@@ -225,7 +228,7 @@ export const SidebarTaskGroup = memo(
     const now = ticking ? clock : openedAt;
     const parentNow = toServerClock(parentRef.environmentId, now);
     // Keep the component mounted when collapsed so turn overrides survive.
-    if (!expanded || (props.tasks.length === 0 && agentCount === 0)) return null;
+    if (!shown) return null;
     return (
       <div
         ref={rowRef}
@@ -245,7 +248,7 @@ export const SidebarTaskGroup = memo(
           aria-label={gt`Tasks for ${{ title: props.parent.title }}`}
           className="max-h-48 overflow-y-auto overscroll-contain py-1"
         >
-          {props.tasks.map((thread) => {
+          {rows.map((thread, index) => {
             const key = taskThreadKey(thread);
             const task = taskForThread(thread);
             const startedAtMs = task?.startedAt
@@ -262,6 +265,8 @@ export const SidebarTaskGroup = memo(
                 thread={thread}
                 task={task}
                 animate={visible}
+                // More stuck rows than this would leave the list no room to scroll.
+                stuck={index < Math.min(asking.length, 2) ? index : null}
                 isActive={props.openThreadKey === key}
                 elapsed={formatSidebarTaskElapsed(thread, task, taskNow)}
                 onOpenThread={props.onOpenThread}
@@ -274,7 +279,7 @@ export const SidebarTaskGroup = memo(
               />
             );
           })}
-          {rollup.groups.map((group) => {
+          {(expanded ? rollup.groups : []).map((group) => {
             const runId = group.key;
             const turnAgents = group.agents;
             const open = turnOverrides[runId] ?? group.expandedByDefault;
@@ -348,7 +353,7 @@ export const SidebarTaskGroup = memo(
               </li>
             );
           })}
-          {rollup.hiddenSettledCount > 0 ? (
+          {expanded && rollup.hiddenSettledCount > 0 ? (
             <li className="px-2 py-1 text-xs text-muted-foreground">
               <T>
                 <Var>{rollup.hiddenSettledCount}</Var> older inactive agents remain in the
@@ -357,16 +362,18 @@ export const SidebarTaskGroup = memo(
             </li>
           ) : null}
         </ul>
-        <button
-          type="button"
-          onClick={() =>
-            props.onNewTask(scopeThreadRef(props.parent.environmentId, props.parent.id))
-          }
-          className="mb-1 flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground opacity-0 outline-none hover:bg-sidebar-row-hover focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/sidebar-task-group:opacity-100"
-        >
-          <PlusIcon aria-hidden className="size-3" />
-          <T>New task</T>
-        </button>
+        {expanded ? (
+          <button
+            type="button"
+            onClick={() =>
+              props.onNewTask(scopeThreadRef(props.parent.environmentId, props.parent.id))
+            }
+            className="mb-1 flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground opacity-0 outline-none hover:bg-sidebar-row-hover focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/sidebar-task-group:opacity-100"
+          >
+            <PlusIcon aria-hidden className="size-3" />
+            <T>New task</T>
+          </button>
+        ) : null}
       </div>
     );
   },
@@ -381,6 +388,8 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
   task: OrchestrationV2Subagent | undefined;
   elapsed: string;
   animate: boolean;
+  /** Its place among the rows that stay in view while the list scrolls, or null. */
+  stuck: number | null;
   isActive: boolean;
   onOpenThread: TaskGroupProps["onOpenThread"];
   onContextMenu: TaskGroupProps["onContextMenu"];
@@ -434,7 +443,14 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
       </li>
     );
   return (
-    <li className="list-none [content-visibility:auto] [contain-intrinsic-size:auto_36px]">
+    <li
+      className={cn(
+        "list-none",
+        props.stuck === null
+          ? "[content-visibility:auto] [contain-intrinsic-size:auto_36px]"
+          : cn("sticky z-10 bg-sidebar", props.stuck === 0 ? "top-0" : "top-9"),
+      )}
+    >
       <button
         type="button"
         aria-current={props.isActive ? "page" : undefined}
@@ -465,7 +481,11 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
             : "hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-hover",
         )}
       >
-        <SidebarTaskMark state={state} animate={props.animate} />
+        <SidebarTaskMark
+          state={state}
+          request={sidebarTaskRequest(thread)}
+          animate={props.animate}
+        />
         <span className="min-w-0 flex-1 truncate">{thread.title}</span>
         {returned ? (
           <Tooltip>
