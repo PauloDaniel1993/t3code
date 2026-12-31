@@ -794,12 +794,8 @@ export function useComposerSend(input: ComposerSendInput) {
         {
           onScreen: isCurrentRouteThread,
           setSending: (sending) => {
-            // A send that queues behind a setup shows through the flag that queue shows with.
-            if (sendQueuesBehindSetup) {
-              return setSetupQueueSendThreadKey((current) =>
-                sending ? activeThreadKey : current === activeThreadKey ? null : current,
-              );
-            }
+            // A send that queues behind a setup leaves the setup's own state on screen.
+            if (sendQueuesBehindSetup) return;
             if (!sending) return resetLocalDispatch();
             // An error left by an earlier try reads as the server's answer and ends the state.
             if (activeThread) setThreadError(activeThread.id, null);

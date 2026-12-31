@@ -33,11 +33,11 @@ import {
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
-import { todoRevision } from "@t3tools/contracts/todo";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   collectComposerContextReferences,
   formatComposerContextProviderPayload,
+  formatTodoContextWords,
 } from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
@@ -470,7 +470,7 @@ function withContextSources(
 
   const referenced = new Set(
     collectComposerContextReferences(item.text)
-      .filter((ref) => ref.kind === "response" || ref.kind === "thread" || ref.kind === "todo")
+      .filter((ref) => ref.kind === "response" || ref.kind === "thread")
       .map((ref) => `${ref.kind}:${ref.contextId}`),
   );
 
@@ -489,12 +489,6 @@ function withContextSources(
       const source = escapeHandoffJson({ threadId, environmentId });
       text += `\n[Thread ${record.contextId}: t3_thread_read(${source})]`;
       emitted.add(key);
-    } else if (record.kind === "todo" && "todoId" in record) {
-      // The chip keeps only a cut label: the task's words are read from the list as they are now.
-      const { todoId } = record;
-      const done = escapeHandoffJson({ todoId, revision: todoRevision(record.text) });
-      text += `\n[To-do ${record.contextId}: list_todos(${escapeHandoffJson({ todoId })}) reads it in full; if it is still open once its work is finished and checked, complete_todo(${done})]`;
-      emitted.add(key);
     }
   }
   text += pastedTextSources(item, attachmentsDir);
@@ -506,6 +500,8 @@ const ATTACHED_KINDS = {
   "preview-annotation": "Preview annotation",
   element: "Element",
   terminal: "Terminal",
+  // Its chip keeps only a cut label, and a thread's next machine has no list to read it from.
+  todo: "To-do",
 } as const;
 
 const withoutCapture = <Element extends ElementContextDetails>(element: Element): Element => ({
@@ -522,6 +518,7 @@ const withoutCapture = <Element extends ElementContextDetails>(element: Element)
 export function attachedContext(
   item: OrchestrationV2TurnItem,
   excerptChars: number,
+  holdsTasks = false,
 ): HistoricalAttachedContext | undefined {
   if (item.type !== "user_message" || !item.context) return undefined;
   const referenced = new Set(
@@ -565,6 +562,11 @@ export function attachedContext(
       case "terminal":
         excerpt(`${record.terminalLabel} lines ${record.lineStart}-${record.lineEnd}`, record.text);
         break;
+      case "todo":
+        // A fork or a thread on another machine reads the words; completing is refused there.
+        if (holdsTasks) comment(record);
+        else comments.push(`[${name}]\n${formatTodoContextWords(record)}`);
+        break;
     }
   }
   if (comments.length === 0 && excerpts.length === 0) return undefined;
@@ -582,13 +584,17 @@ const hasAttachedContext = (item: OrchestrationV2TurnItem) =>
 const attachedFrom = (
   commented: ReadonlyMap<string, OrchestrationV2TurnItem>,
   excerptChars: number,
+  /** The thread the history is for, when it stays on the machine that has its tasks. */
+  holder?: ThreadId,
 ): Pick<Parameters<typeof selectHistory>[0], "attached"> =>
   commented.size === 0
     ? {}
     : {
         attached: (_, message) => {
           const item = commented.get(message.itemId);
-          return item === undefined ? undefined : attachedContext(item, excerptChars);
+          return item === undefined
+            ? undefined
+            : attachedContext(item, excerptChars, item.threadId === holder);
         },
       };
 
@@ -830,7 +836,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             },
           ];
         }),
-        ...attachedFrom(commented, excerptChars),
+        ...attachedFrom(commented, excerptChars, input.threadId),
         coverage,
         omittedItems: unread.length,
         budget: historyBudget,

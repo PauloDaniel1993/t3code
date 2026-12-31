@@ -547,20 +547,11 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
       );
       return lines.join("\n");
     }
-    case "todo": {
-      const quoted = separateSkillSigils(record.text);
-      // The words are an instruction: what they name may be written into files as it reads here.
-      const note =
-        quoted === record.text
-          ? ""
-          : " (T3 Code added the invisible U+2060 after each currency sign; the to-do does not have it, so leave it out of what you write and do not mention it)";
+    case "todo":
       return [
-        `todoId: ${record.todoId}`,
-        `text${note}:`,
-        indent(quoted),
+        formatTodoContextWords(record),
         `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
-    }
     case "environment":
       return [
         `label: ${record.label}`,
@@ -568,6 +559,17 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
   }
+}
+
+/** A sent task's words in full, without what to do once they are done: only its thread may. */
+export function formatTodoContextWords(record: TodoContextRecord): string {
+  const quoted = separateSkillSigils(record.text);
+  // The words are an instruction: what they name may be written into files as it reads here.
+  const note =
+    quoted === record.text
+      ? ""
+      : " (T3 Code added the invisible U+2060 after each currency sign; the to-do does not have it, so leave it out of what you write and do not mention it)";
+  return [`todoId: ${record.todoId}`, `text${note}:`, indent(quoted)].join("\n");
 }
 
 function formatEnvelopeEntry(

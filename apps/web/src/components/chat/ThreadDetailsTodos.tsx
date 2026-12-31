@@ -165,7 +165,7 @@ function TodoField(props: {
   const submit = async (value: string) => {
     const trimmed = value.trim();
     if (trimmed.length === 0 || saving) return;
-    // Dictation writes past the field's limit, which only holds typing back.
+    // The field holds any length: a limit on it would cut a long paste and save the rest.
     if (trimmed.length > TODO_TEXT_MAX_CHARS) {
       toastManager.add({
         type: "error",
@@ -220,7 +220,6 @@ function TodoField(props: {
             autoFocus={props.autoFocus}
             aria-label={props.label}
             placeholder={props.label}
-            maxLength={TODO_TEXT_MAX_CHARS}
             value={text}
             readOnly={speech.freezesEditor || saving}
             onChange={(event) => change(event.target.value)}

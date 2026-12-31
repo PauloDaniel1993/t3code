@@ -1026,11 +1026,12 @@ it("holds a message until its attached task is checked against the list as it is
     status: "todo" as const,
     createdAt: "2026-12-31T00:00:00.000Z",
   };
-  // The list answers when the test lets it, as it does on a slow link.
-  const answer = Promise.withResolvers<TodoListResult>();
+  // The list answers when the test lets it, as it does on a slow link. A draft that holds other
+  // tasks asks again.
+  const answers = [0, 1].map(() => Promise.withResolvers<TodoListResult>());
   let asked = 0;
   using _list = answerRpc(WS_METHODS.todosSubscribe, () => {
-    asked += 1;
+    const answer = answers[Math.min(asked++, 1)]!;
     return Stream.concat(Stream.fromEffect(Effect.promise(() => answer.promise)), Stream.never);
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
@@ -1051,16 +1052,27 @@ it("holds a message until its attached task is checked against the list as it is
   await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
   expect(sends()).toEqual([]);
 
-  // The answer comes during the next try: the task has other words than its chip.
+  // The answer comes during the next try, after a second task joined the draft: held for review.
+  const second = { ...todo, id: TodoId.make("todo:import"), text: "Fix the import" };
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
+  useComposerDraftStore.getState().addEnvironmentContexts(threadRef, [todoContextRecord(second)]);
+  answers[0]!.resolve({ todos: [todo], completedCount: 0 });
+  await expect.element(page.getByText(/Draft changed while preparing this message/)).toBeVisible();
+  expect(sends()).toEqual([]);
+
+  // The draft asks about both tasks now. That error is still up, and the wait shows all the same;
+  // its answer has other words for the first task than its chip.
+  await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
   const reworded = { ...todo, text: "Fix the export and the import" };
-  answer.resolve({ todos: [reworded], completedCount: 0 });
+  answers[1]!.resolve({ todos: [reworded, second], completedCount: 0 });
   await expect.element(page.getByText("Attached task was reworded")).toBeVisible();
   expect(sends()).toEqual([]);
 
   // The chip took the new words, so the message goes with them.
-  await expect.element(editor).toHaveTextContent("Fix the export and the import");
+  await expect.element(editor).toHaveTextContent("Fix the export and the import Fix the import");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(sends()).toHaveLength(1));
   expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));

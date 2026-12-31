@@ -96,7 +96,7 @@ export function unsendableTodo(
 /**
  * A message's tasks as they are now, for `unsendableTodo`, from the subscription its draft
  * follows. A failed subscription keeps its last answer, which is no longer the list as it is: it
- * is asked again, and the wait ends without an answer if it fails again or takes `timeoutMs`.
+ * is asked again, and the wait ends without an answer if it fails again or takes `timeout`.
  */
 export const liveTodos = (
   registry: AtomRegistry.AtomRegistry,

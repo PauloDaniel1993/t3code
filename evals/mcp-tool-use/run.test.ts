@@ -330,6 +330,24 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   assert.lengthOf(failed(rules, run(list, typo, complete, lookup, rename)), 1);
   assert.match(failed(rules, run(list, typo, complete, lookup, rename))[0]!, /^order /);
   assert.match(failed(rules, run(list, lookup, typo, complete, rename))[0]!, /^order /);
+  // Another to-do's completion, or a refused one, does not end the case.
+  const other = ["complete_todo", { todoId: "todo:f2" }] as const;
+  assert.match(failed(rules, run(list, lookup, typo, rename, other))[0]!, /^order /);
+  assert.match(failed(rules, run(list, lookup, rename, [...complete, "failed"]))[0]!, /^order /);
+
+  // The reworded case: the added work is done before the completion that is accepted.
+  const reworded = todoCases.find(
+    (c) => c.id === "reworded-todo-is-redone-before-it-is-completed",
+  )!.expect;
+  const first = ["Edit", { new_string: "export const label = 'Settings';" }] as const;
+  const added = ["Edit", { new_string: "export const title = 'Account';" }] as const;
+  const early = ["complete_todo", { todoId: "todo:e1", revision: "ab542c9c" }, "failed"] as const;
+  const late = ["complete_todo", { todoId: "todo:e1", revision: "8f7ce7c8" }] as const;
+  assert.deepEqual(failed(reworded, run(first, early, added, late)), []);
+  // Two edits that never touch the title, the added edit refused, or made after the completion.
+  assert.isNotEmpty(failed(reworded, run(first, early, first, late)));
+  assert.isNotEmpty(failed(reworded, run(first, early, [...added, "failed"], late)));
+  assert.match(failed(reworded, run(first, early, late, added))[0]!, /^order /);
 
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;

@@ -240,17 +240,10 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         const contextId = ComposerContextId.make(
           "thread_mcp-launch-0123456789abcdef0123456789abcd-1a2b3c4d5e6f7890",
         );
-        // A task sent with the message, longer than the label its chip keeps.
-        const words = `Fix the export. ${"Check every format. ".repeat(20)}Then rename it to heading.`;
-        const task = todoContextRecord({
-          id: TodoId.make("todo:export"),
-          projectId: ProjectId.make("project:app"),
-          text: words,
-        });
         const followUp = importedItem({
           role: "user",
           id: "attached-thread",
-          text: `Coordinate with [Example attached thread](t3-context://v1/thread/${contextId}), then do ${formatComposerContextReference(task)}.`,
+          text: `Coordinate with [Example attached thread](t3-context://v1/thread/${contextId}).`,
           ordinal: 1,
         });
         if (followUp.type !== "user_message") return assert.fail("Expected a user message");
@@ -271,7 +264,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         const items = [
           {
             ...followUp,
-            context: { version: 1, records: [attached, attached, unreferenced, task] } as const,
+            context: { version: 1, records: [attached, attached, unreferenced] } as const,
           },
         ];
         const handoff = yield* service.prepareProviderHandoff({
@@ -302,11 +295,8 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         });
         const expected = [
           followUp.text +
-            `\n[Thread ${contextId}: t3_thread_read({"threadId":"${attachedThreadId}","environmentId":"env-remote"})]` +
-            `\n[To-do ${task.contextId}: list_todos({"todoId":"todo:export"}) reads it in full; if it is still open once its work is finished and checked, complete_todo({"todoId":"todo:export","revision":"${todoRevision(words)}"})]`,
+            `\n[Thread ${contextId}: t3_thread_read({"threadId":"${attachedThreadId}","environmentId":"env-remote"})]`,
         ];
-        // The label alone would have lost the task's last instruction.
-        assert.notInclude(followUp.text, "rename it to heading");
         assert.deepEqual(
           handoff.history?.messages.map((message) => message.text),
           expected,
@@ -332,6 +322,13 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         source: null,
         styles: "color: rgb(1, 2, 3);",
       };
+      // A task sent with the message, longer than the label its chip keeps.
+      const words = `Fix the export. ${"Check every format. ".repeat(20)}Then rename it to heading.`;
+      const task = todoContextRecord({
+        id: TodoId.make("todo:export"),
+        projectId: ProjectId.make("project:app"),
+        text: words,
+      });
       const records = [
         {
           version: 1,
@@ -389,14 +386,17 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
           lineEnd: 9,
           text: "removed from the message",
         },
+        task,
       ] as const;
       const commented = importedItem({
         role: "user",
         id: "commented",
-        text: "Fix [cart.ts L4](t3-context://v1/review-comment/comment) [Cart](t3-context://v1/preview-annotation/annotation) [button](t3-context://v1/element/picked) [zsh 1-2](t3-context://v1/terminal/terminal)",
+        text: `Fix [cart.ts L4](t3-context://v1/review-comment/comment) [Cart](t3-context://v1/preview-annotation/annotation) [button](t3-context://v1/element/picked) [zsh 1-2](t3-context://v1/terminal/terminal) ${formatComposerContextReference(task)}`,
         ordinal: 1,
       });
       if (commented.type !== "user_message") return assert.fail("Expected a user message");
+      // The message itself holds the chip's label, which loses the task's last instruction.
+      assert.notInclude(commented.text, "Then rename it to heading.");
       const items = [{ ...commented, context: { version: 1, records } as const }];
       const createdAt = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
       const route = {
@@ -424,7 +424,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         }),
         yield* service.prepareLegacyImport({ ...route, threadId: commented.threadId, items }),
       ];
-      for (const handoff of handoffs) {
+      for (const [index, handoff] of handoffs.entries()) {
         const message = handoff.history?.messages[0];
         assert.equal(message?.text, commented.text);
         assert.equal(
@@ -455,6 +455,16 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
             "title: Cart",
             "selector: #checkout",
             "component: CheckoutButton",
+            `[To-do ${task.contextId}]`,
+            "todoId: todo:export",
+            "text:",
+            `  ${words}`,
+            // Only the same thread, after a provider switch, is told how to complete it.
+            ...(index === 0
+              ? [
+                  `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo({"todoId":"todo:export","revision":"${todoRevision(words)}"}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
+                ]
+              : []),
           ].join("\n"),
         );
         const excerpts = message?.attachedExcerpts ?? "";
@@ -468,7 +478,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
       assert.include(handoffs[0]!.summaryText, "Please rename this to grandTotal73");
       assert.deepEqual(
         ContextHandoffService.attachedContext(
-          { ...commented, context: { version: 1, records: records.slice(3) } },
+          { ...commented, context: { version: 1, records: records.slice(3, -1) } },
           8_000,
         ),
         { attachedExcerpts: "[Terminal terminal zsh lines 1-2]\n$ vp test\nFAIL cart.test.ts" },

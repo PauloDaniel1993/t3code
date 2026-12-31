@@ -7,7 +7,7 @@ import {
   type AuthSessionState,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
-import { sentTodosInput, todoFieldAtom } from "@t3tools/client-runtime/project-todos";
+import { sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { TODO_TEXT_MAX_CHARS } from "@t3tools/contracts/todo";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -989,14 +989,12 @@ it("shows the task block and its add field while the list loads", async () => {
   await expect.element(page.getByRole("button", { name: "Project tasks" })).toHaveTextContent("");
   await expect.element(page.getByText(/^To do/)).not.toBeInTheDocument();
 
-  // Dictation writes past the limit that holds typing back. Its task is refused in words and kept.
+  // A paste past the limit stays whole in the field and is refused in words, not saved cut.
   using toast = vi.spyOn(toastManager, "add");
   const field = page.getByRole("textbox", { name: "Add a task" });
   const long = "x".repeat(TODO_TEXT_MAX_CHARS + 1);
-  appAtomRegistry.set(
-    todoFieldAtom(JSON.stringify(["project-todo", threadRef.environmentId, "project"])),
-    { text: long, saving: false },
-  );
+  await field.click();
+  document.execCommand("insertText", false, long);
   await expect.element(field).toHaveValue(long);
   await page.getByRole("button", { name: "Add task" }).click();
   await vi.waitFor(() =>
