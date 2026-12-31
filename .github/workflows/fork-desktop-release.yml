@@ -37,8 +37,9 @@ jobs:
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
 
-      - name: Format, lint and type check
-        run: vp run check
+      # Formatting is left out: a badly wrapped mockup must not hold back an app update.
+      - name: Lint and type check
+        run: vp exec effect-tsgo vp check --no-fmt
 
       # What a bad rebase breaks worst: the updater itself, packaging, and database migrations.
       - name: Test the updater and packaging
