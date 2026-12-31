@@ -70,6 +70,11 @@ export const TodoUpdateInput = Schema.Struct({
   text: Schema.optional(TodoText),
   /** `todo` also drops the item's thread. Only a message puts an item in Doing. */
   status: Schema.optional(Schema.Literals(["todo", "done"])),
+  /**
+   * Sent with new words for an item that was open when its edit began: if it was completed
+   * since, it goes back to To do, since nobody did the new words.
+   */
+  reopen: Schema.optional(Schema.Boolean),
 });
 export type TodoUpdateInput = typeof TodoUpdateInput.Type;
 

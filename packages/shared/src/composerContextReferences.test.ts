@@ -233,7 +233,7 @@ describe("provider projection", () => {
     expect(projected.split("</t3_context>")).toHaveLength(2);
   });
 
-  it("keeps a skill name in a task from starting the skill, and unlinks a task as its words", () => {
+  it("keeps a skill name in a linked task from starting the skill, and unlinks a task as its words", () => {
     const text = `Run $review on the sidebar\n${"then tidy up. ".repeat(30)}`;
     const record = todoContextRecord({
       id: TodoId.make("todo:1"),
@@ -246,11 +246,10 @@ describe("provider projection", () => {
     // The agent is told about the character that does it, so it stays out of what it writes.
     expect(projected).toContain("text (T3 Code added the invisible U+2060");
 
-    // The chip's label is cut short; a copy without the link carries the whole task, and its
-    // skill name is still only words.
+    // The chip's label is cut short; a copy without the link carries the whole task as the user's
+    // own words, with nothing added that an agent could copy into a file.
     const unlinked = unlinkTodoContexts(prompt, [record]);
-    expect(unlinked.text.replaceAll("\u2060", "")).toBe(`Please do ${text} today`);
-    expect(unlinked.text).not.toContain("$review");
+    expect(unlinked.text).toBe(`Please do ${text} today`);
     expect(unlinked.records).toEqual([]);
   });
 

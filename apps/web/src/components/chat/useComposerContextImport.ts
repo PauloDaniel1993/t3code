@@ -409,6 +409,12 @@ export function useComposerContextImport(input: {
     threadDraftTarget = attachmentDraftTarget,
   ): ReadonlyMap<string, string> => {
     const rewritten = new Map<string, string>();
+    // A task stays on its own machine's and project's list, and an answer to a question carries
+    // none.
+    const acceptsTodo = (record: { readonly projectId: ProjectId }) =>
+      questionAttachmentTarget === null &&
+      record.projectId === activeProjectId &&
+      (sourceEnvironmentId === null || sourceEnvironmentId === environmentId);
     const dependentAttachmentLocalIds = new Map<string, string>();
     const skippedDependentAttachmentIds = new Set<string>();
     // Resolve annotations before their dependent screenshot records even if a foreign
@@ -472,7 +478,9 @@ export function useComposerContextImport(input: {
           skippedDependentAttachmentIds.add(record.screenshotContextId);
         }
         // A task the draft already holds is kept as a chip; an unaccepted one becomes its words.
-        if (record.kind === "todo") rewritten.set(record.contextId, record.contextId);
+        if (record.kind === "todo" && acceptsTodo(record)) {
+          rewritten.set(record.contextId, record.contextId);
+        }
         continue;
       }
       const conflicts = existing !== undefined;
@@ -554,18 +562,14 @@ export function useComposerContextImport(input: {
           break;
         }
         case "todo": {
-          // A task stays on its own machine's and project's list, and an answer to a question
-          // carries none.
-          if (
-            questionAttachmentTarget !== null ||
-            record.projectId !== activeProjectId ||
-            (sourceEnvironmentId !== null && sourceEnvironmentId !== environmentId)
-          ) {
-            break;
+          if (!acceptsTodo(record)) break;
+          // The draft's own copy of a task is the newer one: a pasted chip may be from an old
+          // message, and would put the old words back.
+          if (existing?.kind !== "todo") {
+            addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+              appendReference: false,
+            });
           }
-          addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
-            appendReference: false,
-          });
           rewritten.set(record.contextId, record.contextId);
           break;
         }

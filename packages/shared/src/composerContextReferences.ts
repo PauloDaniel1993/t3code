@@ -681,17 +681,15 @@ export function threadContextsOutsideEnvironment(input: {
 }
 
 /**
- * A task that cannot go where its chip is going reads there as its own words, in full. They are
- * quoted words, so a `$name` in them must not start a skill.
+ * A task that cannot go where its chip is going reads there as its own words, in full and as
+ * they are: they join the user's own prompt, so a `$name` in them starts a skill as if typed.
  */
 export function todoReferenceText(
   reference: { readonly contextId: string; readonly label: string },
   records: ReadonlyArray<ComposerContextRecord>,
 ): string {
   const record = records.find((candidate) => candidate.contextId === reference.contextId);
-  return separateSkillSigils(
-    record?.kind === "todo" && "todoId" in record ? record.text : reference.label,
-  );
+  return record?.kind === "todo" && "todoId" in record ? record.text : reference.label;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { TODO_PAGE, todoRefusal, todoSections } from "@t3tools/client-runtime/project-todos";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { Link } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages } from "gt-react";
 import {
@@ -87,12 +88,13 @@ const NO_TODOS = { todos: [], completedCount: 0 };
 /**
  * Unsaved work in the task lists, kept outside the components so it survives the card closing and
  * a row moving between sections: each field's text by its owner key, and each list's rows that
- * are being edited, as they were when the edit began.
+ * are being edited, as they were when the edit began. A save that lands after the card closed
+ * and came back ends the edit in the card that is on screen now.
  */
-const unsaved = {
-  text: new Map<string, string>(),
-  editing: new Map<string, ReadonlyArray<Todo>>(),
-};
+const unsavedText = new Map<string, string>();
+const editingRowsAtom = Atom.family((_listKey: string) =>
+  Atom.make<ReadonlyArray<Todo>>([]).pipe(Atom.keepAlive),
+);
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
 
@@ -118,7 +120,7 @@ function useTodoCommands(environmentId: EnvironmentId) {
   return {
     add: async (projectId: ProjectId, text: string) =>
       succeeded(await add({ environmentId, input: { projectId, text } })),
-    update: async (id: Todo["id"], change: Pick<TodoUpdateInput, "text" | "status">) =>
+    update: async (id: Todo["id"], change: Omit<TodoUpdateInput, "id">) =>
       succeeded(await update({ environmentId, input: { id, ...change } })),
     remove: async (id: Todo["id"]) => succeeded(await remove({ environmentId, input: { id } })),
   };
@@ -135,14 +137,16 @@ function TodoField(props: {
   action: ReactNode;
   actionLabel: string;
   onSubmit: (text: string) => Promise<boolean>;
+  /** The text was saved and nothing newer was typed since. */
+  onSaved?: () => void;
   onCancel?: () => void;
 }) {
   const gt = useGT();
   const saved = props.initialText ?? "";
-  const [text, setText] = useState(() => unsaved.text.get(props.ownerKey) ?? saved);
+  const [text, setText] = useState(() => unsavedText.get(props.ownerKey) ?? saved);
   const change = (value: string) => {
-    if (value === saved) unsaved.text.delete(props.ownerKey);
-    else unsaved.text.set(props.ownerKey, value);
+    if (value === saved) unsavedText.delete(props.ownerKey);
+    else unsavedText.set(props.ownerKey, value);
     setText(value);
   };
   const [saving, setSaving] = useState(false);
@@ -160,13 +164,15 @@ function TodoField(props: {
     const trimmed = value.trim();
     if (trimmed.length === 0 || saving) return;
     setSaving(true);
-    const kept = unsaved.text.get(props.ownerKey);
+    const kept = unsavedText.get(props.ownerKey);
     const submitted = await props.onSubmit(trimmed);
     setSaving(false);
     if (!submitted) return;
-    // Unless the card closed and came back meanwhile, and its new field holds newer words.
-    if (unsaved.text.get(props.ownerKey) === kept) unsaved.text.delete(props.ownerKey);
+    // The card closed and came back meanwhile, and its new field holds newer words: they stay.
+    if (unsavedText.get(props.ownerKey) !== kept) return;
+    unsavedText.delete(props.ownerKey);
     setText("");
+    props.onSaved?.();
   };
   const submitAfterDictation = () => speech.submitAfterDictation((value) => void submit(value));
   const onKeyDown = (event: KeyboardEvent) => {
@@ -183,7 +189,7 @@ function TodoField(props: {
   };
   const cancel = () => {
     speech.cancel();
-    unsaved.text.delete(props.ownerKey);
+    unsavedText.delete(props.ownerKey);
     props.onCancel?.();
   };
   return (
@@ -249,6 +255,8 @@ function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   current: boolean;
+  /** The thread is doing the task, so no other can take it: say so even without its title. */
+  holds: boolean;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props;
@@ -266,7 +274,15 @@ function TodoThreadLink(props: {
       </span>
     );
   }
-  if (!title) return null;
+  if (!title) {
+    // An older settled thread this client has not loaded.
+    return props.holds ? (
+      <span className={className}>
+        {icon}
+        {gt`Another thread`}
+      </span>
+    ) : null;
+  }
   return (
     <Link
       to="/$environmentId/$threadId"
@@ -378,8 +394,6 @@ function TodoRow(props: {
   onEditingChange: (editing: boolean) => void;
   /** On screen only for its edit: the task moved, left the page or is no longer sent. */
   held: boolean;
-  /** Completed since its edit began. The list stops sending such a task while Complete is closed. */
-  completedSince: boolean;
   commands: ReturnType<typeof useTodoCommands>;
   onAddToMessage: (todo: Todo) => void;
 }) {
@@ -437,15 +451,16 @@ function TodoRow(props: {
           actionLabel={gt`Save task`}
           onSubmit={async (text) => {
             // Untouched words are not saved: the task may have been reworded since the edit began.
-            const unchanged = text === editingFrom.text || text === todo.text;
-            // Completed while it was being reworded: nobody did the new words, so it opens again.
-            const change = props.completedSince ? { text, status: "todo" as const } : { text };
-            if (!unchanged && !(await commands.update(todo.id, change))) return false;
+            if (text === editingFrom.text || text === todo.text) return true;
+            // An open task that was completed while it was reworded opens again on the server:
+            // nobody did the new words.
+            const change = editingFrom.status === "done" ? { text } : { text, reopen: true };
+            if (!(await commands.update(todo.id, change))) return false;
             // Shorter words may no longer need "Show less".
-            if (!unchanged) setExpanded(false);
-            stopEditing();
+            setExpanded(false);
             return true;
           }}
+          onSaved={stopEditing}
           onCancel={stopEditing}
         />
       </li>
@@ -509,6 +524,7 @@ function TodoRow(props: {
             environmentId={props.environmentId}
             threadId={todo.threadId}
             current={todo.threadId === props.threadId}
+            holds={todo.status === "doing"}
           />
         ) : null}
       </div>
@@ -647,17 +663,17 @@ export function ThreadDetailsTodos(props: {
     if (compact) setCompactOpen(focusWithin);
   }
   const shown = compact ? compactOpen : open.tasks;
-  const listKey = `${environmentId}:${projectId}`;
-  const [editing, setEditingRows] = useState(() => unsaved.editing.get(listKey) ?? []);
+  const editingAtom = editingRowsAtom(`${environmentId}:${projectId}`);
+  const editing = useAtomValue(editingAtom);
+  const setEditingRows = useAtomSet(editingAtom);
   const [focusedEdit, setFocusedEdit] = useState<Todo["id"] | null>(null);
   const setEditing = (todo: Todo, on: boolean) => {
     // From the kept rows, not this render's: a save that lands late must not undo an edit
     // opened or closed since.
-    const others = (unsaved.editing.get(listKey) ?? []).filter((row) => row.id !== todo.id);
-    const next = on ? [...others, todo] : others;
-    if (next.length > 0) unsaved.editing.set(listKey, next);
-    else unsaved.editing.delete(listKey);
-    setEditingRows(next);
+    setEditingRows((rows) => {
+      const others = rows.filter((row) => row.id !== todo.id);
+      return on ? [...others, todo] : others;
+    });
     setFocusedEdit(on ? todo.id : null);
   };
   const [openLimit, setOpenLimit] = useState(TODO_PAGE);
@@ -677,9 +693,16 @@ export function ThreadDetailsTodos(props: {
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
   const { composerTarget } = props;
+  // The draft's task chips and their words. One may arrive with old words at any time: restored
+  // from a stash, pasted, or taken back out of a sent message.
+  const chips = useComposerDraftStore((drafts) =>
+    (drafts.getComposerDraft(composerTarget)?.environmentContexts ?? [])
+      .flatMap((record) => (record.kind === "todo" ? [`${record.contextId}\n${record.text}`] : []))
+      .join("\n\n"),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the draft lives in a store outside React: a task reworded in the list, by anyone, must not be sent with the words its chip was given
   useEffect(() => {
-    if (!live) return;
+    if (!live || chips === "") return;
     const drafts = useComposerDraftStore.getState();
     const held = new Set(
       drafts
@@ -688,13 +711,12 @@ export function ThreadDetailsTodos(props: {
           record.kind === "todo" ? [record.contextId] : [],
         ),
     );
-    if (held.size === 0) return;
     // Adding a task the draft already holds changes nothing but its words.
     drafts.addEnvironmentContexts(
       composerTarget,
       live.todos.map(todoContextRecord).filter((record) => held.has(record.contextId)),
     );
-  }, [live, composerTarget]);
+  }, [live, composerTarget, chips]);
   if (!list && error !== null) {
     return (
       <ThreadDetailsSection
@@ -713,8 +735,6 @@ export function ThreadDetailsTodos(props: {
   // Until the list arrives the block shows its heading and the add field, so nothing below jumps.
   const limits = { open: openLimit, completed: completedLimit };
   const sections = todoSections(list ?? NO_TODOS, limits, editing);
-  // What the sections would show with no edit open: a row missing from it leaves when its edit ends.
-  const settled = editing.length === 0 ? sections : todoSections(list ?? NO_TODOS, limits, []);
   const openCount = sections.todo.count + sections.doing.count;
   const total = openCount + sections.done.count;
   const addToMessage = (todo: Todo) => {
@@ -850,14 +870,7 @@ export function ThreadDetailsTodos(props: {
                             editingFrom={from}
                             focusEdit={focusedEdit === todo.id}
                             onEditingChange={(on) => setEditing(todo, on)}
-                            held={!settled[status].rows.some((row) => row.id === todo.id)}
-                            completedSince={
-                              from !== undefined &&
-                              from.status !== "done" &&
-                              !list?.todos.some(
-                                (row) => row.id === todo.id && row.status !== "done",
-                              )
-                            }
+                            held={sections[status].held.has(todo.id)}
                             commands={commands}
                             onAddToMessage={addToMessage}
                           />

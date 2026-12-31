@@ -84,10 +84,14 @@ export class ProjectTodos extends Context.Service<
       readonly todoIds: ReadonlyArray<TodoId>;
       readonly at: DateTime.Utc;
     }) => Effect.Effect<void, TodoError>;
-    /** The unfinished items a message holds in Doing, without those it `stillCarries`. */
+    /**
+     * The unfinished items a message holds in Doing, without those it `stillCarries`. With
+     * `undone`, for a turn that was rewound, also the ones finished since: the turn is taken back.
+     */
     readonly heldByMessage: (
       messageId: MessageId,
       stillCarries?: ReadonlyArray<TodoId>,
+      undone?: boolean,
     ) => Effect.Effect<ReadonlyArray<TodoId>, TodoError>;
     /**
      * Takes `held` items from a message that was discarded or no longer carries them. Each goes
@@ -98,6 +102,7 @@ export class ProjectTodos extends Context.Service<
       readonly held: ReadonlyArray<TodoId>;
       readonly heirs: ReadonlyArray<TodoCarrier>;
       readonly at: DateTime.Utc;
+      readonly undone?: boolean;
     }) => Effect.Effect<void, TodoError>;
     /**
      * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
@@ -307,23 +312,26 @@ const make = Effect.gen(function* () {
           : otherwise;
 
   const update: ProjectTodos["Service"]["update"] = Effect.fn("ProjectTodos.update")(function* (
-    { id, text, status },
+    { id, text, status, reopen },
     caller,
   ) {
     const now = yield* nowIso;
+    // Decided in the write itself, from the row as it is then: a completion may land just before.
+    const next = sql`COALESCE(${status ?? null},
+      CASE WHEN ${reopen === true ? 1 : 0} = 1 AND status = 'done' THEN 'todo' END)`;
     // Reopening counts against the same limit as adding.
     const updated = yield* write(
       "Could not save the task.",
       sql`
           UPDATE project_todos SET
             text = COALESCE(${text ?? null}, text),
-            thread_id = CASE WHEN ${status ?? null} = 'todo' THEN NULL ELSE thread_id END,
-            message_id = CASE WHEN ${status ?? null} = 'todo' THEN NULL ELSE message_id END,
-            status_at = CASE WHEN ${status ?? null} IS NULL OR ${status ?? null} = status
+            thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
+            message_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE message_id END,
+            status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
-            status = COALESCE(${status ?? null}, status)
+            status = COALESCE(${next}, status)
           WHERE todo_id = ${id} AND ${allowed(caller)}
-            AND (status <> 'done' OR COALESCE(${status ?? null}, 'done') = 'done'
+            AND (status <> 'done' OR COALESCE(${next}, 'done') = 'done'
               OR ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS})
           RETURNING ${columns}
         `,
@@ -419,10 +427,10 @@ const make = Effect.gen(function* () {
 
   const heldByMessage: ProjectTodos["Service"]["heldByMessage"] = Effect.fn(
     "ProjectTodos.heldByMessage",
-  )(function* (messageId, stillCarries = []) {
+  )(function* (messageId, stillCarries = [], undone = false) {
     const rows = yield* sql<{ id: TodoId }>`
       SELECT todo_id AS "id" FROM project_todos
-      WHERE message_id = ${messageId} AND status = 'doing'
+      WHERE message_id = ${messageId} AND status IN ('doing', ${undone ? "done" : "doing"})
     `.pipe(
       Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
     );
@@ -431,21 +439,26 @@ const make = Effect.gen(function* () {
 
   const releaseMessage: ProjectTodos["Service"]["releaseMessage"] = Effect.fn(
     "ProjectTodos.releaseMessage",
-  )(function* ({ messageId, held, heirs, at }) {
+  )(function* ({ messageId, held, heirs, at, undone = false }) {
+    const now = DateTime.formatIso(at);
     yield* write(
       "Could not release the message's tasks.",
+      // One statement per item, so each reopened one counts against the limit for the next.
       Effect.forEach(held, (id) => {
         const heir = heirs.find((carrier) => carrier.todoIds.includes(id));
-        const mine = sql`todo_id = ${id} AND message_id = ${messageId} AND status = 'doing'`;
+        const mine = sql`todo_id = ${id} AND message_id = ${messageId}
+          AND (status = 'doing' OR (${undone ? 1 : 0} = 1 AND status = 'done'
+            AND ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS}))`;
         return heir === undefined
           ? sql`
               UPDATE project_todos SET
-                status = 'todo', thread_id = NULL, message_id = NULL,
-                status_at = ${DateTime.formatIso(at)}
+                status = 'todo', thread_id = NULL, message_id = NULL, status_at = ${now}
               WHERE ${mine} RETURNING ${columns}
             `
           : sql`
-              UPDATE project_todos SET message_id = ${heir.messageId}
+              UPDATE project_todos SET
+                message_id = ${heir.messageId}, status = 'doing',
+                status_at = CASE WHEN status = 'done' THEN ${now} ELSE status_at END
               WHERE ${mine} RETURNING ${columns}
             `;
       }).pipe(

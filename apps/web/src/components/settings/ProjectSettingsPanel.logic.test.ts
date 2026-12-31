@@ -141,6 +141,7 @@ describe("project removal", () => {
         },
       ],
       snapshotSequence: (environmentId) => (environmentId === local.environmentId ? 7 : undefined),
+      keepsTasks: (environmentId) => environmentId === local.environmentId,
     });
     expect(plan.projectThreads).toHaveLength(3);
     expect(plan.confirmedThreads(local)).toEqual({

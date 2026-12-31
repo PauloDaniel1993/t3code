@@ -238,6 +238,20 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     };
     yield* discarded("steered", yield* tick, turn, "rolled_back");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // A task the turn had already finished goes back too: the rewind takes the turn back.
+    yield* sent("finished turn", threadA, [first], yield* tick);
+    const holder = { threadId: threadA, projectId: app };
+    yield* todos.complete(first.id, holder, todoRevision(first.text));
+    assert.deepStrictEqual(yield* statuses, ["a:done", "b:todo"]);
+    yield* discarded("finished turn", yield* tick, threads, "rolled_back");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // A message whose provider never started was read by no agent either.
+    yield* sent("never started", threadA, [first], yield* tick);
+    assert.deepStrictEqual(yield* statuses, ["a:doing", "b:todo"]);
+    yield* discarded("never started", yield* tick, threads, "failed");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
   }).pipe(Effect.provide(layer())),
 );
 
@@ -408,6 +422,13 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
 
     const reopened = yield* todos.update({ id: todo.id, status: "todo" });
     assert.isUndefined(reopened.completedAt);
+    // Words saved from an edit that began on an open task leave it where it is, unless a thread
+    // completed it just before: then it opens again, since nobody did the new words.
+    const edit = { id: todo.id, reopen: true };
+    assert.strictEqual((yield* todos.update({ ...edit, text: "Fix it all" })).status, "todo");
+    yield* todos.complete(todo.id, { threadId: threadA, projectId: app });
+    const redo = yield* todos.update({ ...edit, text: "Fix it all, and the header" });
+    assert.deepStrictEqual([redo.status, redo.threadId], ["todo", undefined]);
     yield* todos.delete(todo.id);
     assert.deepStrictEqual((yield* todos.list({ projectId: app })).todos, []);
     const missing = yield* todos.update({ id: todo.id, text: "x" }).pipe(Effect.flip);

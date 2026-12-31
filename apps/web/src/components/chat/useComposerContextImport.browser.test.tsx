@@ -575,14 +575,15 @@ it("keeps a pasted or restored task, but only in its own project", async () => {
       store.addFiles(target, files, { appendReference: true }),
   } satisfies ImportInput;
   let importer!: Importer;
-  await using _screen = await render(
+  const harness = (value: ImportInput) => (
     <Harness
-      input={input}
-      ready={(value) => {
-        importer = value;
+      input={value}
+      ready={(ready) => {
+        importer = ready;
       }}
-    />,
+    />
   );
+  await using screen = await render(harness(input));
   const own = todoContextRecord({
     id: TodoId.make("todo:own"),
     projectId: ProjectId.make("project-app"),
@@ -600,4 +601,24 @@ it("keeps a pasted or restored task, but only in its own project", async () => {
   expect(imported.get(own.contextId)).toBe(own.contextId);
   expect(imported.has(foreign.contextId)).toBe(false);
   expect(store.getComposerDraft(target)?.environmentContexts).toEqual([own]);
+
+  // The draft holds the task with newer words. An older copy, pasted from a sent message, stays
+  // the chip the draft has and does not put the old words back.
+  const reworded = todoContextRecord({ ...own, id: own.todoId, text: "Fix the whole sidebar" });
+  store.setEnvironmentContexts(target, [reworded]);
+  const held = new Map([[reworded.contextId, { kind: "todo", record: reworded }]]) as never;
+  await screen.rerender(harness({ ...input, composerContextRecords: held }));
+  await act(async () => {
+    imported = importer.importContextRecords([own], null);
+  });
+  expect(imported.get(own.contextId)).toBe(own.contextId);
+  expect(store.getComposerDraft(target)?.environmentContexts).toEqual([reworded]);
+
+  // A draft that moved to another project still holds the task; pasted there it becomes words.
+  const elsewhere = { ...input, composerContextRecords: held, activeProjectId: foreign.projectId };
+  await screen.rerender(harness(elsewhere));
+  await act(async () => {
+    imported = importer.importContextRecords([reworded], null);
+  });
+  expect(imported.has(reworded.contextId)).toBe(false);
 });

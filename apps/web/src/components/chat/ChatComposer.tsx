@@ -4539,6 +4539,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       if (refusal) return refusal;
       const record = todoContextRecord(todo);
+      // A task the message already holds is not added twice; its chip takes the current words.
+      if (composerContextRecords.has(record.contextId)) {
+        addComposerDraftEnvironmentContexts(composerDraftTarget, [record]);
+        return "inserted";
+      }
       const inserted = insertComposerTextAtEndStable(
         `${formatInlineContextReference(environmentContextReference(record))} `,
         { ensureLeadingBoundary: true },

@@ -36,6 +36,8 @@ export interface TodoSection {
   readonly count: number;
   /** Rows the next "Show more" adds; 0 when there is nothing more to show. */
   readonly more: number;
+  /** Rows on screen only for their edit: they leave this section when it ends. */
+  readonly held: ReadonlySet<Todo["id"]>;
 }
 
 /**
@@ -53,18 +55,32 @@ export function todoSections(
   const todos = [...editing.filter((todo) => !sent.has(todo.id)), ...list.todos];
   const inSection = (status: TodoStatus) =>
     todos.filter((todo) => (opened.get(todo.id) ?? todo.status) === status);
+  // What each section shows with no edit open: a row missing from it is there for its edit only.
+  const settled = editing.length === 0 ? null : todoSections(list, shown, []);
+  const held = (status: TodoStatus, rows: ReadonlyArray<Todo>) =>
+    new Set(
+      settled === null
+        ? []
+        : rows.flatMap(({ id }) => (settled[status].rows.some((row) => row.id === id) ? [] : [id])),
+    );
   const open = (status: TodoStatus): TodoSection => {
     const all = inSection(status);
+    const rows = all.filter((todo, index) => index < shown.open || opened.has(todo.id));
     return {
-      rows: all.filter((todo, index) => index < shown.open || opened.has(todo.id)),
+      rows,
       count: all.length,
       more: Math.max(0, Math.min(TODO_PAGE, all.length - shown.open)),
+      held: held(status, rows),
     };
   };
   const done = inSection("done");
-  // A task completed during its edit is still counted where the edit holds it, not here as well.
-  const heldOpen = list.todos.filter(
-    (todo) => todo.status === "done" && (opened.get(todo.id) ?? "done") !== "done",
+  // A task completed during its edit is counted where the edit holds it, not here as well. Open
+  // tasks are always sent, so one that is no longer sent was completed too, or deleted: the
+  // count cannot tell those apart, and is one short for a deleted one until its edit ends.
+  const heldOpen = editing.filter(
+    (todo) =>
+      todo.status !== "done" &&
+      !list.todos.some((row) => row.id === todo.id && row.status !== "done"),
   ).length;
   const completed = list.completedCount - heldOpen;
   return {
@@ -77,6 +93,7 @@ export function todoSections(
         0,
         Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.completed),
       ),
+      held: held("done", done),
     },
   };
 }

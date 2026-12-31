@@ -31,11 +31,12 @@ const follows = (event: FollowedEvent): boolean => {
     case "message.updated":
       return event.payload.role === "user" && event.payload.context !== undefined;
     case "run.updated":
-      // A queued message that was discarded. One that is steered into a running turn instead is
-      // cancelled the same way, and its message is published again right after, which links it back.
-      // A rewound turn gives its unfinished items back too: its work is undone.
+      // A message no agent read: discarded while it waited, or its provider failed to start. One
+      // steered into a running turn instead is cancelled the same way, and its message is published
+      // again right after, which links it back. A rewound turn gives its items back too.
       return (
-        (event.payload.status === "cancelled" && event.payload.startedAt === null) ||
+        ((event.payload.status === "cancelled" || event.payload.status === "failed") &&
+          event.payload.startedAt === null) ||
         event.payload.status === "rolled_back"
       );
     case "thread.deleted":
@@ -72,20 +73,21 @@ const todoIdsOf = (context: OrchestrationMessageContext | undefined): TodoId[] =
  * Returns a message's items to To do, unless another message of the thread that is running or
  * waiting carries one: that message takes it over, so the item stays in Doing until its last
  * carrier is gone. The carriers are read before anything is written, so a retry starts over.
+ * `undone` is a rewound turn, whose finished items go back as well: its message is a draft again.
  */
 const release = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
   threadId: ThreadId,
   messageId: MessageId,
   at: DateTime.Utc,
-  stillCarries?: ReadonlyArray<TodoId>,
+  { stillCarries, undone = false }: { stillCarries?: ReadonlyArray<TodoId>; undone?: boolean } = {},
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  const held = yield* todos.heldByMessage(messageId, stillCarries);
+  const held = yield* todos.heldByMessage(messageId, stillCarries, undone);
   if (held.length === 0) return;
   const carriers = yield* threads.carrying(threadId);
   const heirs = carriers.filter((carrier) => carrier.messageId !== messageId);
-  yield* todos.releaseMessage({ messageId, held, heirs, at });
+  yield* todos.releaseMessage({ messageId, held, heirs, at, undone });
 });
 
 /**
@@ -114,7 +116,7 @@ export const handle = Effect.fnUntraced(
         if (role !== "user" || context === undefined) return;
         const todoIds = todoIdsOf(context);
         // An edited queued message may have lost a chip it was sent with.
-        yield* release(threads, event.threadId, id, event.occurredAt, todoIds);
+        yield* release(threads, event.threadId, id, event.occurredAt, { stillCarries: todoIds });
         if (todoIds.length === 0) return;
         // A thread only takes on its own project's items, so lists never mix.
         const projectId = yield* threads.projectOf(event.threadId);
@@ -132,10 +134,10 @@ export const handle = Effect.fnUntraced(
         if (!follows(event)) return;
         const { id, status, userMessageId } = event.payload;
         // A rewind undoes the whole turn, the messages steered into it included.
-        const steered =
-          status === "rolled_back" ? yield* threads.runMessages(event.threadId, id) : [];
+        const undone = status === "rolled_back";
+        const steered = undone ? yield* threads.runMessages(event.threadId, id) : [];
         for (const messageId of new Set([userMessageId, ...steered])) {
-          yield* release(threads, event.threadId, messageId, event.occurredAt);
+          yield* release(threads, event.threadId, messageId, event.occurredAt, { undone });
         }
         return;
       }

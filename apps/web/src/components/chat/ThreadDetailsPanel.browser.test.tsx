@@ -953,6 +953,32 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await page.getByRole("textbox", { name: "Add a task" }).fill("");
 });
 
+it("shows the task block and its add field while the list loads", async () => {
+  using _live = vi
+    .spyOn(serverEnvironment, "todosLive")
+    .mockReturnValue(Atom.make(AsyncResult.initial(true)) as never);
+  using _canEdit = vi
+    .spyOn(serverEnvironment.addTodo, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ThreadDetailsTodos
+        environmentId={threadRef.environmentId}
+        projectId={ProjectId.make("project")}
+        threadId={threadRef.threadId}
+        composerTarget={threadRef}
+        onComposerFocusRequest={() => {}}
+        answeringQuestion={false}
+        compact={false}
+      />
+    </RegistryContext.Provider>,
+  );
+  // Nothing below the block jumps when the list arrives, and no count is claimed before it does.
+  await expect.element(page.getByRole("textbox", { name: "Add a task" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Project tasks" })).toHaveTextContent("");
+  await expect.element(page.getByText(/^To do/)).not.toBeInTheDocument();
+});
+
 it("keeps each task's edit apart from the others, and the keyboard in the list", async () => {
   // The sections as a new user has them: Complete is closed, so finished tasks are not sent.
   localStorage.removeItem("t3code:project-todos-open");
@@ -990,7 +1016,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
     saved.push((value as { input: unknown }).input);
     return new Promise((resolve) => saves.push(() => resolve({ _tag: "Success" })));
   };
-  await using _screen = await render(
+  const card = (
     <RegistryContext.Provider value={appAtomRegistry}>
       <ThreadDetailsTodos
         environmentId={threadRef.environmentId}
@@ -1001,8 +1027,10 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
         answeringQuestion={false}
         compact={false}
       />
-    </RegistryContext.Provider>,
+    </RegistryContext.Provider>
   );
+  let screen = await render(card);
+  await using _cleanup = { [Symbol.asyncDispose]: () => screen.unmount() };
   const editing = page.getByRole("textbox", { name: "Edit task" });
   const openEdit = async (task: string) => {
     await page.getByRole("button", { name: `Task actions ${task}` }).click();
@@ -1032,6 +1060,13 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await expect
     .poll(() => drafts.getComposerDraft(threadRef)?.environmentContexts)
     .toMatchObject([{ text: "Write the release notes" }]);
+  // So does a chip that arrives later with the old words: restored from a stash, or pasted.
+  drafts.setEnvironmentContexts(threadRef, [
+    todoContextRecord({ id: TodoId.make("todo:notes"), projectId, text: "Write the notes" }),
+  ]);
+  await expect
+    .poll(() => drafts.getComposerDraft(threadRef)?.environmentContexts)
+    .toMatchObject([{ text: "Write the release notes" }]);
   drafts.setEnvironmentContexts(threadRef, []);
   await editing.click();
   await userEvent.keyboard("{Enter}");
@@ -1041,22 +1076,44 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   expect(saves).toHaveLength(1);
 
   // The agent completes a task while it is being reworded. Complete is closed, so the row is
-  // on screen only for its edit: when that ends, the keyboard stays in the list.
-  // Nobody did the new words, so saving them opens the task again.
+  // on screen only for its edit, and counted once, where the edit holds it. Nobody did the new
+  // words, so the save asks the server to open the task again if it was completed. When the
+  // edit ends, the keyboard stays in the list.
   await openEdit("Fix the sidebar");
   appAtomRegistry.set(sidebarDone, true);
-  await expect.element(page.getByText(/^Complete\s*1/)).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^To do\s*3/ })).toBeVisible();
+  await expect.element(page.getByText(/^Complete\s*0/)).toBeVisible();
   await editing.fill("Fix the sidebar and the header");
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => saves.length).toBe(2);
   expect(saved.at(-1)).toEqual({
     id: "todo:0",
     text: "Fix the sidebar and the header",
-    status: "todo",
+    reopen: true,
   });
   saves[1]!();
   await expect.element(editing).not.toBeInTheDocument();
   expect(document.activeElement?.getAttribute("role")).toBe("checkbox");
+
+  // A save that lands after the card closed and came back ends the edit in the card that is on
+  // screen now, unless newer words were typed there: those stay, in an edit that is still open.
+  for (const newer of [false, true]) {
+    await openEdit("Tidy the tests");
+    await editing.fill("Tidy the tests today");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => saves.length).toBe(newer ? 4 : 3);
+    await screen.unmount();
+    screen = await render(card);
+    await expect.element(editing).toHaveValue("Tidy the tests today");
+    if (newer) await editing.fill("Tidy the tests today, and the fixtures");
+    saves.at(-1)!();
+    if (newer) {
+      await expect.element(editing).toHaveValue("Tidy the tests today, and the fixtures");
+      await editing.click();
+      await userEvent.keyboard("{Escape}");
+    }
+    await expect.element(editing).not.toBeInTheDocument();
+  }
 
   // The list stops loading: it says so, and the tasks already here stay on screen.
   appAtomRegistry.set(offline, true);

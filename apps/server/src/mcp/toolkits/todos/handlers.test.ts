@@ -94,6 +94,22 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     expect(yield* call("delete_todo", { todoId: id })).toEqual({ id });
     expect((yield* todos.list({ projectId: own })).todos).toEqual([]);
 
+    // A long list costs its caller a bounded amount of context: its long texts are cut there,
+    // and one to-do is read in full by its id.
+    const long = "word ".repeat(380).trim();
+    const longTodos = yield* Effect.forEach(Array.from({ length: 14 }), (_, index) =>
+      todos.add({ projectId: own, text: `${index} ${long}` }),
+    );
+    const listed = (yield* call("list_todos", {})) as { todos: ReadonlyArray<{ text: string }> };
+    expect(listed.todos).toHaveLength(14);
+    expect(listed.todos.every((todo) => /^\d+ word .*… \[cut\]$/.test(todo.text))).toBe(true);
+    expect(Math.max(...listed.todos.map((todo) => todo.text.length))).toBeLessThan(220);
+    const whole = longTodos[3]!;
+    expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({ todos: [whole] });
+    expect(yield* call("list_todos", { todoId: foreign.id })).toMatchObject({
+      code: "invalid_request",
+    });
+
     // An agent that has to search for its tools is told to look for `*_todo*`: that finds all five.
     expect(ToolSearchToolkit.tools.tool_search.description).toContain("(*_todo*)");
     const exposure = McpToolExposure.make(

@@ -27,14 +27,30 @@ const readCaller = Effect.gen(function* () {
 
 const linkedCallers = { refused: "change this project's to-dos" } as const;
 
+/** A list's words may fill about 6,000 tokens of its caller's context; past that, long texts are cut. */
+const LIST_TEXT_BUDGET = 24_000;
+const CUT_TEXT_AT = 200;
+const cut = (text: string) =>
+  text.length > CUT_TEXT_AT ? `${text.slice(0, CUT_TEXT_AT).trimEnd()}… [cut]` : text;
+
 export const layer = McpToolAccess.toLayer(TodosToolkit, {
-  list_todos: McpToolAccess.reads(({ includeCompleted }) =>
+  list_todos: McpToolAccess.reads(({ includeCompleted, todoId }) =>
     Effect.gen(function* () {
       const { projectId } = yield* readCaller;
       const todos = yield* ProjectTodos.ProjectTodos;
-      return yield* todos
-        .list(includeCompleted ? { projectId } : { projectId, completedLimit: 0 })
+      const list = yield* todos
+        .list(includeCompleted || todoId ? { projectId } : { projectId, completedLimit: 0 })
         .pipe(Effect.mapError(toFailure));
+      if (todoId !== undefined) {
+        const todo = list.todos.find((candidate) => candidate.id === todoId);
+        if (todo !== undefined) return { ...list, todos: [todo] };
+        return yield* invalid(
+          `No open or recently completed to-do of this project has the id ${todoId}.`,
+        );
+      }
+      const words = list.todos.reduce((sum, todo) => sum + todo.text.length, 0);
+      if (words <= LIST_TEXT_BUDGET) return list;
+      return { ...list, todos: list.todos.map((todo) => ({ ...todo, text: cut(todo.text) })) };
     }),
   ),
   add_todo: McpToolAccess.writes(

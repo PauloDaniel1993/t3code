@@ -28,6 +28,9 @@ const ListTodosTool = Tool.make("list_todos", {
     includeCompleted: Schema.optional(Schema.Boolean).annotate({
       description: "Also return the latest completed to-dos.",
     }),
+    todoId: Schema.optional(TodoId).annotate({
+      description: "Return only this to-do, with its text in full.",
+    }),
   }),
   success: TodoListResult,
 })
