@@ -4,7 +4,10 @@ import type {
 } from "@t3tools/contracts/applicationEvent";
 import type { MessageId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
@@ -35,7 +38,6 @@ const follows = (event: FollowedEvent): boolean => {
     case "thread.archived":
     // Moving a thread to another project is one of these.
     case "thread.metadata-updated":
-    case "project.deleted":
       return true;
     default:
       return false;
@@ -46,46 +48,35 @@ const follows = (event: FollowedEvent): boolean => {
 export interface Threads<E> {
   /** Null for a thread that is gone or archived. */
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
-  /** The thread's messages still waiting to run, first to run first, with the items each carries. */
-  readonly waiting: (
+  /** The thread's messages that are running or still waiting to run, with the items each carries. */
+  readonly carrying: (
     threadId: ThreadId,
-  ) => Effect.Effect<
-    ReadonlyArray<{ readonly messageId: MessageId; readonly todoIds: ReadonlyArray<TodoId> }>,
-    E
-  >;
+  ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
 }
 
-const todoIdsOf = (context: OrchestrationMessageContext | undefined): TodoId[] =>
+const todosOf = (context: OrchestrationMessageContext | undefined): ProjectTodos.CarriedTodo[] =>
   context?.records.flatMap((record) =>
-    record.kind === "todo" && "todoId" in record ? [record.todoId] : [],
+    record.kind === "todo" && "todoId" in record ? [{ id: record.todoId, text: record.text }] : [],
   ) ?? [];
 
 /**
- * Returns a message's items to To do, unless another message waiting in the same thread carries
- * one: that message takes it over, so the item stays in Doing until its last carrier is gone.
+ * Returns a message's items to To do, unless another message of the thread that is running or
+ * waiting carries one: that message takes it over, so the item stays in Doing until its last
+ * carrier is gone. The carriers are read before anything is written, so a retry starts over.
  */
 const release = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
   threadId: ThreadId,
   messageId: MessageId,
   at: DateTime.Utc,
-  stillCarried?: ReadonlyArray<TodoId>,
+  stillCarries?: ReadonlyArray<TodoId>,
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  const released = yield* todos.releaseMessage(messageId, at, stillCarried);
-  const [first] = released;
-  if (first === undefined) return;
-  const ids = new Set(released.map((todo) => todo.id));
-  for (const next of yield* threads.waiting(threadId)) {
-    if (next.messageId === messageId) continue;
-    yield* todos.linkFromMessage({
-      threadId,
-      projectId: first.projectId,
-      messageId: next.messageId,
-      todoIds: next.todoIds.filter((id) => ids.has(id)),
-      at,
-    });
-  }
+  const held = yield* todos.heldByMessage(messageId, stillCarries);
+  if (held.length === 0) return;
+  const carriers = yield* threads.carrying(threadId);
+  const heirs = carriers.filter((carrier) => carrier.messageId !== messageId);
+  yield* todos.releaseMessage({ messageId, held, heirs, at });
 });
 
 /**
@@ -112,10 +103,16 @@ export const handle = Effect.fnUntraced(
       case "message.updated": {
         const { id, role, context } = event.payload;
         if (role !== "user" || context === undefined) return;
-        const todoIds = todoIdsOf(context);
+        const carried = todosOf(context);
         // An edited queued message may have lost a chip it was sent with.
-        yield* release(threads, event.threadId, id, event.occurredAt, todoIds);
-        if (todoIds.length === 0) return;
+        yield* release(
+          threads,
+          event.threadId,
+          id,
+          event.occurredAt,
+          carried.map((todo) => todo.id),
+        );
+        if (carried.length === 0) return;
         // A thread only takes on its own project's items, so lists never mix.
         const projectId = yield* threads.projectOf(event.threadId);
         if (projectId === null) return;
@@ -123,7 +120,7 @@ export const handle = Effect.fnUntraced(
           threadId: event.threadId,
           projectId,
           messageId: id,
-          todoIds,
+          todos: carried,
           at: event.occurredAt,
         });
         return;
@@ -139,8 +136,6 @@ export const handle = Effect.fnUntraced(
       case "thread.metadata-updated":
         // Its agent can no longer complete what it was doing in the project it left.
         return yield* todos.releaseThread(event.threadId, event.payload.projectId);
-      case "project.deleted":
-        return yield* todos.deleteProject(event.payload.projectId);
     }
   },
   (effect, event) =>
@@ -152,6 +147,10 @@ export const handle = Effect.fnUntraced(
         Effect.logWarning("following a to-do's thread failed", { type: event.type, cause }),
       ),
     ),
+);
+
+const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set(
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
 );
 
 const backoff = Schedule.exponential("5 seconds").pipe(
@@ -178,18 +177,19 @@ export const layer = Layer.effectDiscard(
                 : thread.projectId,
             ),
           ),
-      waiting: Effect.fn("TodoThreadLinks.waiting")(function* (threadId: ThreadId) {
+      carrying: Effect.fn("TodoThreadLinks.carrying")(function* (threadId: ThreadId) {
         const { runs } = yield* engine.getThreadRecords(threadId, ["runs"]);
-        const queued = runs
-          .filter((run) => run.status === "queued")
-          .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+        // A started run comes first: its message was read by the agent, a waiting one may yet go.
+        const live = runs
+          .filter((run) => LIVE_RUN_STATUSES.has(run.status))
+          .sort((a, b) => (a.queuePosition ?? -1) - (b.queuePosition ?? -1));
         const messages = yield* engine.getMessagesById(
           threadId,
-          queued.map((run) => run.userMessageId),
+          live.map((run) => run.userMessageId),
         );
-        return queued.map((run) => ({
+        return live.map((run) => ({
           messageId: run.userMessageId,
-          todoIds: todoIdsOf(messages.get(run.userMessageId)?.context),
+          todos: todosOf(messages.get(run.userMessageId)?.context),
         }));
       }),
     };

@@ -11,6 +11,8 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectTodos from "./ProjectTodos.ts";
 import * as TodoThreadLinks from "./TodoThreadLinks.ts";
@@ -33,7 +35,7 @@ const projects = new Map([
 ]);
 const threads: TodoThreadLinks.Threads<string> = {
   projectOf: (threadId) => Effect.succeed(projects.get(threadId) ?? null),
-  waiting: () => Effect.succeed([]),
+  carrying: () => Effect.succeed([]),
 };
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
@@ -91,7 +93,8 @@ it.effect("keeps each project's list apart, for clients, agents and dragged item
     yield* sent("m1", threadA, [other], yield* tick);
     assert.deepStrictEqual((yield* todos.list({ projectId: game })).todos, [other]);
 
-    yield* handle({ type: "project.deleted", payload: { projectId: game } });
+    // Removing a project takes its list with it.
+    yield* ProjectTodos.removeProject(game);
     assert.deepStrictEqual((yield* todos.list({ projectId: game })).todos, []);
     assert.deepStrictEqual((yield* todos.list({ projectId: app })).todos, [first]);
   }).pipe(Effect.provide(layer())),
@@ -128,7 +131,15 @@ it.effect("follows an item from message to completion", () =>
     ]) {
       assert.include((yield* Effect.flip(refused)).message, "Another thread");
     }
-    const done = yield* todos.complete(todo.id, { threadId: threadA, projectId: app });
+    // The user rewords it while the thread works: the thread hears the new words once, and only
+    // then completes. Its own rewording needs no such round.
+    const holder = { threadId: threadA, projectId: app };
+    yield* todos.update({ id: todo.id, text: "Fix the sidebar and the header" });
+    const stale = yield* todos.complete(todo.id, holder).pipe(Effect.flip);
+    assert.include(stale.message, "Fix the sidebar and the header");
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* todos.update({ id: todo.id, text: "Fix both bars" }, holder);
+    const done = yield* todos.complete(todo.id, holder);
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
 
@@ -162,6 +173,11 @@ it.effect("follows an item from message to completion", () =>
       yield* handle({ type, threadId: threadB });
       assert.deepStrictEqual(yield* status, ["todo", undefined]);
     }
+
+    // A chip that still holds older words counts the same: told once, the thread may complete.
+    yield* sent("stale chip", threadB, [todo], yield* tick);
+    assert.include((yield* Effect.flip(todos.complete(todo.id, other))).message, "Fix both bars");
+    assert.strictEqual((yield* todos.complete(todo.id, other)).status, "done");
   }).pipe(Effect.provide(layer())),
 );
 
@@ -204,16 +220,20 @@ it.effect("keeps an item with a thread while one of its messages carries it", ()
       .pipe(Effect.map(({ todos }) => [todos[0]?.status, todos[0]?.threadId]));
     const todo = yield* todos.add({ projectId: app, text: "Fix the sidebar" });
 
-    // Two messages wait in the thread with the same item. The first is discarded: the second
-    // takes the item over. Then the second goes too, and nothing carries it any more.
+    // Two messages of the thread carry the same item. The first is discarded: the second takes
+    // the item over, whether it waits or already runs, even if reading it fails the first time.
     yield* sent("first", threadA, [todo], yield* tick);
     yield* sent("second", threadA, [todo], yield* tick);
-    const second = { messageId: MessageId.make("second"), todoIds: [todo.id] };
-    yield* discarded("first", yield* tick, {
+    const second = { messageId: MessageId.make("second"), todos: [todo] };
+    let reads = 0;
+    const handedOver = yield* discarded("first", yield* tick, {
       ...threads,
-      waiting: () => Effect.succeed([second]),
-    });
+      carrying: () => (reads++ === 0 ? Effect.fail("database is busy") : Effect.succeed([second])),
+    }).pipe(Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(handedOver);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    // Then the second goes too, and nothing carries it any more.
     yield* discarded("second", yield* tick);
     assert.deepStrictEqual(yield* status, ["todo", undefined]);
 
@@ -233,6 +253,89 @@ it.effect("keeps an item with a thread while one of its messages carries it", ()
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
     yield* TodoThreadLinks.releaseGone({ ...threads, projectOf: () => Effect.succeed(null) });
     assert.deepStrictEqual(yield* status, ["todo", undefined]);
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("follows the stored events, and comes back after the last one it handled", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const until = (wanted: ReadonlyArray<string>) =>
+      todos.subscribeList({ projectId: app }).pipe(
+        Stream.map((list) => list.todos.map((todo) => `${todo.text}:${todo.status}`).sort()),
+        Stream.filter((seen) => seen.join() === wanted.join()),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+    const kept = yield* todos.add({ projectId: app, text: "kept" });
+    const orphan = yield* todos.add({ projectId: app, text: "orphan" });
+    // Left in Doing by a thread that went away while the server was down.
+    yield* todos.linkFromMessage({
+      threadId: threadB,
+      projectId: app,
+      messageId: MessageId.make("before the restart"),
+      todos: [orphan],
+      at: yield* tick,
+    });
+
+    const at = yield* tick;
+    const log = [
+      { sequence: 5, event: { type: "message.updated", payload: { role: "assistant" } } },
+      { sequence: 6, event: message("m1", threadA, [kept], at) },
+      { sequence: 7, event: { type: "thread.archived", threadId: threadA } },
+    ];
+    const asked: Array<number | undefined> = [];
+    const broke = yield* Deferred.make<void>();
+    const engine = {
+      getThreadShell: (threadId: ThreadId) =>
+        Effect.succeed(
+          threadId === threadA ? { projectId: app, archivedAt: null, deletedAt: null } : null,
+        ),
+      getThreadRecords: () => Effect.succeed({ runs: [] }),
+      getMessagesById: () => Effect.succeed(new Map()),
+    };
+    const store = {
+      latestApplicationSequence: Effect.succeed(4),
+      streamProjectedApplicationEvents: (input: {
+        afterSequence?: number;
+        filter: (event: never) => boolean;
+        project: (event: never) => unknown;
+      }) => {
+        asked.push(input.afterSequence);
+        const rest = log
+          .filter((entry) => entry.sequence > (input.afterSequence ?? 0))
+          .filter((entry) => input.filter(entry as never))
+          .map((entry) => input.project(entry as never));
+        // The first connection breaks after one event; the second stays up.
+        return asked.length === 1
+          ? Stream.concat(
+              Stream.fromIterable(rest.slice(0, 1)),
+              Stream.fromEffect(
+                Deferred.succeed(broke, undefined).pipe(Effect.andThen(Effect.fail("broke"))),
+              ),
+            )
+          : Stream.concat(Stream.fromIterable(rest), Stream.never);
+      },
+    };
+    yield* Layer.build(
+      TodoThreadLinks.layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            Layer.succeed(Orchestrator.OrchestratorV2, engine as never),
+            Layer.succeed(OrchestrationEventStore.OrchestrationEventStore, store as never),
+          ),
+        ),
+      ),
+    );
+
+    // The start-up sweep gives the orphan back, and the first event links the other.
+    yield* until(["kept:doing", "orphan:todo"]);
+    yield* Deferred.await(broke);
+    // Twice, in case the follower starts its wait after the first.
+    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("5 seconds");
+    yield* until(["kept:todo", "orphan:todo"]);
+    // The second connection starts after the last event the first one handled.
+    assert.deepStrictEqual(asked, [4, 6]);
   }).pipe(Effect.provide(layer())),
 );
 

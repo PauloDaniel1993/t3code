@@ -11,6 +11,8 @@ import * as ProjectTodos from "../../../todos/ProjectTodos.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as McpToolExposure from "../../McpToolExposure.ts";
+import { ToolSearchToolkit } from "../toolSearch/tools.ts";
 import * as TodosHandlers from "./handlers.ts";
 import { TodosToolkit } from "./tools.ts";
 
@@ -91,6 +93,22 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     });
     expect(yield* call("delete_todo", { todoId: id })).toEqual({ id });
     expect((yield* todos.list({ projectId: own })).todos).toEqual([]);
+
+    // An agent that has to search for its tools is told to look for `*_todo*`: that finds all five.
+    expect(ToolSearchToolkit.tools.tool_search.description).toContain("(*_todo*)");
+    const exposure = McpToolExposure.make(
+      () =>
+        Object.values(TodosToolkit.tools).map((tool) => ({
+          name: tool.name,
+          description: tool.description ?? "",
+          inputSchema: {},
+        })),
+      () => Effect.void,
+    );
+    const found = yield* exposure.search("todo-tools-provider-session", "todo");
+    expect(found.tools.map((tool) => tool.name).sort()).toEqual(
+      Object.keys(TodosToolkit.tools).sort(),
+    );
   }).pipe(
     Effect.provide(
       ProjectTodos.layer.pipe(

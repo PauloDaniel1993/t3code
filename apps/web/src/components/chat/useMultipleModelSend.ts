@@ -7,7 +7,6 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { unlinkTodoContexts } from "@t3tools/shared/composerContextReferences";
 import { useNavigate } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
@@ -32,15 +31,16 @@ import {
   type ComposerSendSnapshot,
   deriveComposerSendTitle,
   type makeThreadErrorSetter,
-  withMessageContext,
 } from "../ChatView.logic";
 import {
   draftFanoutSelectionsAtom,
   draftSendState,
   type MultipleModelTarget,
+  multipleModelMessage,
   type prepareTurnAttachments,
   restoreComposerDraft,
   startFanoutThread,
+  withoutTaskLinks,
 } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 
@@ -127,6 +127,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let releasedComposer = false;
     let canRestoreDraft = () => false;
     let startedCount = 0;
+    // The first model's thread holds the message's tasks once it starts.
+    let tasksTaken = false;
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
@@ -165,23 +167,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       );
       const starts = Promise.all(
         targets.map(async (target, index) => {
-          // One thread holds a task, so the first model's thread takes the linked ones and the
-          // others get the same tasks as words.
-          const copy =
-            index === 0 || context === undefined
-              ? null
-              : { context, ...unlinkTodoContexts(target.text, context.records) };
-          const message = withMessageContext(
-            copy === null
-              ? { text: target.text, context }
-              : {
-                  text: copy.text,
-                  context:
-                    copy.records.length === 0
-                      ? undefined
-                      : { ...copy.context, records: copy.records },
-                },
-          );
+          const message = multipleModelMessage(target.text, context, index === 0);
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
@@ -241,6 +227,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           });
           if (started) startedCount += 1;
           else failedSelections.push(target.selection);
+          if (started && index === 0) tasksTaken = true;
         }),
       );
       sendInFlightRef.current = false;
@@ -275,15 +262,14 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {
-        restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        // A retry goes to other threads, which get the tasks as words.
+        const snapshot = tasksTaken ? withoutTaskLinks(sendSnapshot) : sendSnapshot;
+        restoreComposerDraft(composerDraftTarget, snapshot);
         if (composerRef.current && currentRouteThreadKeyRef.current === routeThreadKey) {
-          promptRef.current = sendSnapshot.draftText;
+          promptRef.current = snapshot.draftText;
           composerRef.current.resetCursorState({
-            cursor: collapseExpandedComposerCursor(
-              sendSnapshot.draftText,
-              sendSnapshot.draftText.length,
-            ),
-            prompt: sendSnapshot.draftText,
+            cursor: collapseExpandedComposerCursor(snapshot.draftText, snapshot.draftText.length),
+            prompt: snapshot.draftText,
             detectTrigger: true,
           });
         }

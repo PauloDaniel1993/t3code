@@ -684,15 +684,18 @@ export function todoReferenceText(
 
 /**
  * A message without its linked tasks, each chip replaced by the task's words: for a copy of the
- * message that goes to a second thread, since only one thread holds a task.
+ * message that goes to a second thread, since only one thread holds a task. The words are quoted,
+ * so a `$name` in them must not start a skill.
  */
-export function unlinkTodoContexts(
+export function unlinkTodoContexts<Record extends ComposerContextRecord>(
   text: string,
-  records: ReadonlyArray<ComposerContextRecord>,
-): { text: string; records: ComposerContextRecord[] } {
+  records: ReadonlyArray<Record>,
+): { text: string; records: Record[] } {
   return {
     text: replaceComposerContextReferences(text, (reference) =>
-      reference.kind === "todo" ? todoReferenceText(reference, records) : reference.source,
+      reference.kind === "todo"
+        ? separateSkillSigils(todoReferenceText(reference, records))
+        : reference.source,
     ),
     records: records.filter((record) => record.kind !== "todo"),
   };

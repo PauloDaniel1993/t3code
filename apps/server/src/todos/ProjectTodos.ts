@@ -37,6 +37,17 @@ export interface TodoCaller {
   readonly projectId: ProjectId;
 }
 
+/** An item as a message carries it: the words are the ones its thread was given. */
+export interface CarriedTodo {
+  readonly id: TodoId;
+  readonly text: string;
+}
+
+export interface TodoCarrier {
+  readonly messageId: MessageId;
+  readonly todos: ReadonlyArray<CarriedTodo>;
+}
+
 export class ProjectTodos extends Context.Service<
   ProjectTodos,
   {
@@ -55,7 +66,10 @@ export class ProjectTodos extends Context.Service<
       id: TodoId,
       caller?: TodoCaller,
     ) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
-    /** Marks an item of the caller's project as done, unless another thread is working on it. */
+    /**
+     * Marks an item of the caller's project as done, unless another thread is working on it, or
+     * its wording changed after it was sent to the caller: that is refused once, with the new words.
+     */
     readonly complete: (id: TodoId, caller: TodoCaller) => Effect.Effect<Todo, TodoError>;
     /**
      * Moves the items a message carries to Doing, if they belong to the thread's project. An item
@@ -66,19 +80,24 @@ export class ProjectTodos extends Context.Service<
       readonly threadId: ThreadId;
       readonly projectId: ProjectId;
       readonly messageId: MessageId;
-      readonly todoIds: ReadonlyArray<TodoId>;
+      readonly todos: ReadonlyArray<CarriedTodo>;
       readonly at: DateTime.Utc;
     }) => Effect.Effect<void, TodoError>;
-    /**
-     * Returns to To do the unfinished items a message put in Doing: all of them when it was
-     * discarded before it ran, or those it no longer carries after an edit. Answers with the
-     * items it returned.
-     */
-    readonly releaseMessage: (
+    /** The unfinished items a message holds in Doing, without those it `stillCarries`. */
+    readonly heldByMessage: (
       messageId: MessageId,
-      at: DateTime.Utc,
-      stillCarried?: ReadonlyArray<TodoId>,
-    ) => Effect.Effect<ReadonlyArray<Todo>, TodoError>;
+      stillCarries?: ReadonlyArray<TodoId>,
+    ) => Effect.Effect<ReadonlyArray<TodoId>, TodoError>;
+    /**
+     * Takes `held` items from a message that was discarded or no longer carries them. Each goes
+     * to the first of `heirs` that carries it, and otherwise back to To do, in one write.
+     */
+    readonly releaseMessage: (input: {
+      readonly messageId: MessageId;
+      readonly held: ReadonlyArray<TodoId>;
+      readonly heirs: ReadonlyArray<TodoCarrier>;
+      readonly at: DateTime.Utc;
+    }) => Effect.Effect<void, TodoError>;
     /**
      * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
      * or those of other projects when it moved to `stays`.
@@ -89,7 +108,6 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<void, TodoError>;
     /** The threads that have an item in Doing. */
     readonly heldThreads: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
-    readonly deleteProject: (projectId: ProjectId) => Effect.Effect<void, TodoError>;
   }
 >()("t3/todos/ProjectTodos") {}
 
@@ -116,13 +134,20 @@ const toTodo = (row: typeof Row.Type): Todo => ({
 });
 
 /**
- * Whether a project has any task. Project removal asks this, and it also runs from the CLI
- * without a server, so it needs the database and nothing else.
+ * Project removal asks whether a project has any task, then deletes them. It also runs from the
+ * CLI without a server, so both need the database and nothing else.
  */
 export const hasAny = Effect.fn("ProjectTodos.hasAny")(function* (projectId: ProjectId) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`SELECT 1 FROM project_todos WHERE project_id = ${projectId} LIMIT 1`;
   return rows.length > 0;
+});
+
+export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
+  projectId: ProjectId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM project_todos WHERE project_id = ${projectId}`;
 });
 
 const make = Effect.gen(function* () {
@@ -266,6 +291,7 @@ const make = Effect.gen(function* () {
       sql`
           UPDATE project_todos SET
             text = COALESCE(${text ?? null}, text),
+            sent_text = ${caller === undefined ? sql`sent_text` : sql`COALESCE(${text ?? null}, sent_text)`},
             thread_id = CASE WHEN ${status ?? null} = 'todo' THEN NULL ELSE thread_id END,
             message_id = CASE WHEN ${status ?? null} = 'todo' THEN NULL ELSE message_id END,
             status_at = CASE WHEN ${status ?? null} IS NULL OR ${status ?? null} = status
@@ -307,36 +333,46 @@ const make = Effect.gen(function* () {
   const complete: ProjectTodos["Service"]["complete"] = Effect.fn("ProjectTodos.complete")(
     function* (id, caller) {
       const now = yield* nowIso;
-      const completed = yield* write(
+      // The thread worked from other words than the item has now. Telling it counts as sending
+      // the new words, so its next call completes.
+      const reworded = sql`(status = 'doing' AND sent_text IS NOT NULL AND sent_text <> text)`;
+      const [row] = yield* write(
         "Could not complete the task.",
         sql`
           UPDATE project_todos SET
             thread_id = COALESCE(thread_id, ${caller.threadId}),
-            status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
-            status = 'done'
+            status_at = CASE WHEN status = 'done' OR ${reworded} THEN status_at ELSE ${now} END,
+            status = CASE WHEN ${reworded} THEN status ELSE 'done' END,
+            sent_text = text
           WHERE todo_id = ${id} AND ${allowed(caller)}
           RETURNING ${columns}
         `,
         id,
       );
-      return completed[0] ?? (yield* refused(id, refusal(id, caller), unknownTo(id)));
+      if (row === undefined) return yield* refused(id, refusal(id, caller), unknownTo(id));
+      if (row.status === "done") return row;
+      return yield* new TodoError({
+        message: `The user changed this to-do after it was sent to you. It now reads: "${row.text}". Finish what it says now, then call complete_todo again.`,
+        todoId: id,
+      });
     },
   );
 
   const linkFromMessage: ProjectTodos["Service"]["linkFromMessage"] = Effect.fn(
     "ProjectTodos.linkFromMessage",
-  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt }) {
-    if (todoIds.length === 0) return;
+  )(function* ({ threadId, projectId, messageId, todos, at: sentAt }) {
+    if (todos.length === 0) return;
     const at = DateTime.formatIso(sentAt);
     yield* write(
       "Could not link the task to its thread.",
       // One statement per item, so each reopened one counts against the limit for the next.
       Effect.forEach(
-        todoIds,
-        (todoId) => sql`
+        todos,
+        (todo) => sql`
           UPDATE project_todos SET
-            status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at}
-          WHERE todo_id = ${todoId} AND project_id = ${projectId}
+            status = 'doing', thread_id = ${threadId}, message_id = ${messageId},
+            sent_text = ${todo.text}, status_at = ${at}
+          WHERE todo_id = ${todo.id} AND project_id = ${projectId}
             AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
             AND (status <> 'done' OR ${openCount(projectId)} < ${MAX_OPEN_TODOS})
           RETURNING ${columns}
@@ -348,20 +384,43 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const heldByMessage: ProjectTodos["Service"]["heldByMessage"] = Effect.fn(
+    "ProjectTodos.heldByMessage",
+  )(function* (messageId, stillCarries = []) {
+    const rows = yield* sql<{ id: TodoId }>`
+      SELECT todo_id AS "id" FROM project_todos
+      WHERE message_id = ${messageId} AND status = 'doing'
+    `.pipe(
+      Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+    );
+    return rows.map((row) => row.id).filter((id) => !stillCarries.includes(id));
+  });
+
   const releaseMessage: ProjectTodos["Service"]["releaseMessage"] = Effect.fn(
     "ProjectTodos.releaseMessage",
-  )(function* (messageId, at, stillCarried = []) {
-    const dropped =
-      stillCarried.length === 0 ? sql`1 = 1` : sql`NOT ${sql.in("todo_id", stillCarried)}`;
-    return yield* write(
+  )(function* ({ messageId, held, heirs, at }) {
+    yield* write(
       "Could not release the message's tasks.",
-      sql`
-        UPDATE project_todos SET
-          status = 'todo', thread_id = NULL, message_id = NULL,
-          status_at = ${DateTime.formatIso(at)}
-        WHERE message_id = ${messageId} AND status = 'doing' AND ${dropped}
-        RETURNING ${columns}
-      `,
+      Effect.forEach(held, (id) => {
+        const [heir] = heirs.flatMap(({ messageId: heirId, todos }) =>
+          todos.filter((todo) => todo.id === id).map(({ text }) => ({ messageId: heirId, text })),
+        );
+        const mine = sql`todo_id = ${id} AND message_id = ${messageId} AND status = 'doing'`;
+        return heir === undefined
+          ? sql`
+              UPDATE project_todos SET
+                status = 'todo', thread_id = NULL, message_id = NULL,
+                status_at = ${DateTime.formatIso(at)}
+              WHERE ${mine} RETURNING ${columns}
+            `
+          : sql`
+              UPDATE project_todos SET message_id = ${heir.messageId}, sent_text = ${heir.text}
+              WHERE ${mine} RETURNING ${columns}
+            `;
+      }).pipe(
+        Effect.map((rows) => rows.flat()),
+        sql.withTransaction,
+      ),
     );
   });
 
@@ -388,15 +447,6 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
   );
 
-  const deleteProject: ProjectTodos["Service"]["deleteProject"] = Effect.fn(
-    "ProjectTodos.deleteProject",
-  )(function* (projectId) {
-    yield* write(
-      "Could not delete the project's tasks.",
-      sql`DELETE FROM project_todos WHERE project_id = ${projectId} RETURNING ${columns}`,
-    );
-  });
-
   return ProjectTodos.of({
     list,
     subscribeList,
@@ -405,10 +455,10 @@ const make = Effect.gen(function* () {
     delete: remove,
     complete,
     linkFromMessage,
+    heldByMessage,
     releaseMessage,
     releaseThread,
     heldThreads,
-    deleteProject,
   });
 });
 

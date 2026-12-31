@@ -1837,6 +1837,14 @@ export const make = Effect.gen(function* () {
         yield* deleteChildThreads(input);
       }
       yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
+      // Here and not in an event follower, so it also happens from the CLI without a server.
+      yield* ProjectTodos.removeProject(projectId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(
+          (cause) =>
+            new ProjectOperationError({ operation: "dispatch-project-command", projectId, cause }),
+        ),
+      );
       // Read again under the sync lock: a link may have landed since the first read.
       yield* workspaceFileSyncLocks.withLock(
         projectId,

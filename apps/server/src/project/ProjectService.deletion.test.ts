@@ -575,12 +575,18 @@ it.effect("force-deletes a project without reading its threads' finished-run his
         VALUES ('obsolete-resolved-request', ${threadId}, 'old-node', 'user_input', 'resolved',
           '2026-01-01T00:01:00.000Z', '2026-01-01T00:02:00.000Z', '{"obsolete":true}')`;
 
+      // Its tasks go with it, by the service alone: the CLI removes projects with no server running.
+      yield* sql`INSERT INTO project_todos (todo_id, project_id, text, status, created_at, status_at)
+        VALUES ('todo:bounded-force-delete', ${projectId}, 'Ship it', 'todo',
+          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`;
+
       yield* service.delete({
         commandId: CommandId.make("command:bounded-force-delete"),
         projectId,
         force: true,
       });
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
+      assert.deepEqual(yield* sql`SELECT todo_id FROM project_todos`, []);
       assert.isNotNull((yield* projections.getThread(threadId)).deletedAt);
       const { runtimeRequests } = yield* projections.getThreadRecords(
         threadId,

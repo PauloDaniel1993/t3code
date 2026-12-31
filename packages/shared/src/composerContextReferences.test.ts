@@ -240,11 +240,12 @@ describe("provider projection", () => {
     const projected = projectComposerContextForProvider({ text: prompt, records: [record] });
     expect(projected).not.toContain("$review");
 
-    // The chip's label is cut short; a copy without the link carries the whole task.
-    expect(unlinkTodoContexts(prompt, [record])).toEqual({
-      text: `Please do ${text} today`,
-      records: [],
-    });
+    // The chip's label is cut short; a copy without the link carries the whole task, and its
+    // skill name is still only words.
+    const unlinked = unlinkTodoContexts(prompt, [record]);
+    expect(unlinked.text.replaceAll("\u2060", "")).toBe(`Please do ${text} today`);
+    expect(unlinked.text).not.toContain("$review");
+    expect(unlinked.records).toEqual([]);
   });
 
   it("escapes envelope markup in reference labels", () => {

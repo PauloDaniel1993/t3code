@@ -37,6 +37,8 @@ const state = vi.hoisted(() => ({
   runWorkspaceAction: vi.fn(),
   switchWorktreeSetBranch: vi.fn(),
   commitHook: Promise.withResolvers<{ createdBranch?: string }>(),
+  /** Lets a test answer a command itself, to hold a save open. */
+  answerCommand: null as ((command: unknown) => Promise<unknown> | undefined) | null,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -142,6 +144,16 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
       ...actual.serverEnvironment,
       configValueAtom: (() => state.configAtom) as never,
     },
+  };
+});
+vi.mock(import("~/state/use-atom-command"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    useAtomCommand: ((command: never, options: never) => {
+      const run = actual.useAtomCommand(command, options);
+      return (value: never, call: never) => state.answerCommand?.(command) ?? run(value, call);
+    }) as never,
   };
 });
 vi.mock(import("~/state/session"), async (importOriginal) => {
@@ -916,6 +928,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
     .toHaveValue("Half a thought");
   await expect.element(edit).toHaveValue("Fix the sidebar today");
   await expect.element(second).toHaveValue("Write the release notes");
+  // An edit that came back with the card does not take the keyboard from the chat.
+  expect(document.activeElement).toBe(document.body);
 
   // Cancelling ends an edit and drops its words; focus stays in the list.
   await second.click();
@@ -932,4 +946,85 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await expect.element(edit).not.toBeInTheDocument();
   expect(document.activeElement).not.toBe(document.body);
   await page.getByRole("textbox", { name: "Add a task" }).fill("");
+});
+
+it("keeps each task's edit apart from the others, and the keyboard in the list", async () => {
+  // The sections as a new user has them: Complete is closed, so finished tasks are not sent.
+  localStorage.removeItem("t3code:project-todos-open");
+  const projectId = ProjectId.make("project");
+  const sidebarDone = Atom.make(false);
+  const notes = Atom.make("Write the notes");
+  using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(() => {
+    return Atom.make((get) =>
+      AsyncResult.success({
+        todos: [...(get(sidebarDone) ? [] : ["Fix the sidebar"]), get(notes), "Tidy the tests"].map(
+          (text, index) => ({
+            id: TodoId.make(text.startsWith("Write") ? "todo:notes" : `todo:${index}`),
+            projectId,
+            text,
+            status: "todo" as const,
+            createdAt: "2026-12-31T00:00:00.000Z",
+          }),
+        ),
+        completedCount: get(sidebarDone) ? 1 : 0,
+      }),
+    ) as never;
+  });
+  using _canEdit = vi
+    .spyOn(serverEnvironment.addTodo, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  const saves: Array<() => void> = [];
+  state.answerCommand = (command) =>
+    command === serverEnvironment.updateTodo
+      ? new Promise((resolve) => saves.push(() => resolve({ _tag: "Success" })))
+      : undefined;
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ThreadDetailsTodos
+        environmentId={threadRef.environmentId}
+        projectId={projectId}
+        threadId={threadRef.threadId}
+        composerTarget={threadRef}
+        onComposerFocusRequest={() => {}}
+        answeringQuestion={false}
+        compact={false}
+      />
+    </RegistryContext.Provider>,
+  );
+  const editing = page.getByRole("textbox", { name: "Edit task" });
+  const openEdit = async (task: string) => {
+    await page.getByRole("button", { name: `Task actions ${task}` }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+  };
+
+  // A save that is slow to land closes its own edit, not one opened while it was on its way.
+  await openEdit("Fix the sidebar");
+  await editing.fill("Fix the sidebar today");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => saves.length).toBe(1);
+  await openEdit("Write the notes");
+  await expect.element(editing.last()).toHaveValue("Write the notes");
+  saves[0]!();
+  await expect.element(page.getByRole("checkbox", { name: "Fix the sidebar" })).toBeVisible();
+  await expect.element(editing).toHaveValue("Write the notes");
+
+  // The agent rewords the task under an untouched edit: Enter keeps the agent's words.
+  appAtomRegistry.set(notes, "Write the release notes");
+  await editing.click();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("checkbox", { name: "Write the release notes" }))
+    .toBeVisible();
+  expect(saves).toHaveLength(1);
+
+  // The agent completes a task while it is being reworded. Complete is closed, so the row is
+  // on screen only for its edit: when that ends, the keyboard stays in the list.
+  await openEdit("Fix the sidebar");
+  appAtomRegistry.set(sidebarDone, true);
+  await expect.element(page.getByText(/^Complete\s*1/)).toBeVisible();
+  await editing.click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(editing).not.toBeInTheDocument();
+  expect(document.activeElement?.getAttribute("role")).toBe("checkbox");
+  state.answerCommand = null;
 });
