@@ -1,12 +1,13 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
+import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectTodos from "../../../todos/ProjectTodos.ts";
-import { isAtWork } from "../../../todos/TodoThreadLinks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { TodosToolkit } from "./tools.ts";
@@ -29,10 +30,23 @@ const readCaller = Effect.gen(function* () {
   if (threadId === undefined) return yield* invalid("Call this from a T3 Code thread.");
   const thread = yield* readThread(threadId);
   if (thread === null) return yield* invalid("This thread no longer exists.");
-  // A background subagent that outlives its run still completes for that run.
-  const runId = thread.activeRunId ?? thread.latestRunId;
+  // A background subagent that outlives its run still completes for that run, which the user may
+  // have followed with another.
+  const outlived = new Set(
+    (thread.pendingBackgroundTasks ?? []).flatMap((task) =>
+      task.kind === "subagent" ? [task.runId] : [],
+    ),
+  );
+  const [subagentRun] = outlived.size === 1 ? outlived : [];
+  const runId = thread.activeRunId ?? subagentRun ?? thread.latestRunId;
   return { threadId, projectId: thread.projectId, runId };
 });
+
+/** A thread that waits for the user's answer gets no further by itself, so it keeps nothing. */
+const keepsTodo = (thread: OrchestrationV2ThreadShell | null) =>
+  thread !== null &&
+  threadIsAtWork(thread) &&
+  (thread.pendingRuntimeRequest === null || thread.pendingRuntimeRequest.blocking === false);
 
 const linkedCallers = { refused: "change this project's to-dos" } as const;
 
@@ -100,7 +114,9 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         const todo = yield* todos.find(caller.projectId, todoId).pipe(Effect.mapError(toFailure));
         const holder = todo?.status === "doing" ? todo.threadId : undefined;
         const busy =
-          holder === undefined || holder === caller.threadId || isAtWork(yield* readThread(holder));
+          holder === undefined ||
+          holder === caller.threadId ||
+          keepsTodo(yield* readThread(holder));
         return yield* todos
           .complete(todoId, { ...caller, idleHolder: busy ? undefined : holder }, revision)
           .pipe(Effect.mapError(toFailure));

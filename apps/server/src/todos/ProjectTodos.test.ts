@@ -36,12 +36,16 @@ const projects = new Map([
   [threadB, app],
   [gameThread, game],
 ]);
+/** The messages the threads have now. */
+let published: ReadonlyArray<ProjectTodos.TodoCarrier> = [];
 const threads: TodoThreadLinks.Threads<string> = {
   projectOf: (threadId) => Effect.succeed(projects.get(threadId) ?? null),
   atWork: () => Effect.succeed(false),
   carrying: () => Effect.succeed([]),
   liveIn: () => Effect.succeed([]),
   runMessages: () => Effect.succeed([]),
+  standing: (threadId, ids) =>
+    Effect.succeed(published.filter((sent) => ids.includes(sent.messageId))),
 };
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
@@ -66,7 +70,15 @@ const message = (
     context: { version: 1, records: todos.map(todoContextRecord) },
   },
 });
-const sent = (...input: Parameters<typeof message>) => handle(message(...input));
+const sent = (...input: Parameters<typeof message>) => {
+  const [id, threadId, todos] = input;
+  const messageId = MessageId.make(id);
+  published = [
+    ...published.filter((sent) => sent.messageId !== messageId),
+    { threadId, messageId, todoIds: todos.map((todo) => todo.id) },
+  ];
+  return handle(message(...input));
+};
 
 const discardedRun = (
   messageId: string,
@@ -296,6 +308,19 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     assert.strictEqual((yield* todos.find(app, first.id))?.threadId, threadA);
     yield* rewind("first turn", "run-1");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // A queued message whose task the running turn completed was cancelled since, or lost the
+    // task's chip: nothing will do it, so the rewind gives it back to To do.
+    for (const kept of [[], [second]]) {
+      yield* sent("queued behind", threadA, [first], yield* tick);
+      yield* todos.complete(first.id, inRun("run-2"), todoRevision(first.text));
+      yield* sent("queued behind", threadA, kept, yield* tick);
+      if (kept.length === 0) published = [];
+      else yield* todos.update({ id: second.id, status: "todo" });
+      assert.deepStrictEqual(yield* statuses, ["a:done", "b:todo"]);
+      yield* rewind("second turn", "run-2");
+      assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+    }
 
     // The two turns' rewinds may be heard in either order.
     yield* sent("first turn again", threadA, [first], yield* tick);
@@ -620,7 +645,10 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
     assert.include(stale.message, "reworded");
     const fresh = { id: todo.id, text: "Fix it now", replaces: "Fix it all, and the header" };
     assert.strictEqual((yield* todos.update(fresh)).text, "Fix it now");
-    yield* todos.delete(todo.id);
+    // Nor does a delete that was confirmed for the older words.
+    const unseen = yield* todos.delete(todo.id, "Fix it all").pipe(Effect.flip);
+    assert.deepStrictEqual([stale.reworded, unseen.reworded], [true, true]);
+    yield* todos.delete(todo.id, "Fix it now");
     assert.deepStrictEqual((yield* todos.list({ projectId: app })).todos, []);
     const missing = yield* todos.update({ id: todo.id, text: "x" }).pipe(Effect.flip);
     assert.strictEqual(missing.todoId, todo.id);

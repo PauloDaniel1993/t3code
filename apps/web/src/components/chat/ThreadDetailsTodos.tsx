@@ -1,16 +1,14 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  keepsTodos,
   TODO_PAGE,
   todoEditingRowsAtom,
   todoFieldAtom,
   todoRefusal,
   todoSections,
 } from "@t3tools/client-runtime/project-todos";
-import {
-  type EnvironmentThreadShell,
-  threadFollowsConnection,
-} from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -20,6 +18,7 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import {
   type Todo,
   TODO_TEXT_MAX_CHARS,
+  TodoError,
   type TodoStatus,
   type TodoUpdateInput,
 } from "@t3tools/contracts/todo";
@@ -61,7 +60,7 @@ import {
 } from "../../speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
-import { environmentThreadShells } from "../../state/threads";
+import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
@@ -98,6 +97,7 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
   done: false,
 };
 
+const isTodoError = Schema.is(TodoError);
 const NO_TODOS = { todos: [], completedCount: 0 };
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
@@ -105,8 +105,6 @@ const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>
   shell?.modelSelection.model ?? null;
-const selectShellIdle = (shell: EnvironmentThreadShell | null) =>
-  shell !== null && !threadFollowsConnection(shell) && shell.remoteWorking !== true;
 
 function useTodoCommands(environmentId: EnvironmentId) {
   const gt = useGT();
@@ -115,14 +113,21 @@ function useTodoCommands(environmentId: EnvironmentId) {
   const add = useAtomCommand(serverEnvironment.addTodo, options);
   const update = useAtomCommand(serverEnvironment.updateTodo, options);
   const remove = useAtomCommand(serverEnvironment.deleteTodo, options);
-  const succeeded = (result: Awaited<ReturnType<typeof add | typeof update | typeof remove>>) => {
+  /** `reworded` tells what to do when the task has newer words than the change was made from. */
+  const succeeded = (
+    result: Awaited<ReturnType<typeof add | typeof update | typeof remove>>,
+    reworded = "",
+  ) => {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
         title: gt`Could not update the task list`,
-        description: thrownErrorMessage(error, m) ?? String(error),
+        description:
+          isTodoError(error) && error.reworded === true && reworded !== ""
+            ? reworded
+            : (thrownErrorMessage(error, m) ?? String(error)),
       });
     }
     return false;
@@ -131,8 +136,15 @@ function useTodoCommands(environmentId: EnvironmentId) {
     add: async (projectId: ProjectId, text: string) =>
       succeeded(await add({ environmentId, input: { projectId, text } })),
     update: async (id: Todo["id"], change: Omit<TodoUpdateInput, "id">) =>
-      succeeded(await update({ environmentId, input: { id, ...change } })),
-    remove: async (id: Todo["id"]) => succeeded(await remove({ environmentId, input: { id } })),
+      succeeded(
+        await update({ environmentId, input: { id, ...change } }),
+        gt`This task was reworded since your edit began. Copy your words, then cancel the edit to see the new ones.`,
+      ),
+    remove: async ({ id, text }: Todo) =>
+      succeeded(
+        await remove({ environmentId, input: { id, text } }),
+        gt`This task was reworded in the meantime. Read its new words before you delete it.`,
+      ),
   };
 }
 
@@ -269,14 +281,14 @@ function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   current: boolean;
-  /** The thread is doing the task, so no other can take it: say so even without its title. */
+  /** The thread is doing the task: say so even without its title. */
   holds: boolean;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useAtomValue(shell, selectShellTitle);
-  const idle = useAtomValue(shell, selectShellIdle);
+  const idle = !useAtomValue(shell, keepsTodos);
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
@@ -490,7 +502,7 @@ function TodoRow(props: {
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
-    await leave(() => commands.remove(todo.id));
+    await leave(() => commands.remove(todo));
   };
   if (editingFrom !== undefined) {
     return (
@@ -777,11 +789,11 @@ export function ThreadDetailsTodos(props: {
   const openCount = sections.todo.count + sections.doing.count;
   const total = openCount + sections.done.count;
   const addToMessage = (todo: Todo) => {
-    const refusal = todoRefusal(todo, {
-      projectId,
-      threadId: props.threadId,
-      answeringQuestion: props.answeringQuestion,
-    });
+    const refusal = todoRefusal(
+      todo,
+      { projectId, threadId: props.threadId, answeringQuestion: props.answeringQuestion },
+      threadKeepsTodos(environmentId),
+    );
     if (refusal) {
       toastManager.add({
         type: "error",

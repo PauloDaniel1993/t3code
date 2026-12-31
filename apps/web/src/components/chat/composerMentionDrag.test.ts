@@ -45,11 +45,15 @@ const makeHost = (insertResult = true) => {
       return insertResult;
     },
     insertTodoAtEnd: (todo) => {
-      const refusal = todoRefusal(todo, {
-        projectId: ProjectId.make("project-app"),
-        threadId: ThreadId.make("thread-a"),
-        answeringQuestion: false,
-      });
+      const refusal = todoRefusal(
+        todo,
+        {
+          projectId: ProjectId.make("project-app"),
+          threadId: ThreadId.make("thread-a"),
+          answeringQuestion: false,
+        },
+        () => true,
+      );
       if (refusal) return refusal;
       log.push(`todo:${todo.id}:${todo.text}`);
       return insertResult ? "inserted" : "busy";

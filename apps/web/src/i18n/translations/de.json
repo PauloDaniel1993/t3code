@@ -5404,6 +5404,8 @@
   "9af433957b755fd7": "In Arbeit",
   "bc05526e40904871": "Erledigt",
   "b4341c947ad34ee3": "Die Aufgabenliste konnte nicht aktualisiert werden",
+  "bef963501d10c050": "Diese Aufgabe wurde umformuliert, seit du mit dem Bearbeiten begonnen hast. Kopiere deinen Text und brich die Bearbeitung dann ab, um den neuen zu sehen.",
+  "dff8b7068f375d7a": "Diese Aufgabe wurde inzwischen umformuliert. Lies den neuen Text, bevor du sie löschst.",
   "06f294f757da722c": "Diese Aufgabe ist zu lang",
   "84c390bd9ec43174": ["Sie hat ", ["count"], " Zeichen. Eine Aufgabe fasst bis zu ", ["max"], "."],
   "1ea6d3bd70ed8f65": "In diesem Thread",

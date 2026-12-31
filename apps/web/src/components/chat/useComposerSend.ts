@@ -122,7 +122,7 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { startComposerTurn, threadEnvironment } from "../../state/threads";
+import { startComposerTurn, threadEnvironment, threadKeepsTodos } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
@@ -782,6 +782,7 @@ export function useComposerSend(input: ComposerSendInput) {
         sent,
         threadId,
         liveTodos(appAtomRegistry, tasks),
+        threadKeepsTodos(environmentId),
         sentTo.get(trimMessageText(text)),
       );
       return refused instanceof Promise ? refused.then(warn) : warn(refused);

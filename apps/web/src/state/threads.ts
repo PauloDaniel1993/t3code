@@ -1,3 +1,4 @@
+import { keepsTodos } from "@t3tools/client-runtime/project-todos";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -97,6 +98,11 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
+/** Whether a thread of this environment keeps the tasks it is doing, asked when one is attached. */
+export const threadKeepsTodos = (environmentId: EnvironmentId) => (threadId: ThreadId) =>
+  keepsTodos(
+    appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId })),
+  );
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

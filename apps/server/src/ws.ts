@@ -4271,7 +4271,7 @@ const layerWsRpc = (
           [WS_METHODS.todosAdd]: (input) =>
             ProjectTodos.inProject(projectService.getById(input.projectId), todos.add(input)),
           [WS_METHODS.todosUpdate]: (input) => todos.update(input),
-          [WS_METHODS.todosDelete]: (input) => todos.delete(input.id),
+          [WS_METHODS.todosDelete]: (input) => todos.delete(input.id, input.text),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),

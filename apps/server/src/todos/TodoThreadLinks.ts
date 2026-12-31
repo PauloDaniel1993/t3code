@@ -7,10 +7,9 @@ import type { OrchestrationMessageContext } from "@t3tools/contracts/composerCon
 import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
@@ -57,7 +56,7 @@ const follows = (event: FollowedEvent): boolean => {
 export interface Threads<E> {
   /** Null for a thread that is gone, archived or continued on another machine. */
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
-  /** Whether it has a run that works or waits, or background work that outlives its run. */
+  /** A thread only keeps an item from the others while it is at work. */
   readonly atWork: (threadId: ThreadId) => Effect.Effect<boolean, E>;
   /** The thread's messages that are running or still waiting to run, with the items each carries. */
   readonly carrying: (
@@ -70,14 +69,12 @@ export interface Threads<E> {
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
+  /** Those of the thread's messages that were not withdrawn or rewound, with their items. */
+  readonly standing: (
+    threadId: ThreadId,
+    messageIds: ReadonlyArray<MessageId>,
+  ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
 }
-
-/** A thread only keeps an item from the others while it is at work. */
-export const isAtWork = (
-  thread: Pick<OrchestrationV2ThreadShell, "handoffBlocked" | "pendingBackgroundTasks"> | null,
-) =>
-  thread?.handoffBlocked === true ||
-  backgroundWorkHoldsCompletion(thread?.pendingBackgroundTasks ?? []);
 
 /** The items a message carries: only a record its text links reaches the agent. */
 const todoIdsOf = (message: {
@@ -255,6 +252,17 @@ export const handle = Effect.fnUntraced(
             undone: true,
           });
         }
+        // What a later turn completed is back with the message that sent it, which may have been
+        // cancelled, or have lost the chip, while the item was complete.
+        const held = new Set(
+          (yield* todos.heldByThread(event.threadId)).map((item) => item.messageId),
+        );
+        const standing = yield* threads.standing(event.threadId, [...held]);
+        for (const messageId of held) {
+          yield* releaseMessage(threads, event.threadId, messageId, event.occurredAt, {
+            stillCarries: standing.find((sent) => sent.messageId === messageId)?.todoIds ?? [],
+          });
+        }
         // The thread may have moved to another project since it completed what is its again.
         // Asked on every rewind, so a retry after a failed read still asks it.
         const projectId = yield* threads.projectOf(event.threadId);
@@ -311,7 +319,10 @@ export const layer = Layer.effectDiscard(
                 : thread.projectId,
             ),
           ),
-      atWork: (threadId) => engine.getThreadShell(threadId).pipe(Effect.map(isAtWork)),
+      atWork: (threadId) =>
+        engine
+          .getThreadShell(threadId)
+          .pipe(Effect.map((thread) => thread !== null && threadIsAtWork(thread))),
       carrying: Effect.fn("TodoThreadLinks.carrying")(function* (threadId: ThreadId) {
         const { runs } = yield* engine.getThreadRecords(threadId, ["runs"], {
           runStatuses: ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -334,6 +345,24 @@ export const layer = Layer.effectDiscard(
         engine
           .listActiveThreads(projectId, true)
           .pipe(Effect.map((live) => live.map((thread) => thread.id))),
+      standing: Effect.fn("TodoThreadLinks.standing")(function* (threadId, messageIds) {
+        if (messageIds.length === 0) return [];
+        const { messages } = yield* engine.getThreadRecords(threadId, ["messages"], { messageIds });
+        const { runs } = yield* engine.getThreadRecords(threadId, ["runs"], {
+          runIds: messages.flatMap((message) => (message.runId === null ? [] : [message.runId])),
+        });
+        const gone = new Set(
+          runs
+            .filter(
+              ({ status, startedAt }) =>
+                status === "rolled_back" || (startedAt === null && ENDED.has(status)),
+            )
+            .map((run) => run.id),
+        );
+        return messages
+          .filter((message) => message.runId === null || !gone.has(message.runId))
+          .map((message) => ({ threadId, messageId: message.id, todoIds: todoIdsOf(message) }));
+      }),
       runMessages: (threadId, runId) =>
         engine
           .getThreadRecords(threadId, ["messages"], {

@@ -4736,6 +4736,8 @@
   "9af433957b755fd7": "Doing",
   "bc05526e40904871": "Complete",
   "b4341c947ad34ee3": "Could not update the task list",
+  "bef963501d10c050": "This task was reworded since your edit began. Copy your words, then cancel the edit to see the new ones.",
+  "dff8b7068f375d7a": "This task was reworded in the meantime. Read its new words before you delete it.",
   "06f294f757da722c": "This task is too long",
   "84c390bd9ec43174": ["It has ", ["count"], " characters. A task holds up to ", ["max"], "."],
   "1ea6d3bd70ed8f65": "In this thread",

@@ -47,7 +47,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     // A background subagent may call after its run ended: the thread then has no active run.
     let outlivesRun = false;
     const other = ThreadId.make("thread:other-model");
-    let otherWorks = true;
+    let otherShell: object = { activityRunStatus: "running" };
     const ended = RunId.make("run:ended");
     const threadsLayer = Layer.effect(
       ThreadManagementService.ThreadManagementService,
@@ -59,14 +59,20 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
               id === other
                 ? {
                     ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
-                    ...(otherWorks ? { handoffBlocked: true as const } : {}),
+                    ...otherShell,
                   }
                 : outlivesRun
                   ? {
                       ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
-                      latestRunId: ended,
+                      // The user followed it with another run, which is not the subagent's.
+                      latestRunId: RunId.make("run:follow-up"),
                       pendingBackgroundTasks: [
-                        { kind: "subagent", providerInstanceId: ProviderInstanceId.make("codex") },
+                        {
+                          kind: "subagent",
+                          runId: ended,
+                          providerInstanceId: ProviderInstanceId.make("codex"),
+                        },
+                        { kind: "command", runId: RunId.make("run:dev-server") },
                       ] as never,
                     }
                   : McpToolAccessTestkit.liveThreadShell(id),
@@ -185,6 +191,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       carrying: () => Effect.succeed([]),
       liveIn: () => Effect.succeed([]),
       runMessages: () => Effect.succeed([]),
+      standing: () => Effect.succeed([]),
     };
     for (const runId of [RunId.make("run:mcp-test"), ended]) {
       outlivesRun = runId === ended;
@@ -208,20 +215,33 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
 
     // Sent to two models, a to-do is kept by the thread that has it while that one is at work. When
     // both stopped with a question, the one that is answered finishes it.
-    const shared = yield* todos.add({ projectId: own, text: "Ask first" });
-    yield* todos.linkFromMessage({
-      threadId: other,
-      projectId: own,
-      messageId: MessageId.make("message:other"),
-      todoIds: [shared.id],
-      at: yield* DateTime.now,
-    });
-    const finish = { todoId: shared.id, revision: todoRevision("Ask first") };
-    expect(yield* call("complete_todo", finish)).toMatchObject({
-      message: expect.stringContaining("Another thread is working on this to-do"),
-    });
-    otherWorks = false;
-    expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
+    const running = { activityRunStatus: "running" };
+    const asks = (blocking: boolean) => ({ ...running, pendingRuntimeRequest: { blocking } });
+    for (const [text, stopped] of [
+      ["Ask in words", { status: "completed" }],
+      // A run stays open while a question card waits for the user.
+      ["Ask in a card", asks(true)],
+      // Stopped, with a queued message that is held until the user sends it.
+      ["Hold", { status: "interrupted", handoffBlocked: true }],
+    ] as const) {
+      const shared = yield* todos.add({ projectId: own, text });
+      yield* todos.linkFromMessage({
+        threadId: other,
+        projectId: own,
+        messageId: MessageId.make(`message:${text}`),
+        todoIds: [shared.id],
+        at: yield* DateTime.now,
+      });
+      const finish = { todoId: shared.id, revision: todoRevision(text) };
+      for (const working of [running, { status: "queued" }, asks(false)]) {
+        otherShell = working;
+        expect(yield* call("complete_todo", finish)).toMatchObject({
+          message: expect.stringContaining("Another thread is working on this to-do"),
+        });
+      }
+      otherShell = stopped;
+      expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
+    }
 
     // An agent that has to search for its tools is told to look for `*_todo*`: that finds all three.
     expect(ToolSearchToolkit.tools.tool_search.description).toContain("(*_todo*)");

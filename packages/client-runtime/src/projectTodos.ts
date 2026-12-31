@@ -7,17 +7,28 @@ import {
   type TodoStatus,
 } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import type { EnvironmentThreadShell } from "./state/models.ts";
+
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
 /**
+ * Whether a thread keeps the tasks it is doing: one that stopped gives them to the next message
+ * that carries them. One that is not loaded may be at work.
+ */
+export const keepsTodos = (
+  shell: Pick<EnvironmentThreadShell, "remoteWorking" | "source"> | null,
+) => shell === null || shell.remoteWorking === true || threadIsAtWork(shell.source);
+
+/**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
- * is doing it and has to give it back first, or the composer holds an answer to an agent's
+ * is at work on it and has to give it back first, or the composer holds an answer to an agent's
  * question, which carries no tasks.
  */
 export function todoRefusal(
@@ -27,11 +38,11 @@ export function todoRefusal(
     readonly threadId: ThreadId | null;
     readonly answeringQuestion: boolean;
   },
+  keeps: (threadId: ThreadId) => boolean,
 ): TodoRefusal | null {
   if (todo.projectId !== target.projectId) return "other-project";
-  if (todo.status === "doing" && todo.threadId !== undefined && todo.threadId !== target.threadId) {
-    return "other-thread";
-  }
+  const holder = todo.status === "doing" ? todo.threadId : undefined;
+  if (holder !== undefined && holder !== target.threadId && keeps(holder)) return "other-thread";
   return target.answeringQuestion ? "question" : null;
 }
 
@@ -66,6 +77,7 @@ export function unsendableTodo(
     readonly read: () => TodoListResult | null;
     readonly wait: () => Promise<TodoListResult | null>;
   },
+  keeps: (threadId: ThreadId) => boolean,
   sentTo: ReadonlySet<ThreadId> = new Set(),
 ): UnsendableTodo | null | Promise<UnsendableTodo | null> {
   const judge = (list: TodoListResult | null): UnsendableTodo | null => {
@@ -76,9 +88,11 @@ export function unsendableTodo(
       if (todo === undefined) return { reason: "deleted", text: record.text };
       const holder = todo.threadId;
       if (
-        todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !==
-          null &&
-        !(holder !== undefined && sentTo.has(holder))
+        todoRefusal(
+          todo,
+          { projectId: todo.projectId, threadId, answeringQuestion: false },
+          (id) => !sentTo.has(id) && keeps(id),
+        ) !== null
       ) {
         return {
           reason: "other-thread",

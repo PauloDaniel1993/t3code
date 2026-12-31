@@ -5255,6 +5255,8 @@
   "9af433957b755fd7": "En cours",
   "bc05526e40904871": "Terminées",
   "b4341c947ad34ee3": "Impossible de mettre à jour la liste des tâches",
+  "bef963501d10c050": "Cette tâche a été reformulée depuis le début de votre modification. Copiez votre texte, puis annulez la modification pour voir le nouveau.",
+  "dff8b7068f375d7a": "Cette tâche a été reformulée entre-temps. Lisez le nouveau texte avant de la supprimer.",
   "06f294f757da722c": "Cette tâche est trop longue",
   "84c390bd9ec43174": ["Elle compte ", ["count"], " caractères. Une tâche en contient ", ["max"], " au plus."],
   "1ea6d3bd70ed8f65": "Dans ce fil",

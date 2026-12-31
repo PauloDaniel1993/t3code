@@ -98,6 +98,23 @@ export function backgroundWorkHoldsCompletion(
   );
 }
 
+/**
+ * Whether a thread runs, is about to, or has background work that holds its completion. A message
+ * held after Stop is not work: it waits for the user.
+ */
+export function threadIsAtWork(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "activityRunStatus" | "status" | "pendingBackgroundTasks"
+  >,
+): boolean {
+  return (
+    thread.activityRunStatus != null ||
+    thread.status === "queued" ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  );
+}
+
 /** The agent waits on work only a person can finish, such as a sign-in link, so the thread asks for input. */
 export function backgroundWorkNeedsUserAction(
   tasks: ReadonlyArray<Pick<PendingBackgroundWorkTask, "needsUserAction">>,

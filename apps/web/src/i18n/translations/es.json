@@ -5224,6 +5224,8 @@
   "9af433957b755fd7": "En curso",
   "bc05526e40904871": "Completadas",
   "b4341c947ad34ee3": "No se pudo actualizar la lista de tareas",
+  "bef963501d10c050": "Esta tarea se reescribió después de que empezaras a editarla. Copia tu texto y cancela la edición para ver el nuevo.",
+  "dff8b7068f375d7a": "Esta tarea se reescribió mientras tanto. Lee el nuevo texto antes de eliminarla.",
   "06f294f757da722c": "Esta tarea es demasiado larga",
   "84c390bd9ec43174": ["Tiene ", ["count"], " caracteres. Una tarea admite hasta ", ["max"], "."],
   "1ea6d3bd70ed8f65": "En este hilo",

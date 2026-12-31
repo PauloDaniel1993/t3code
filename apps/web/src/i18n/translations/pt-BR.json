@@ -5188,6 +5188,8 @@
   "9af433957b755fd7": "Em andamento",
   "bc05526e40904871": "Concluídas",
   "b4341c947ad34ee3": "Não foi possível atualizar a lista de tarefas",
+  "bef963501d10c050": "Esta tarefa foi reescrita depois que você começou a editar. Copie seu texto e cancele a edição para ver o novo.",
+  "dff8b7068f375d7a": "Esta tarefa foi reescrita nesse meio-tempo. Leia o novo texto antes de excluí-la.",
   "06f294f757da722c": "Esta tarefa é longa demais",
   "84c390bd9ec43174": ["Ela tem ", ["count"], " caracteres. Uma tarefa comporta até ", ["max"], "."],
   "1ea6d3bd70ed8f65": "Nesta conversa",

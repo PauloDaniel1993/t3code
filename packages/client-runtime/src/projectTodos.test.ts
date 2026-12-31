@@ -7,6 +7,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  keepsTodos,
   liveTodos,
   sentTodosInput,
   TODO_PAGE,
@@ -17,6 +18,8 @@ import {
 
 const app = ProjectId.make("project-app");
 const here = ThreadId.make("thread-a");
+// Every other thread is at work.
+const keeps = () => true;
 const task = (id: string, status: TodoStatus, threadId?: ThreadId): Todo => ({
   id: TodoId.make(id),
   projectId: app,
@@ -28,11 +31,34 @@ const task = (id: string, status: TodoStatus, threadId?: ThreadId): Todo => ({
 
 it("refuses a task from another project, held by another thread, or in an answer", () => {
   const target = { projectId: app, threadId: here, answeringQuestion: false };
-  expect(todoRefusal(task("a", "todo"), target)).toBeNull();
-  expect(todoRefusal(task("a", "doing", here), target)).toBeNull();
-  expect(todoRefusal(task("a", "doing", ThreadId.make("thread-b")), target)).toBe("other-thread");
-  expect(todoRefusal(task("a", "todo"), { ...target, projectId: null })).toBe("other-project");
-  expect(todoRefusal(task("a", "todo"), { ...target, answeringQuestion: true })).toBe("question");
+  expect(todoRefusal(task("a", "todo"), target, keeps)).toBeNull();
+  expect(todoRefusal(task("a", "doing", here), target, keeps)).toBeNull();
+  expect(todoRefusal(task("a", "doing", ThreadId.make("thread-b")), target, keeps)).toBe(
+    "other-thread",
+  );
+  // A thread that has stopped gives it to the next message that carries it.
+  const taken = task("a", "doing", ThreadId.make("thread-b"));
+  expect(todoRefusal(taken, target, (id) => id !== taken.threadId)).toBeNull();
+  expect(todoRefusal(task("a", "todo"), { ...target, projectId: null }, keeps)).toBe(
+    "other-project",
+  );
+  expect(todoRefusal(task("a", "todo"), { ...target, answeringQuestion: true }, keeps)).toBe(
+    "question",
+  );
+});
+
+it("lets a thread keep its tasks while it is at work, or may be", () => {
+  const shell = (source: object, remoteWorking = false) =>
+    keepsTodos({ remoteWorking, source: { status: "completed", ...source } as never });
+  expect(shell({ activityRunStatus: "running" })).toBe(true);
+  expect(shell({ status: "queued" })).toBe(true);
+  expect(shell({ pendingBackgroundTasks: [{ kind: "subagent" }] })).toBe(true);
+  expect(shell({}, true)).toBe(true);
+  // Not loaded on this client.
+  expect(keepsTodos(null)).toBe(true);
+  // Stopped, with a queued message held until the user sends it, or a dev server left running.
+  expect(shell({ status: "interrupted", handoffBlocked: true })).toBe(false);
+  expect(shell({ pendingBackgroundTasks: [{ kind: "command" }] })).toBe(false);
 });
 
 it("refuses to send a task another thread is doing, or one that was deleted", async () => {
@@ -45,33 +71,40 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
     read: () => ({ todos, completedCount: 150 }),
     wait: () => Promise.reject(new Error("waited for tasks that are here")),
   });
-  expect(unsendableTodo([chip(taken)], here, known(taken))).toEqual({
+  expect(unsendableTodo([chip(taken)], here, known(taken), keeps)).toEqual({
     reason: "other-thread",
     text: "b",
     holder: taken.threadId,
   });
-  expect(unsendableTodo([chip(mine)], here, known(mine))).toBeNull();
+  expect(unsendableTodo([chip(taken)], here, known(taken), () => false)).toBeNull();
+  expect(unsendableTodo([chip(mine)], here, known(mine), keeps)).toBeNull();
   // A side chat is a thread of its own: it cannot take what the thread it left is doing.
-  expect(unsendableTodo([chip(mine)], null, known(mine))).toMatchObject({
+  expect(unsendableTodo([chip(mine)], null, known(mine), keeps)).toMatchObject({
     reason: "other-thread",
     holder: here,
   });
   // A retry for a model that failed goes beside the model that got the task, but never with words
   // the list no longer has.
   const sentTo = new Set([taken.threadId!]);
-  expect(unsendableTodo([chip(taken)], here, known(taken), sentTo)).toBeNull();
-  expect(unsendableTodo([chip(taken)], here, known(), sentTo)).toMatchObject({ reason: "deleted" });
-  expect(unsendableTodo([chip(mine)], null, known(mine), sentTo)).toMatchObject({ holder: here });
+  expect(unsendableTodo([chip(taken)], here, known(taken), keeps, sentTo)).toBeNull();
+  expect(unsendableTodo([chip(taken)], here, known(), keeps, sentTo)).toMatchObject({
+    reason: "deleted",
+  });
+  expect(unsendableTodo([chip(mine)], null, known(mine), keeps, sentTo)).toMatchObject({
+    holder: here,
+  });
   // A finished task may be sent again, however many were finished after it.
-  expect(unsendableTodo([chip(old)], here, known(old))).toBeNull();
+  expect(unsendableTodo([chip(old)], here, known(old), keeps)).toBeNull();
   const gone = chip(task("gone", "todo"));
-  expect(unsendableTodo([chip(old), gone], here, known(old))).toEqual({
+  expect(unsendableTodo([chip(old), gone], here, known(old), keeps)).toEqual({
     reason: "deleted",
     text: "gone",
   });
   // A chip with words its task no longer has, as in a draft restored a moment ago: the message
   // would tell the agent to do the old ones.
-  expect(unsendableTodo([chip(mine)], here, known({ ...mine, text: "a, reworded" }))).toEqual({
+  expect(
+    unsendableTodo([chip(mine)], here, known({ ...mine, text: "a, reworded" }), keeps),
+  ).toEqual({
     reason: "reworded",
     text: "a, reworded",
   });
@@ -85,15 +118,17 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
     read: () => null,
     wait: () => Promise.resolve(later),
   });
-  expect(await unsendableTodo([gone], here, cold({ todos: [], completedCount: 0 }))).toEqual({
-    reason: "deleted",
-    text: "gone",
-  });
+  expect(await unsendableTodo([gone], here, cold({ todos: [], completedCount: 0 }), keeps)).toEqual(
+    {
+      reason: "deleted",
+      text: "gone",
+    },
+  );
   expect(
-    await unsendableTodo([chip(mine)], here, cold({ todos: [mine], completedCount: 0 })),
+    await unsendableTodo([chip(mine)], here, cold({ todos: [mine], completedCount: 0 }), keeps),
   ).toBeNull();
   // No answer in time, or a failed one: the message waits for a check that worked.
-  expect(await unsendableTodo([chip(mine), gone], here, cold(null))).toEqual({
+  expect(await unsendableTodo([chip(mine), gone], here, cold(null), keeps)).toEqual({
     reason: "unchecked",
     text: "a",
   });
@@ -102,7 +137,7 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   const unasked = () => {
     throw new Error("asked for the tasks of a message without one");
   };
-  expect(unsendableTodo([], here, { read: unasked, wait: unasked })).toBeNull();
+  expect(unsendableTodo([], here, { read: unasked, wait: unasked }, keeps)).toBeNull();
 });
 
 it("never checks a send against the last answer of a subscription that failed", async () => {
@@ -123,15 +158,23 @@ it("never checks a send against the last answer of a subscription that failed", 
   expect(registry.get(asked)).toMatchObject({ _tag: "Failure" });
   expect(tasks.read()).toBeNull();
   // Asked again, the task turns out to be gone meanwhile.
-  expect(await unsendableTodo([chip], here, tasks)).toEqual({ reason: "deleted", text: "a" });
+  expect(await unsendableTodo([chip], here, tasks, keeps)).toEqual({
+    reason: "deleted",
+    text: "a",
+  });
   expect(tasks.read()).toEqual({ todos: [], completedCount: 0 });
 
   // A subscription that keeps failing ends the wait at once, and one that says nothing in time.
   registry.refresh(asked);
   expect(registry.get(asked)).toMatchObject({ _tag: "Failure" });
-  expect(await unsendableTodo([chip], here, tasks)).toEqual({ reason: "unchecked", text: "a" });
+  expect(await unsendableTodo([chip], here, tasks, keeps)).toEqual({
+    reason: "unchecked",
+    text: "a",
+  });
   const silent = Atom.make(() => Stream.never as Stream.Stream<TodoListResult, string>);
-  expect(await unsendableTodo([chip], here, liveTodos(registry, silent, "50 millis"))).toEqual({
+  expect(
+    await unsendableTodo([chip], here, liveTodos(registry, silent, "50 millis"), keeps),
+  ).toEqual({
     reason: "unchecked",
     text: "a",
   });

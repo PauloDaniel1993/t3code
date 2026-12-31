@@ -82,11 +82,17 @@ export const TodoUpdateInput = Schema.Struct({
 });
 export type TodoUpdateInput = typeof TodoUpdateInput.Type;
 
-export const TodoDeleteInput = Schema.Struct({ id: TodoId });
+export const TodoDeleteInput = Schema.Struct({
+  id: TodoId,
+  /** The words the user confirmed to delete: with others there now, the delete is refused. */
+  text: Schema.optional(TodoText),
+});
 export type TodoDeleteInput = typeof TodoDeleteInput.Type;
 
 export class TodoError extends Schema.TaggedError<TodoError>()("TodoError", {
   message: Schema.String,
   todoId: Schema.optional(TodoId),
+  /** The change was made from older words, so the client says what to do about the new ones. */
+  reworded: Schema.optional(Schema.Boolean),
   cause: Schema.optional(Schema.Defect()),
 }) {}

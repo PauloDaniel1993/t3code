@@ -67,7 +67,11 @@ export class ProjectTodos extends Context.Service<
     readonly find: (projectId: ProjectId, id: TodoId) => Effect.Effect<Todo | null, TodoError>;
     readonly add: (input: TodoAddInput) => Effect.Effect<Todo, TodoError>;
     readonly update: (input: TodoUpdateInput) => Effect.Effect<Todo, TodoError>;
-    readonly delete: (id: TodoId) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
+    /** With `words`, only while the item still has them: those are what the user confirmed. */
+    readonly delete: (
+      id: TodoId,
+      words?: string,
+    ) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
     /**
      * Marks an item of the caller's project as done, unless another thread is working on it. A
      * `revision` other than the item's is refused with the item's current words and revision:
@@ -179,6 +183,9 @@ export const inProject = <P, PE, PR, A, E, R>(
     Effect.andThen(add),
   );
 
+type Refusal = Pick<TodoError, "message"> & { readonly reworded?: boolean };
+const REWORDED: Refusal = { message: "This task was reworded in the meantime.", reworded: true };
+
 /** What a thread hears when the revision it completes a task with is not the task's. */
 const unconfirmed = (id: TodoId, text: string) =>
   `This to-do does not read as that revision says: the user may have changed it since you got it. It now reads:\n${text}\nCheck that all of it is done, and do what is missing. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
@@ -283,7 +290,7 @@ const make = Effect.gen(function* () {
   /** Why a write that names one item changed nothing: it is gone, or the write was refused. */
   const refused = Effect.fn("ProjectTodos.refused")(function* (
     id: TodoId,
-    explain: (row: typeof Row.Type) => string,
+    explain: (row: typeof Row.Type) => Refusal,
     missing = "This task no longer exists.",
   ) {
     const rows = yield* sql`SELECT ${columns} FROM project_todos WHERE todo_id = ${id}`.pipe(
@@ -291,7 +298,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed((): ReadonlyArray<typeof Row.Type> => []),
     );
     return yield* new TodoError({
-      message: rows[0] === undefined ? missing : explain(rows[0]),
+      ...(rows[0] === undefined ? { message: missing } : explain(rows[0])),
       todoId: id,
     });
   });
@@ -320,8 +327,9 @@ const make = Effect.gen(function* () {
   const heldElsewhere =
     "Another thread is working on this to-do, so it is not yours to complete. Leave it, and tell the user if its work is done.";
   /** Why an agent's completion was refused, for a row that exists. */
-  const refusal = (id: TodoId, caller: TodoCaller) => (row: typeof Row.Type) =>
-    row.projectId !== caller.projectId ? unknownTo(id) : heldElsewhere;
+  const refusal = (id: TodoId, caller: TodoCaller) => (row: typeof Row.Type) => ({
+    message: row.projectId !== caller.projectId ? unknownTo(id) : heldElsewhere,
+  });
 
   const update: ProjectTodos["Service"]["update"] = Effect.fn("ProjectTodos.update")(function* ({
     id,
@@ -354,24 +362,25 @@ const make = Effect.gen(function* () {
         `,
       id,
     );
-    const reworded =
-      "This task was reworded since your edit began. Copy your words, then press Escape to see the new ones.";
     return (
       updated[0] ??
       (yield* refused(id, (row) =>
-        replaces !== undefined && row.text !== replaces ? reworded : tooManyOpen,
+        replaces !== undefined && row.text !== replaces ? REWORDED : { message: tooManyOpen },
       ))
     );
   });
 
   const remove: ProjectTodos["Service"]["delete"] = Effect.fn("ProjectTodos.delete")(
-    function* (id) {
+    function* (id, words) {
       const deleted = yield* write(
         "Could not delete the task.",
-        sql`DELETE FROM project_todos WHERE todo_id = ${id} RETURNING ${columns}`,
+        sql`
+          DELETE FROM project_todos
+          WHERE todo_id = ${id} AND text = COALESCE(${words ?? null}, text) RETURNING ${columns}
+        `,
         id,
       );
-      return yield* one(deleted, id).pipe(Effect.as({ id }));
+      return deleted.length > 0 ? { id } : yield* refused(id, () => REWORDED);
     },
   );
 
