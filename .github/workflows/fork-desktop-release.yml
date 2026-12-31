@@ -6,7 +6,6 @@ on:
   push:
     branches:
       - dev
-      - feat/fork-desktop-updates
 
 # Only the newest push matters, so it replaces a build still running for an older one.
 concurrency:
