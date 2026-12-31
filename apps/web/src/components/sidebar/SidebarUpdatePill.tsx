@@ -182,6 +182,18 @@ export async function downloadLocalUpdate(
   }
 }
 
+/** What a click on this app's own update does. One built on this machine ends in a restart. */
+export async function startLocalUpdate(
+  bridge: DesktopBridge,
+  state: DesktopUpdateState,
+  options: { readonly notifyDownloaded: boolean },
+): Promise<void> {
+  const version = await downloadLocalUpdate(bridge, {
+    notifyDownloaded: options.notifyDownloaded && !state.buildsLocally,
+  });
+  if (version !== null && state.buildsLocally) await installLocalUpdate(bridge, version);
+}
+
 export async function installLocalUpdate(
   bridge: DesktopBridge,
   expectedVersion: string,
@@ -404,7 +416,7 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
 
     if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
+      void startLocalUpdate(bridge, state, { notifyDownloaded: true }).finally(() =>
         setIsActionPending(false),
       );
       return;

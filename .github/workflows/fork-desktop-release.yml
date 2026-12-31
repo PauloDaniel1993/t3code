@@ -197,6 +197,12 @@ jobs:
           merge-multiple: true
           path: release
 
+      # Macs build the app themselves (apps/desktop/resources/update-mac-app.sh), so all they need from
+      # the release is that this version exists.
+      - name: Announce the version to Macs
+        run: |
+          { grep -E '^(version|releaseDate):' release/nightly-linux.yml; echo 'files: []'; } > release/nightly-mac.yml
+
       # Installed copies must never see a release whose files are still uploading, so it starts as a
       # draft. A rerun replaces what its first attempt left behind.
       - name: Publish release

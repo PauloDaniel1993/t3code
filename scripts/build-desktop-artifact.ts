@@ -1162,6 +1162,11 @@ export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
 ] as const;
 
+// The fork's Mac app updates itself by building the new version with this script.
+const MAC_LOCAL_UPDATE_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/update-mac-app.sh", to: "update-mac-app.sh" },
+] as const;
+
 export interface MacPasskeySigningConfiguration {
   readonly appId: string;
   readonly teamId: string;
@@ -3011,6 +3016,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+      ...(platform === "mac" && localIdentity ? MAC_LOCAL_UPDATE_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -3035,6 +3041,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac") {
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
+    const selfSigningCertificate = yield* Config.String("T3CODE_MAC_SELF_SIGNED_CERTIFICATE").pipe(
+      Config.option,
+    );
+    const selfSigned = localIdentity && !signed && Option.isSome(selfSigningCertificate);
     buildConfig.afterPack = path.join(repoRoot, "scripts/macos-after-pack.ts");
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
@@ -3084,6 +3094,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      // electron-builder ignores certificates macOS does not trust, so it plans an ad hoc
+      // signature and the script swaps in the certificate. The hardened runtime would refuse to
+      // load the app's own frameworks without an Apple team.
+      ...(selfSigned
+        ? {
+            identity: "-",
+            hardenedRuntime: false,
+            sign: path.join(repoRoot, "scripts/sign-macos-self-signed.ts"),
+          }
+        : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,

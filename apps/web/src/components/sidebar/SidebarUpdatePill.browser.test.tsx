@@ -113,6 +113,27 @@ describe("SidebarUpdatePill update everything", () => {
     expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 
+  it("restarts into an update that one click built on this machine", async () => {
+    const offered: DesktopUpdateState = { ...nightlyUpdate([]), buildsLocally: true };
+    const built: DesktopUpdateState = {
+      ...offered,
+      status: "downloaded",
+      downloadedVersion: offered.availableVersion,
+    };
+    const downloadUpdate = vi.fn(async () => ({ accepted: true, completed: true, state: built }));
+    const installUpdate = vi.fn(async () => ({ accepted: true, completed: true, state: built }));
+    using _bridge = stubGlobal("desktopBridge", {
+      downloadUpdate,
+      installUpdate,
+      onUpdateState: () => () => undefined,
+    });
+    setup(offered);
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: /update/i }).first());
+    await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledTimes(1));
+    expect(downloadUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it("avoids an empty 0-machine table and disables Update when only skipped machines remain", async () => {
     setup(null, {
       hasUpdates: true,
