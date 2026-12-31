@@ -32,6 +32,7 @@ import {
   CircleCheckIcon,
   CircleDashedIcon,
   CircleIcon,
+  CopyIcon,
   CornerDownLeftIcon,
   EllipsisIcon,
   GripVerticalIcon,
@@ -48,6 +49,7 @@ import { flushSync } from "react-dom";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { namedClipboardTarget, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
@@ -422,6 +424,19 @@ function TodoRow(props: {
     update();
     return observeResize(text, update);
   };
+  // The row drags as a whole, so its words cannot be selected: this is how they are copied.
+  const copy = () =>
+    void writeTextToClipboard(todo.text, namedClipboardTarget("task text")).then(
+      (copied) => {
+        if (copied) toastManager.add({ type: "success", title: gt`Task text copied` });
+      },
+      (error: unknown) =>
+        toastManager.add({
+          type: "error",
+          title: gt`Could not copy the task`,
+          description: thrownErrorMessage(error) ?? String(error),
+        }),
+    );
   const stopEditing = () => {
     // A held row leaves this list when its edit ends, so focus goes to a neighbour, not its menu.
     const refocus = props.held ? focusAfterLeaving(rowRef.current) : null;
@@ -566,6 +581,10 @@ function TodoRow(props: {
             <MenuItem onClick={() => props.onAddToMessage(todo)}>
               <MessageSquarePlusIcon />
               {gt`Add to message`}
+            </MenuItem>
+            <MenuItem onClick={copy}>
+              <CopyIcon />
+              {gt`Copy text`}
             </MenuItem>
             {props.canEdit ? (
               <>

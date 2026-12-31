@@ -459,7 +459,8 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
     const lists = yield* todos.subscribeList({ projectId: app }).pipe(
       Stream.tap(() => Deferred.succeed(subscribed, undefined)),
       Stream.map(({ todos }) => todos.map((todo) => `${todo.status}:${todo.text}`)),
-      Stream.take(4),
+      // Changes made faster than they are read arrive as one list, so the last one ends it.
+      Stream.takeUntil((seen) => seen.join() === "done:Fix it"),
       Stream.runCollect,
       Effect.forkChild,
     );

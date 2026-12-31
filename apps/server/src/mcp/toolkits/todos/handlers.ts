@@ -32,13 +32,14 @@ const linkedCallers = { refused: "change this project's to-dos" } as const;
 
 /**
  * The words of one list are held to about 6,000 tokens of its caller's context: past that, the
- * longest texts are cut to one length, which is what the shorter ones leave of it. A row's id,
- * state and dates add about 50 tokens.
+ * longest texts are cut to one length, which is what the shorter ones leave of it. The marker is
+ * part of that length, so a cut text is always shorter than it was and stays a valid task text.
+ * A row's id, state and dates add about 50 tokens.
  */
 const LIST_TEXT_BUDGET = 24_000;
 const CUT = "… [cut; list_todos with this todoId returns it in full]";
 const cut = (text: string, at: number) =>
-  text.length > at ? `${sliceCodeUnits(text, at).trimEnd()}${CUT}` : text;
+  text.length > at ? `${sliceCodeUnits(text, Math.max(0, at - CUT.length)).trimEnd()}${CUT}` : text;
 const cutLength = (lengths: ReadonlyArray<number>) => {
   let left = LIST_TEXT_BUDGET;
   for (const [index, length] of lengths.toSorted((a, b) => a - b).entries()) {

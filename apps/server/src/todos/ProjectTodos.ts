@@ -113,12 +113,8 @@ export class ProjectTodos extends Context.Service<
     /**
      * Reopens what a rewound run's agent completed: back to Doing for an item a message holds,
      * which the rewind then releases if that message is part of it, and otherwise to To do.
-     * Answers whether any went back to Doing.
      */
-    readonly reopenCompletedBy: (
-      runId: RunId,
-      at: DateTime.Utc,
-    ) => Effect.Effect<boolean, TodoError>;
+    readonly reopenCompletedBy: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
      * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
      * or those of other projects when it moved to `stays`.
@@ -254,6 +250,8 @@ const make = Effect.gen(function* () {
           Stream.fromEffect(list(input)),
           Stream.fromSubscription(subscription).pipe(
             Stream.filter((changed) => changed === input.projectId),
+            // A burst of changes is one newer list to a subscriber that is still on the last.
+            Stream.buffer({ capacity: 1, strategy: "sliding" }),
             Stream.mapEffect(() => list(input)),
           ),
         );
@@ -542,7 +540,6 @@ const make = Effect.gen(function* () {
       ),
     );
     yield* leftComplete(completed.length - reopened.length);
-    return reopened.some((todo) => todo.status === "doing");
   });
 
   const releaseThread: ProjectTodos["Service"]["releaseThread"] = Effect.fn(

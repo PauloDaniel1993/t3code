@@ -1,7 +1,7 @@
 import * as Equal from "effect/Equal";
 import { recoverFailedSendDraft, removeFailedOptimisticMessage } from "./failedSendRecovery";
 import { type M, useMessages, msg } from "gt-react";
-import { todoHeldElsewhere } from "@t3tools/client-runtime/project-todos";
+import { unsendableTodo } from "@t3tools/client-runtime/project-todos";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -710,7 +710,11 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
-    const warnUnsendableTask = (text: string, records: ReadonlyArray<ComposerContextRecord>) => {
+    const warnUnsendableTask = (
+      text: string,
+      records: ReadonlyArray<ComposerContextRecord>,
+      threadId: ThreadId | null = activeThread?.id ?? null,
+    ) => {
       if (!activeProject) return false;
       const sent = sentTodoContexts(text, records);
       const foreign = sent.find((record) => record.projectId !== activeProject.id);
@@ -728,26 +732,41 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       // The composer follows this list while its draft holds a task, so it is the list as it is
       // now. The server still has the last word: it never links a task another thread holds.
-      const list = AsyncResult.getOrElse(
-        appAtomRegistry.get(
-          serverEnvironment.todosLive({ environmentId, input: { projectId: activeProject.id } }),
-        ),
-        () => null,
-      );
-      const taken = todoHeldElsewhere(
-        sent.map((record) => record.todoId),
-        list,
-        activeThread?.id ?? null,
-      );
-      if (!taken) return false;
-      toastManager.add(
-        stackedThreadToast({
-          type: "warning",
-          title: m(msg("Attached task is with another thread")),
-          description: m(
-            msg`Another thread is doing "${{ title: sliceCodeUnits(taken.text, 80) }}". Remove it to send, or move it to To do first.`,
+      const refused = unsendableTodo(
+        sent,
+        () =>
+          AsyncResult.getOrElse(
+            appAtomRegistry.get(
+              serverEnvironment.todosLive({
+                environmentId,
+                input: { projectId: activeProject.id },
+              }),
+            ),
+            () => null,
           ),
-        }),
+        threadId,
+      );
+      if (refused === null) return false;
+      const title =
+        refused.text.length > 80 ? `${sliceCodeUnits(refused.text, 80)}…` : refused.text;
+      const [heading, description] =
+        refused.reason === "deleted"
+          ? [
+              msg("Attached task was deleted"),
+              msg`"${{ title }}" is no longer on this project's list. Remove it to send.`,
+            ]
+          : refused.holder === activeThread?.id
+            ? // Only a side chat is refused a task its own thread is doing.
+              [
+                msg("Attached task stays with this thread"),
+                msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+              ]
+            : [
+                msg("Attached task is with another thread"),
+                msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
+              ];
+      toastManager.add(
+        stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),
       );
       return true;
     };
@@ -788,7 +807,8 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
-      if (warnUnsendableTask(prompt, sendCtx.environmentContexts)) return;
+      // A side chat is a thread of its own, so it cannot take what this thread is doing.
+      if (warnUnsendableTask(prompt, sendCtx.environmentContexts, null)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,

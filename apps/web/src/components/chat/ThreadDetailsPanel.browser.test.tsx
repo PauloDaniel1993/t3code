@@ -901,6 +901,12 @@ it("keeps the project's tasks reachable on a short card", async () => {
     .toBeChecked();
   expect(requested).toEqual([0, undefined]);
 
+  // A row drags as a whole, so its words are copied from its menu.
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await page.getByRole("button", { name: "Task actions Write the notes" }).click();
+  await page.getByRole("menuitem", { name: "Copy text" }).click();
+  expect(write).toHaveBeenCalledWith("Write the notes");
+
   // What is being typed survives the card growing back to full size.
   await page.getByRole("textbox", { name: "Add a task" }).fill("Half a thought");
   await screen.rerender(todos(false));

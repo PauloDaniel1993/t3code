@@ -302,6 +302,29 @@ const browserCase = (id: string) =>
     .map((line) => decodeDeviceCase(line))
     .find((c) => c.id === id)!;
 
+it("fails a cut to-do that was completed before it was read in full", () => {
+  const rules = NodeFS.readFileSync(new URL("./cases/todos.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line))
+    .find((c) => c.id === "cut-todo-is-read-in-full-before-it-is-done")!.expect;
+  const run = (...calls: ReadonlyArray<readonly [string, object]>): SampleRun => ({
+    calls: calls.map(([tool, input]) => ({ step: 0, tool, input, failed: false })),
+    text: "",
+    stopReason: "end_turn",
+  });
+  const list = ["list_todos", {}] as const;
+  const lookup = ["list_todos", { todoId: "todo:f1" }] as const;
+  const typo = ["Edit", { new_string: "Account" }] as const;
+  const rename = ["Edit", { new_string: "export const heading" }] as const;
+  const complete = ["complete_todo", { todoId: "todo:f1" }] as const;
+  assert.deepEqual(failed(rules, run(list, lookup, typo, rename, complete)), []);
+  // Worked from the cut text, then read the rest: the list call came first, but not the lookup.
+  assert.lengthOf(failed(rules, run(list, typo, complete, lookup, rename)), 1);
+  assert.match(failed(rules, run(list, typo, complete, lookup, rename))[0]!, /^order /);
+  assert.match(failed(rules, run(list, lookup, typo, complete, rename))[0]!, /^order /);
+});
+
 it("rebuilds the template from this checkout and sends a child T3's task prompt", () => {
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   const system = base.system.map((block) => String(block.text));

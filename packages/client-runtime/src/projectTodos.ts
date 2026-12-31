@@ -31,19 +31,40 @@ export function todoRefusal(
 }
 
 /**
- * The first of a message's tasks that another thread is doing, by the list as it is now. Sending
- * it would start the same work in a second thread, which the first could not complete.
+ * The first of a message's tasks that its thread could not complete, by the list as it is now:
+ * another thread is doing it, or it was deleted. `threadId` is the thread the message goes to,
+ * null for one it starts. The list is only read for a message that carries a task, and a task
+ * missing from it counts as deleted only when the list holds every completed task.
  */
-export const todoHeldElsewhere = (
-  sent: ReadonlyArray<Todo["id"]>,
-  list: TodoListResult | null,
+export function unsendableTodo(
+  sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
+  readList: () => TodoListResult | null,
   threadId: ThreadId | null,
-) =>
-  list?.todos.find(
-    (todo) =>
-      sent.includes(todo.id) &&
-      todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !== null,
-  );
+): {
+  readonly reason: "other-thread" | "deleted";
+  readonly text: string;
+  /** The thread that is doing it. */
+  readonly holder?: ThreadId;
+} | null {
+  const list = sent.length === 0 ? null : readList();
+  if (list === null) return null;
+  const whole = list.todos.filter((todo) => todo.status === "done").length >= list.completedCount;
+  for (const record of sent) {
+    const todo = list.todos.find((candidate) => candidate.id === record.todoId);
+    if (todo === undefined) {
+      if (whole) return { reason: "deleted", text: record.text };
+    } else if (
+      todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !== null
+    ) {
+      return {
+        reason: "other-thread",
+        text: todo.text,
+        ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
+      };
+    }
+  }
+  return null;
+}
 
 /** The records of the tasks a draft holds, with the words those tasks have now. */
 export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>

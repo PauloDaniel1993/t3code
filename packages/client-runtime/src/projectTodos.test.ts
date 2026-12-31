@@ -2,7 +2,7 @@ import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { Todo, TodoStatus } from "@t3tools/contracts/todo";
 import { expect, it } from "vite-plus/test";
 
-import { TODO_PAGE, todoHeldElsewhere, todoRefusal, todoSections } from "./projectTodos.ts";
+import { TODO_PAGE, todoRefusal, todoSections, unsendableTodo } from "./projectTodos.ts";
 
 const app = ProjectId.make("project-app");
 const here = ThreadId.make("thread-a");
@@ -22,14 +22,44 @@ it("refuses a task from another project, held by another thread, or in an answer
   expect(todoRefusal(task("a", "doing", ThreadId.make("thread-b")), target)).toBe("other-thread");
   expect(todoRefusal(task("a", "todo"), { ...target, projectId: null })).toBe("other-project");
   expect(todoRefusal(task("a", "todo"), { ...target, answeringQuestion: true })).toBe("question");
+});
 
-  // At send time the same rule is asked of the list as it is now, for the tasks a message carries.
+it("refuses to send a task another thread is doing, or one that was deleted", () => {
+  const mine = task("a", "doing", here);
   const taken = task("b", "doing", ThreadId.make("thread-b"));
-  const list = { todos: [task("a", "doing", here), taken], completedCount: 0 };
-  expect(todoHeldElsewhere([taken.id], list, here)).toBe(taken);
-  expect(todoHeldElsewhere([taken.id], list, null)).toBe(taken);
-  expect(todoHeldElsewhere([list.todos[0]!.id], list, here)).toBeUndefined();
-  expect(todoHeldElsewhere([taken.id], null, here)).toBeUndefined();
+  const chip = (todo: Todo) => ({ todoId: todo.id, text: `${todo.text} as sent` });
+  const list = { todos: [mine, taken, task("c", "done")], completedCount: 1 };
+  const read = () => list;
+  expect(unsendableTodo([chip(taken)], read, here)).toEqual({
+    reason: "other-thread",
+    text: "b",
+    holder: taken.threadId,
+  });
+  expect(unsendableTodo([chip(mine)], read, here)).toBeNull();
+  // A side chat is a thread of its own: it cannot take what the thread it left is doing.
+  expect(unsendableTodo([chip(mine)], read, null)).toMatchObject({
+    reason: "other-thread",
+    holder: here,
+  });
+  // A finished task may be sent again, and a list that has not arrived refuses nothing.
+  expect(unsendableTodo([chip(list.todos[2]!)], read, here)).toBeNull();
+  expect(unsendableTodo([chip(taken)], () => null, here)).toBeNull();
+
+  const gone = chip(task("gone", "todo"));
+  expect(unsendableTodo([gone], read, here)).toEqual({ reason: "deleted", text: "gone as sent" });
+  // It may be an old finished task instead, when the list holds only the latest of those.
+  expect(unsendableTodo([gone], () => ({ ...list, completedCount: 2 }), here)).toBeNull();
+
+  // A message without a task never asks for the list: most sends are that message.
+  expect(
+    unsendableTodo(
+      [],
+      () => {
+        throw new Error("read the list for a message without a task");
+      },
+      here,
+    ),
+  ).toBeNull();
 });
 
 it("pages the sections and keeps a row being edited where it was opened", () => {

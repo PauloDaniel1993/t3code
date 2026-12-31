@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { TODO_TEXT_MAX_CHARS } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -119,9 +120,8 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
 
     // A long list costs its caller a bounded amount of context: its texts are cut to an equal
     // share of it, never inside a character, and one to-do is read in full by its id.
-    const long = "word ".repeat(380).trim();
     const longTodos = yield* Effect.forEach(Array.from({ length: 13 }), (_, index) =>
-      todos.add({ projectId: own, text: `${index} ${long}` }),
+      todos.add({ projectId: own, text: `${index} `.padEnd(TODO_TEXT_MAX_CHARS, "words") }),
     );
     // Its two-unit characters start at odd offsets, so an even cut would fall inside one.
     yield* todos.add({ projectId: own, text: `a${"👍".repeat(999)}` });
@@ -129,16 +129,24 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     expect(listed.todos).toHaveLength(14);
     const marker = "… [cut; list_todos with this todoId returns it in full]";
     expect(listed.todos.every((todo) => todo.text.endsWith(marker))).toBe(true);
-    const words = () => listed.todos.reduce((sum, todo) => sum + todo.text.length, 0);
-    expect(words()).toBeLessThan(24_000 + 14 * marker.length);
+    const words = (list: typeof listed) =>
+      list.todos.reduce((sum, todo) => sum + todo.text.length, 0);
+    expect(words(listed)).toBeLessThanOrEqual(24_000);
     expect(listed.todos.every((todo) => todo.text.isWellFormed())).toBe(true);
     // Short to-dos are returned whole, and what they leave of the budget goes to the long ones.
     const short = yield* Effect.forEach(Array.from({ length: 30 }), (_, index) =>
       todos.add({ projectId: own, text: `Short ${index}` }),
     );
-    const mixed = (yield* call("list_todos", {})) as { todos: ReadonlyArray<{ text: string }> };
+    const mixed = (yield* call("list_todos", {})) as typeof listed;
     expect(mixed.todos.filter((todo) => todo.text.startsWith("Short"))).toHaveLength(30);
-    expect(mixed.todos.reduce((sum, todo) => sum + todo.text.length, 0)).toBeGreaterThan(23_000);
+    expect(words(mixed)).toBeGreaterThan(23_000);
+    // A list just over the budget is cut near the longest a to-do may be. The marker does not
+    // take a cut text past that, where the tool's result would no longer be valid.
+    yield* Effect.forEach(longTodos.slice(11), (todo) => todos.delete(todo.id), { discard: true });
+    const nearly = (yield* call("list_todos", {})) as typeof listed;
+    expect(nearly.todos.some((todo) => todo.text.endsWith(marker))).toBe(true);
+    expect(nearly.todos.every((todo) => todo.text.length <= TODO_TEXT_MAX_CHARS)).toBe(true);
+    expect(words(nearly)).toBeLessThanOrEqual(24_000);
     yield* Effect.forEach(short, (todo) => todos.delete(todo.id), { discard: true });
     const whole = longTodos[3]!;
     expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({ todos: [whole] });
