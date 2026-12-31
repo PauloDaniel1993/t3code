@@ -60,12 +60,12 @@ export class ProjectTodos extends Context.Service<
     /**
      * Marks an item of the caller's project as done, unless another thread is working on it. A
      * `revision` other than the item's is refused with the item's current words and revision:
-     * the caller worked from words the user has changed since. An item sent to the caller needs one.
+     * the caller worked from words the user has changed since.
      */
     readonly complete: (
       id: TodoId,
       caller: TodoCaller,
-      revision?: string,
+      revision: string,
     ) => Effect.Effect<Todo, TodoError>;
     /**
      * Moves the items a message carries to Doing, if they belong to the thread's project. An item
@@ -172,16 +172,9 @@ export const inProject = <P, PE, PR, A, E, R>(
     Effect.andThen(add),
   );
 
-/**
- * What a thread hears when it completes a task it was sent from words the user has `changed`
- * since, or without saying which words it worked from.
- */
-const unconfirmed = (id: TodoId, text: string, changed: boolean) =>
-  `${
-    changed
-      ? "The user changed this to-do after it was sent to you. It now reads:"
-      : "This to-do was sent to you with a revision, and completing it needs one. It reads:"
-  }\n${text}\n${changed ? "Do what it says now." : "Make sure that is what you did."} Once that is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
+/** What a thread hears when the revision it completes a task with is not the task's. */
+const unconfirmed = (id: TodoId, text: string) =>
+  `This to-do does not read as that revision says: the user may have changed it since you got it. It now reads:\n${text}\nCheck that all of it is done, and do what is missing. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -381,18 +374,12 @@ const make = Effect.gen(function* () {
         "Could not complete the task.",
         // One transaction, so the words cannot change between the check and the write.
         Effect.gen(function* () {
-          const [open] = yield* sql<{ text: string; sent: number }>`
-            SELECT text, (status = 'doing' AND message_id IS NOT NULL) AS "sent"
-            FROM project_todos
+          const [open] = yield* sql<{ text: string }>`
+            SELECT text FROM project_todos
             WHERE todo_id = ${id} AND ${allowed(caller)} AND status <> 'done'
           `;
-          // A task the thread was sent needs its revision; any other is checked if one is given.
-          const changed = revision !== undefined && todoRevision(open?.text ?? "") !== revision;
-          if (open !== undefined && (changed || (revision === undefined && open.sent === 1))) {
-            return yield* new TodoError({
-              message: unconfirmed(id, open.text, changed),
-              todoId: id,
-            });
+          if (open !== undefined && todoRevision(open.text) !== revision) {
+            return yield* new TodoError({ message: unconfirmed(id, open.text), todoId: id });
           }
           // Whoever finished a task keeps it when another thread completes it again.
           return yield* sql`
@@ -420,22 +407,15 @@ const make = Effect.gen(function* () {
     const at = DateTime.formatIso(sentAt);
     yield* write(
       "Could not link the task to its thread.",
-      // One statement per item, so each reopened one counts against the limit for the next.
-      Effect.forEach(
-        todoIds,
-        (todoId) => sql`
-          UPDATE project_todos SET
-            status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at},
-            done_run_id = NULL
-          WHERE todo_id = ${todoId} AND project_id = ${projectId}
-            AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
-            AND (status <> 'done' OR ${openCount(projectId)} < ${MAX_OPEN_TODOS})
-          RETURNING ${columns}
-        `,
-      ).pipe(
-        Effect.map((rows) => rows.flat()),
-        sql.withTransaction,
-      ),
+      // A finished item reopens past the limit too: its thread is told to do it either way.
+      sql`
+        UPDATE project_todos SET
+          status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at},
+          done_run_id = NULL
+        WHERE todo_id IN ${sql.in(todoIds)} AND project_id = ${projectId}
+          AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
+        RETURNING ${columns}
+      `,
     );
   });
 

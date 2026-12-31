@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { TODO_TEXT_MAX_CHARS } from "@t3tools/contracts/todo";
+import { TODO_TEXT_MAX_CHARS, todoRevision } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -61,11 +61,13 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
         }),
       ),
     ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer));
-    const layerBase = Layer.mergeAll(Layer.succeed(ProjectTodos.ProjectTodos, todos), threadsLayer);
+    // Built once: each build starts a database and an orchestrator of its own.
+    const services = yield* Layer.build(
+      Layer.mergeAll(Layer.succeed(ProjectTodos.ProjectTodos, todos), threadsLayer),
+    );
     const toolkit = yield* TodosToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(TodosHandlers.layer).pipe(Layer.provide(layerBase)),
-      ),
+      Effect.provide(McpToolAccess.HandlersLayer.layer(TodosHandlers.layer)),
+      Effect.provide(services),
     );
     const call = <Name extends keyof typeof TodosToolkit.tools>(
       name: Name,
@@ -77,7 +79,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
         Stream.runCollect,
         Effect.map((parts) => parts.at(-1)?.result),
         Effect.provideService(McpInvocationContext.McpInvocationContext, scope(inThread)),
-        Effect.provide(layerBase),
+        Effect.provide(services),
       );
 
     // The test threads all belong to this project.
@@ -91,15 +93,23 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       message: "Call this from a T3 Code thread.",
     });
     const added = yield* call("add_todo", { text: "Fix the sidebar" });
-    expect(added).toMatchObject({ projectId: own, status: "todo" });
+    const revision = todoRevision("Fix the sidebar");
+    expect(added).toMatchObject({ projectId: own, status: "todo", revision });
+    // One the agent found in the list is checked for new words like one it was sent.
+    expect(yield* call("list_todos", {})).toMatchObject({ todos: [{ revision }] });
     const id = (added as { id: typeof foreign.id }).id;
 
-    expect(yield* call("complete_todo", { todoId: foreign.id })).toMatchObject({
+    expect(yield* call("complete_todo", { todoId: foreign.id, revision })).toMatchObject({
       code: "invalid_request",
     });
     expect((yield* todos.list({ projectId: foreign.projectId })).todos).toEqual([foreign]);
 
-    expect(yield* call("complete_todo", { todoId: id })).toMatchObject({ status: "done" });
+    expect(yield* call("complete_todo", { todoId: id, revision: "00000000" })).toMatchObject({
+      message: expect.stringContaining(revision),
+    });
+    expect(yield* call("complete_todo", { todoId: id, revision })).toMatchObject({
+      status: "done",
+    });
     // Finished work is left out unless asked for, so a list does not spend context on it.
     expect(yield* call("list_todos", {})).toMatchObject({ todos: [], completedCount: 1 });
     expect(yield* call("list_todos", { includeCompleted: true })).toMatchObject({
@@ -115,10 +125,14 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     );
     // Its two-unit characters start at odd offsets, so an even cut would fall inside one.
     yield* todos.add({ projectId: own, text: `a${"👍".repeat(999)}` });
-    const listed = (yield* call("list_todos", {})) as { todos: ReadonlyArray<{ text: string }> };
+    const listed = (yield* call("list_todos", {})) as {
+      todos: ReadonlyArray<{ text: string; revision?: string }>;
+    };
     expect(listed.todos).toHaveLength(14);
     const marker = "… [cut; list_todos with this todoId returns it in full]";
     expect(listed.todos.every((todo) => todo.text.endsWith(marker))).toBe(true);
+    // Its revision comes with the whole text only, so a cut one is read before it is completed.
+    expect(listed.todos.every((todo) => todo.revision === undefined)).toBe(true);
     const words = (list: typeof listed) =>
       list.todos.reduce((sum, todo) => sum + todo.text.length, 0);
     expect(words(listed)).toBeLessThanOrEqual(24_000);
@@ -141,7 +155,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const whole = longTodos[3]!;
     expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({ todos: [whole] });
     // By its id a completed one is read too, however many were completed after it.
-    yield* call("complete_todo", { todoId: whole.id });
+    yield* call("complete_todo", { todoId: whole.id, revision: todoRevision(whole.text) });
     expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({
       todos: [{ id: whole.id, text: whole.text, status: "done" }],
       completedCount: 1,
@@ -159,8 +173,11 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     };
     for (const runId of [RunId.make("run:mcp-test"), ended]) {
       outlivesRun = runId === ended;
-      const { id: unsent } = yield* todos.add({ projectId: own, text: `Completed in ${runId}` });
-      expect(yield* call("complete_todo", { todoId: unsent })).toMatchObject({ status: "done" });
+      const text = `Completed in ${runId}`;
+      const { id: unsent } = yield* todos.add({ projectId: own, text });
+      expect(
+        yield* call("complete_todo", { todoId: unsent, revision: todoRevision(text) }),
+      ).toMatchObject({ status: "done" });
       yield* TodoThreadLinks.handle(
         {
           type: "run.updated",

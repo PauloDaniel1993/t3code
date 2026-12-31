@@ -95,6 +95,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, fakeTimers, stubGlobal } from "../../test/render";
 
@@ -1076,6 +1077,88 @@ it("holds a message until its attached task is checked against the list as it is
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(sends()).toHaveLength(1));
   expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));
+});
+
+it("gives a task to the first of several models, and to the others as a copy", async () => {
+  using _environment = installFakeEnvironment([]);
+  const task = todoContextRecord({
+    id: TodoId.make("todo:several-models"),
+    projectId: PROJECT_ID,
+    text: "/goal Fix the export",
+  });
+  using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
+    Stream.concat(
+      Stream.succeed({
+        todos: [
+          {
+            id: task.todoId,
+            projectId: PROJECT_ID,
+            text: task.text,
+            status: "todo",
+            createdAt: "2026-12-31T00:00:00.000Z",
+          },
+        ],
+        completedCount: 0,
+      }),
+      Stream.never,
+    ),
+  );
+  // A worktree launch waits for the project's layout commands.
+  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
+    Effect.succeed({ commands: [] }),
+  );
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launches.push(input);
+      return input.modelSelection?.model === "gpt-5.5"
+        ? Effect.fail(new LaunchRefused())
+        : Effect.succeed({ threadId: input.threadId, sequence: 1 });
+    },
+  );
+  const draftId = DraftId.make("draft-several-models");
+  const threadId = ThreadId.make("thread-several-models");
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId,
+    envMode: "worktree",
+    branch: "main",
+    workspaceExplicit: true,
+  });
+  await using _app = await openApp(`/draft/${draftId}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  store.addEnvironmentContexts(draftId, [task]);
+  await expect.element(editor).toHaveTextContent(task.text);
+  appAtomRegistry.set(
+    draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId))),
+    ["gpt-5.4", "gpt-5.5"].map((model) => ({
+      instanceId: ProviderInstanceId.make("codex"),
+      model,
+    })),
+  );
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+
+  // Every model gets the message with its chip, so the words cannot start a command or a skill.
+  await vi.waitFor(() => expect(launches).toHaveLength(2));
+  const sent = launches.map((launch) => launch.initialMessage);
+  expect(sent.map((message) => message?.text.trim())).toEqual([
+    formatComposerContextReference(task),
+    formatComposerContextReference(task),
+  ]);
+  expect(sent.map((message) => message?.context?.records)).toEqual([
+    [task],
+    [{ ...task, copy: true }],
+  ]);
+  // The first thread has the task, so the draft put back for the failed model holds a copy.
+  await vi.waitFor(() =>
+    expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.environmentContexts).toEqual(
+      [{ ...task, copy: true }],
+    ),
+  );
+  await expect.element(editor).toHaveTextContent(task.text);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

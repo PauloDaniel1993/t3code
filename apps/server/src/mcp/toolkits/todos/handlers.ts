@@ -1,5 +1,5 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { TodoError } from "@t3tools/contracts/todo";
+import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 
@@ -39,7 +39,7 @@ const linkedCallers = { refused: "change this project's to-dos" } as const;
 const LIST_TEXT_BUDGET = 24_000;
 const CUT = "… [cut; list_todos with this todoId returns it in full]";
 const cut = (text: string, at: number) =>
-  text.length > at ? `${sliceCodeUnits(text, Math.max(0, at - CUT.length)).trimEnd()}${CUT}` : text;
+  `${sliceCodeUnits(text, Math.max(0, at - CUT.length)).trimEnd()}${CUT}`;
 const cutLength = (lengths: ReadonlyArray<number>) => {
   let left = LIST_TEXT_BUDGET;
   for (const [index, length] of lengths.toSorted((a, b) => a - b).entries()) {
@@ -49,6 +49,8 @@ const cutLength = (lengths: ReadonlyArray<number>) => {
   }
   return Number.POSITIVE_INFINITY;
 };
+
+const inFull = (todo: Todo) => ({ ...todo, revision: todoRevision(todo.text) });
 
 export const layer = McpToolAccess.toLayer(TodosToolkit, {
   list_todos: McpToolAccess.reads(({ includeCompleted, todoId }) =>
@@ -60,11 +62,16 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         .pipe(Effect.mapError(toFailure));
       if (todoId !== undefined) {
         const todo = yield* todos.find(projectId, todoId).pipe(Effect.mapError(toFailure));
-        if (todo !== null) return { ...list, todos: [todo] };
+        if (todo !== null) return { ...list, todos: [inFull(todo)] };
         return yield* invalid(`This project has no to-do with the id ${todoId}.`);
       }
       const at = cutLength(list.todos.map((todo) => todo.text.length));
-      return { ...list, todos: list.todos.map((todo) => ({ ...todo, text: cut(todo.text, at) })) };
+      return {
+        ...list,
+        todos: list.todos.map((todo) =>
+          todo.text.length > at ? { ...todo, text: cut(todo.text, at) } : inFull(todo),
+        ),
+      };
     }),
   ),
   add_todo: McpToolAccess.writes(
@@ -72,7 +79,9 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
       Effect.gen(function* () {
         const { projectId } = yield* readCaller;
         const todos = yield* ProjectTodos.ProjectTodos;
-        return yield* todos.add({ projectId, text }).pipe(Effect.mapError(toFailure));
+        return yield* todos
+          .add({ projectId, text })
+          .pipe(Effect.map(inFull), Effect.mapError(toFailure));
       }),
     { linkedCallers },
   ),

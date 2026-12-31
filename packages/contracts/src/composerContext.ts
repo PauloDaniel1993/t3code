@@ -282,6 +282,8 @@ export const TodoContextRecord = Schema.Struct({
   /** The list it is on. Only a thread of that project can take it. */
   projectId: ProjectId,
   text: TodoText,
+  /** Only its words were sent: the thread of another model of the same send has the task. */
+  copy: Schema.optional(Schema.Boolean),
 });
 export type TodoContextRecord = typeof TodoContextRecord.Type;
 

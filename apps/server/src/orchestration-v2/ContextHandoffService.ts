@@ -518,7 +518,6 @@ const withoutCapture = <Element extends ElementContextDetails>(element: Element)
 export function attachedContext(
   item: OrchestrationV2TurnItem,
   excerptChars: number,
-  holdsTasks = false,
 ): HistoricalAttachedContext | undefined {
   if (item.type !== "user_message" || !item.context) return undefined;
   const referenced = new Set(
@@ -563,9 +562,8 @@ export function attachedContext(
         excerpt(`${record.terminalLabel} lines ${record.lineStart}-${record.lineEnd}`, record.text);
         break;
       case "todo":
-        // A fork or a thread on another machine reads the words; completing is refused there.
-        if (holdsTasks) comment(record);
-        else comments.push(`[${name}]\n${formatTodoContextWords(record)}`);
+        // The words alone: whether it is still open, and whose it is, the list says on completing.
+        comments.push(`[${name}]\n${formatTodoContextWords(record)}`);
         break;
     }
   }
@@ -584,17 +582,13 @@ const hasAttachedContext = (item: OrchestrationV2TurnItem) =>
 const attachedFrom = (
   commented: ReadonlyMap<string, OrchestrationV2TurnItem>,
   excerptChars: number,
-  /** The thread the history is for, when it stays on the machine that has its tasks. */
-  holder?: ThreadId,
 ): Pick<Parameters<typeof selectHistory>[0], "attached"> =>
   commented.size === 0
     ? {}
     : {
         attached: (_, message) => {
           const item = commented.get(message.itemId);
-          return item === undefined
-            ? undefined
-            : attachedContext(item, excerptChars, item.threadId === holder);
+          return item === undefined ? undefined : attachedContext(item, excerptChars);
         },
       };
 
@@ -836,7 +830,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             },
           ];
         }),
-        ...attachedFrom(commented, excerptChars, input.threadId),
+        ...attachedFrom(commented, excerptChars),
         coverage,
         omittedItems: unread.length,
         budget: historyBudget,

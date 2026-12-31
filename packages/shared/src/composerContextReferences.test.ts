@@ -13,6 +13,7 @@ import { SKILL_MENTION_PATTERN } from "./composerInlineTokens.ts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
+  copyTodoContexts,
   formatComposerContextReference,
   formatComposerContextHref,
   isImageReferencesOnly,
@@ -20,6 +21,7 @@ import {
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
   sanitizeComposerContextLabel,
+  sentTodoContexts,
   stripAttachmentOnlyBootstrapPrompt,
   threadContextRecord,
   threadContextsOutsideEnvironment,
@@ -246,8 +248,17 @@ describe("provider projection", () => {
     // The agent is told about the character that does it, so it stays out of what it writes.
     expect(projected).toContain("text (T3 Code added the invisible U+2060");
 
-    // The chip's label is cut short; a copy without the link carries the whole task as the user's
-    // own words, with nothing added that an agent could copy into a file.
+    // A second thread gets the task as a copy: the same words, as safe, that it cannot complete.
+    const copies = copyTodoContexts([record]);
+    const copied = projectComposerContextForProvider({ text: prompt, records: copies });
+    expect(copied).toContain("on the sidebar\n  then tidy up.");
+    expect(copied).not.toContain("$review");
+    expect(copied).not.toContain("complete_todo(");
+    expect(sentTodoContexts(prompt, [record])).toEqual([record]);
+    expect(sentTodoContexts(prompt, copies)).toEqual([]);
+
+    // The chip's label is cut short; where no task can be sent, the whole task joins the user's own
+    // words, with nothing added that an agent could copy into a file.
     const unlinked = unlinkTodoContexts(prompt, [record]);
     expect(unlinked.text).toBe(`Please do ${text} today`);
     expect(unlinked.records).toEqual([]);

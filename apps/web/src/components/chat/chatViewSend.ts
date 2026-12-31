@@ -32,11 +32,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
-import {
-  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  unlinkTodoContexts,
-} from "@t3tools/shared/composerContextReferences";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -48,7 +44,6 @@ import {
   readFileAsDataUrl,
   prepareRevertedMessageAttachments,
   waitForRevertedMessage,
-  withMessageContext,
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
@@ -533,42 +528,6 @@ export function resolveMultipleModelTargets(
       }),
     };
   });
-}
-
-/**
- * The message one model's thread gets. Only one thread holds a task, so the first thread takes
- * the linked ones and the others get the same tasks as words.
- */
-export function multipleModelMessage(
-  text: string,
-  context: OrchestrationMessageContext | undefined,
-  holdsTasks: boolean,
-) {
-  if (holdsTasks || context === undefined) return withMessageContext({ text, context });
-  const copy = unlinkTodoContexts(text, context.records);
-  return withMessageContext({
-    text: copy.text,
-    context: copy.records.length === 0 ? undefined : { ...context, records: copy.records },
-  });
-}
-
-/**
- * What tells a retry of one model's start from a new message. It leaves the task links out: the
- * draft a retry is sent from no longer has them.
- */
-export function multipleModelRetryIdentity(
-  messageText: string,
-  context: OrchestrationMessageContext | undefined,
-) {
-  const copy = unlinkTodoContexts(messageText, context?.records ?? []);
-  // Context IDs survive draft restoration and attachment re-uploads.
-  return [copy.text, copy.records.map((record) => record.contextId)] as const;
-}
-
-/** The draft a failed multiple-model send puts back once a thread has taken its tasks. */
-export function withoutTaskLinks(snapshot: ComposerSendSnapshot): ComposerSendSnapshot {
-  const copy = unlinkTodoContexts(snapshot.draftText, snapshot.environmentContexts);
-  return { ...snapshot, draftText: copy.text, environmentContexts: copy.records };
 }
 
 /**

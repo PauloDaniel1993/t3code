@@ -31,18 +31,17 @@ import {
   type ComposerSendSnapshot,
   deriveComposerSendTitle,
   type makeThreadErrorSetter,
+  withMessageContext,
 } from "../ChatView.logic";
 import {
   draftFanoutSelectionsAtom,
   draftSendState,
   type MultipleModelTarget,
-  multipleModelMessage,
-  multipleModelRetryIdentity,
   type prepareTurnAttachments,
   restoreComposerDraft,
   startFanoutThread,
-  withoutTaskLinks,
 } from "./chatViewSend";
+import { copyTodoContexts } from "@t3tools/shared/composerContextReferences";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 
 interface MultipleModelSendInput {
@@ -166,16 +165,17 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         draftId ? useComposerDraftStore.getState().getDraftSession(draftId)?.group : undefined,
         environmentId,
       );
-      const retryIdentity = multipleModelRetryIdentity(sendSnapshot.messageText, context);
+      const copies = context && { ...context, records: copyTodoContexts(context.records) };
       const starts = Promise.all(
         targets.map(async (target, index) => {
-          const message = multipleModelMessage(target.text, context, index === 0);
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
               target.selection.instanceId,
               target.selection.model,
-              ...retryIdentity,
+              sendSnapshot.messageText,
+              // Context IDs survive draft restoration and attachment re-uploads.
+              context?.records.map((record) => record.contextId) ?? [],
             ]),
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
@@ -188,7 +188,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     messageId: newMessageId(),
                     role: "user",
                     attachments,
-                    ...message,
+                    ...withMessageContext({
+                      text: target.text,
+                      // Only one thread holds a task, so the first one takes them.
+                      context: index === 0 ? context : copies,
+                    }),
                   },
                   modelSelection: target.selection,
                   titleSeed: title,
@@ -262,14 +266,23 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {
-        // A retry goes to other threads, which get the tasks as words.
-        const snapshot = tasksTaken ? withoutTaskLinks(sendSnapshot) : sendSnapshot;
-        restoreComposerDraft(composerDraftTarget, snapshot);
+        restoreComposerDraft(
+          composerDraftTarget,
+          tasksTaken
+            ? {
+                ...sendSnapshot,
+                environmentContexts: copyTodoContexts(sendSnapshot.environmentContexts),
+              }
+            : sendSnapshot,
+        );
         if (composerRef.current && currentRouteThreadKeyRef.current === routeThreadKey) {
-          promptRef.current = snapshot.draftText;
+          promptRef.current = sendSnapshot.draftText;
           composerRef.current.resetCursorState({
-            cursor: collapseExpandedComposerCursor(snapshot.draftText, snapshot.draftText.length),
-            prompt: snapshot.draftText,
+            cursor: collapseExpandedComposerCursor(
+              sendSnapshot.draftText,
+              sendSnapshot.draftText.length,
+            ),
+            prompt: sendSnapshot.draftText,
             detectTrigger: true,
           });
         }

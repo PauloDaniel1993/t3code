@@ -1,6 +1,6 @@
 import { TodoId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { Todo, TodoListResult, TodoText } from "@t3tools/contracts/todo";
+import { Todo, TodoText } from "@t3tools/contracts/todo";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
@@ -20,6 +20,9 @@ const shared = {
   ],
 };
 
+/** A to-do as an agent reads it. A cut one has no revision: it cannot be completed unread. */
+const ReadTodo = Schema.Struct({ ...Todo.fields, revision: Schema.optional(Schema.String) });
+
 const ListTodosTool = Tool.make("list_todos", {
   ...shared,
   description:
@@ -32,7 +35,7 @@ const ListTodosTool = Tool.make("list_todos", {
       description: "Return only this to-do, with its text in full.",
     }),
   }),
-  success: TodoListResult,
+  success: Schema.Struct({ todos: Schema.Array(ReadTodo), completedCount: Schema.Number }),
 })
   .annotate(Tool.Title, "List project to-dos")
   .annotate(Tool.Readonly, true)
@@ -44,7 +47,7 @@ const AddTodoTool = Tool.make("add_todo", {
   ...shared,
   description: "Add a to-do to the user's Project tasks list for this project, only when they ask.",
   parameters: Schema.Struct({ text: TodoText }),
-  success: Todo,
+  success: ReadTodo,
 })
   .annotate(Tool.Title, "Add a project to-do")
   .annotate(Tool.Destructive, false)
@@ -56,8 +59,8 @@ const CompleteTodoTool = Tool.make("complete_todo", {
     "Mark a to-do of the user's Project tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
   parameters: Schema.Struct({
     todoId: TodoId,
-    revision: Schema.optional(Schema.String.check(Schema.isMaxLength(16))).annotate({
-      description: "The revision given with a to-do that was sent to you; such a to-do needs it.",
+    revision: Schema.String.check(Schema.isMaxLength(16)).annotate({
+      description: "The revision given with the to-do. list_todos returns the current one.",
     }),
   }),
   success: Todo,

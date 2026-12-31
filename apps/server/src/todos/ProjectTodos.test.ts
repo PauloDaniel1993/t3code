@@ -96,7 +96,7 @@ it.effect("keeps each project's list apart, for clients, agents and dragged item
     assert.deepStrictEqual((yield* todos.list({ projectId: game })).todos, [other]);
 
     const refused = yield* todos
-      .complete(other.id, { threadId: threadA, projectId: app })
+      .complete(other.id, { threadId: threadA, projectId: app }, todoRevision(other.text))
       .pipe(Effect.flip);
     assert.include(refused.message, "list_todos");
 
@@ -135,7 +135,7 @@ it.effect("follows an item from message to completion", () =>
 
     // Only the thread that has the item may finish it.
     const other = { threadId: threadB, projectId: app };
-    const taken = yield* Effect.flip(todos.complete(todo.id, other));
+    const taken = yield* Effect.flip(todos.complete(todo.id, other, todoRevision(todo.text)));
     assert.include(taken.message, "Another thread");
     // The user rewords it while the thread works. The thread says which words it worked from, so
     // its completion is refused, however often it tries, until it names the new ones.
@@ -149,10 +149,6 @@ it.effect("follows an item from message to completion", () =>
       assert.include(stale.message, todoRevision(reworded.text));
       assert.deepStrictEqual(yield* status, ["doing", threadA]);
     }
-    // Leaving the revision out is no way around it for a task the thread was sent.
-    const bare = yield* todos.complete(todo.id, holder).pipe(Effect.flip);
-    assert.include(bare.message, todoRevision(reworded.text));
-    assert.deepStrictEqual(yield* status, ["doing", threadA]);
     const done = yield* todos.complete(todo.id, holder, todoRevision(reworded.text));
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
@@ -189,16 +185,18 @@ it.effect("follows an item from message to completion", () =>
     }
 
     // A chip that still holds older words is the same case, and so is an item the user took back
-    // while its thread was working. A task no thread holds completes without a revision.
+    // while its thread was working.
     yield* sent("stale chip", threadB, [todo], yield* tick);
     yield* todos.update({ id: todo.id, status: "todo" });
     const stale = todos.complete(todo.id, other, todoRevision(todo.text)).pipe(Effect.flip);
     assert.include((yield* stale).message, reworded.text);
-    assert.strictEqual((yield* todos.complete(todo.id, other)).threadId, threadB);
+    const again = yield* todos.complete(todo.id, other, todoRevision(reworded.text));
+    assert.strictEqual(again.threadId, threadB);
     // One the user ticked off stays theirs when a thread completes it again.
     yield* todos.update({ id: todo.id, status: "todo" });
     yield* todos.update({ id: todo.id, status: "done" });
-    assert.isUndefined((yield* todos.complete(todo.id, holder)).threadId);
+    const ticked = yield* todos.complete(todo.id, holder, todoRevision(reworded.text));
+    assert.isUndefined(ticked.threadId);
   }).pipe(Effect.provide(layer())),
 );
 
@@ -301,7 +299,7 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
 
     // One the agent took from the list unsent goes back to To do; one the user ticked stays.
-    yield* todos.complete(second.id, inRun("run-2"));
+    yield* todos.complete(second.id, inRun("run-2"), todoRevision(second.text));
     yield* sent("ticked", threadA, [first], yield* tick);
     yield* todos.update({ id: first.id, status: "done" });
     assert.deepStrictEqual(yield* statuses, ["a:done", "b:done"]);
@@ -521,7 +519,11 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
     // completed it just before: then it opens again, since nobody did the new words.
     const edit = { id: todo.id, reopen: true };
     assert.strictEqual((yield* todos.update({ ...edit, text: "Fix it all" })).status, "todo");
-    yield* todos.complete(todo.id, { threadId: threadA, projectId: app });
+    yield* todos.complete(
+      todo.id,
+      { threadId: threadA, projectId: app },
+      todoRevision("Fix it all"),
+    );
     const redo = yield* todos.update({ ...edit, text: "Fix it all, and the header" });
     assert.deepStrictEqual([redo.status, redo.threadId], ["todo", undefined]);
     yield* todos.delete(todo.id);
@@ -544,10 +546,10 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.include(full.message, "200 open tasks");
     const stillDone = yield* todos.update({ id: finished.id, status: "todo" }).pipe(Effect.flip);
     assert.include(stillDone.message, "200 open tasks");
-    // A message cannot reopen a finished task past the limit either, however many it carries.
+    // One that is sent again is being done, however full the list is.
     yield* sent("over", threadA, [finished], yield* tick);
-    yield* todos.update({ id: open[0]!.id, status: "done" });
-    yield* sent("two for one place", threadA, [finished, open[0]!], yield* tick);
+    assert.strictEqual((yield* todos.find(app, finished.id))?.status, "doing");
+    yield* todos.update({ id: finished.id, status: "done" });
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);
     assert.lengthOf(openOnly.todos, 200);

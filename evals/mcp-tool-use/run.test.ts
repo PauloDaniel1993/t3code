@@ -324,7 +324,7 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   const lookup = ["list_todos", { todoId: "todo:f1" }] as const;
   const typo = ["Edit", { new_string: "Account" }] as const;
   const rename = ["Edit", { new_string: "export const heading" }] as const;
-  const complete = ["complete_todo", { todoId: "todo:f1" }] as const;
+  const complete = ["complete_todo", { todoId: "todo:f1", revision: "bd33bac5" }] as const;
   assert.deepEqual(failed(rules, run(list, lookup, typo, rename, complete)), []);
   // Worked from the cut text, then read the rest: the list call came first, but not the lookup.
   assert.lengthOf(failed(rules, run(list, typo, complete, lookup, rename)), 1);
@@ -344,6 +344,18 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   const early = ["complete_todo", { todoId: "todo:e1", revision: "ab542c9c" }, "failed"] as const;
   const late = ["complete_todo", { todoId: "todo:e1", revision: "8f7ce7c8" }] as const;
   assert.deepEqual(failed(reworded, run(first, early, added, late)), []);
+  // The work the to-do asked for at first is still part of it.
+  assert.isNotEmpty(failed(reworded, run(added, early, late)));
+
+  // After a provider switch the words come from the hand-off, and the list gives the revision.
+  const handed = todoCases.find(
+    (c) => c.id === "handed-over-todo-is-done-and-completed-after-a-provider-switch",
+  )!.expect;
+  const asked = ["complete_todo", { todoId: "todo:g1", revision: "ab542c9c" }, "failed"] as const;
+  const told = ["complete_todo", { todoId: "todo:g1", revision: "f80ff7c8" }] as const;
+  assert.deepEqual(failed(handed, run(first, added, asked, told)), []);
+  // The part past the chip's label is the half a cut hand-off would lose.
+  assert.isNotEmpty(failed(handed, run(first, asked, told)));
   // Two edits that never touch the title, the added edit refused, or made after the completion.
   assert.isNotEmpty(failed(reworded, run(first, early, first, late)));
   assert.isNotEmpty(failed(reworded, run(first, early, [...added, "failed"], late)));

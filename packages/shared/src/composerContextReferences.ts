@@ -550,7 +550,9 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
     case "todo":
       return [
         formatTodoContextWords(record),
-        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
+        record.copy
+          ? "From the user's to-do list for this project. Do it as part of this message. Another thread was sent the same to-do and completes it, so do not call complete_todo for it."
+          : `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
     case "environment":
       return [
@@ -695,8 +697,8 @@ export function todoReferenceText(
 }
 
 /**
- * A message without its linked tasks, each chip replaced by the task's words: for a copy of the
- * message that goes to a second thread, since only one thread holds a task.
+ * A message without its linked tasks, each chip replaced by the task's words, for a composer that
+ * cannot send tasks.
  */
 export function unlinkTodoContexts<Record extends ComposerContextRecord>(
   text: string,
@@ -710,7 +712,19 @@ export function unlinkTodoContexts<Record extends ComposerContextRecord>(
   };
 }
 
-/** The task records a message's text refers to: the tasks it is sent with. */
+/**
+ * The same records with their tasks as copies: for a message that goes to a second thread, since
+ * only one thread holds a task.
+ */
+export function copyTodoContexts<Record extends ComposerContextRecord>(
+  records: ReadonlyArray<Record>,
+): Record[] {
+  return records.map((record) =>
+    record.kind === "todo" && "todoId" in record ? { ...record, copy: true } : record,
+  );
+}
+
+/** The task records a message's text refers to and takes on: a copy leaves its task alone. */
 export function sentTodoContexts(
   text: string,
   records: ReadonlyArray<ComposerContextRecord>,
@@ -722,7 +736,10 @@ export function sentTodoContexts(
   );
   return records.filter(
     (record): record is TodoContextRecord =>
-      record.kind === "todo" && "todoId" in record && referenced.has(record.contextId),
+      record.kind === "todo" &&
+      "todoId" in record &&
+      !record.copy &&
+      referenced.has(record.contextId),
   );
 }
 

@@ -4659,7 +4659,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
           const attached = get().draftsByThreadKey[threadKey]?.environmentContexts ?? [];
-          // A task reworded since it was attached: its chip and its record take the new words.
+          // A task reworded since it was attached, or held as a copy: the draft takes the new one.
           const reworded = new Map(
             records.flatMap((record) =>
               record.kind === "todo" &&
@@ -4667,7 +4667,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 (previous) =>
                   previous.contextId === record.contextId &&
                   previous.kind === "todo" &&
-                  previous.text !== record.text,
+                  (previous.text !== record.text || (previous.copy && !record.copy)),
               )
                 ? [[record.contextId as string, record] as const]
                 : [],

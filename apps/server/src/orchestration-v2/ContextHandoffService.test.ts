@@ -18,7 +18,6 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { todoRevision } from "@t3tools/contracts/todo";
 import {
   formatComposerContextReference,
   todoContextRecord,
@@ -424,7 +423,8 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         }),
         yield* service.prepareLegacyImport({ ...route, threadId: commented.threadId, items }),
       ];
-      for (const [index, handoff] of handoffs.entries()) {
+      // No history says how to complete the task: the list answers that when it is asked.
+      for (const handoff of handoffs) {
         const message = handoff.history?.messages[0];
         assert.equal(message?.text, commented.text);
         assert.equal(
@@ -459,12 +459,6 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
             "todoId: todo:export",
             "text:",
             `  ${words}`,
-            // Only the same thread, after a provider switch, is told how to complete it.
-            ...(index === 0
-              ? [
-                  `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo({"todoId":"todo:export","revision":"${todoRevision(words)}"}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
-                ]
-              : []),
           ].join("\n"),
         );
         const excerpts = message?.attachedExcerpts ?? "";

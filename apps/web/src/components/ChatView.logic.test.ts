@@ -1,12 +1,7 @@
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
-import {
-  multipleModelMessage,
-  multipleModelRetryIdentity,
-  rewindToMessage,
-  withoutTaskLinks,
-} from "./chat/chatViewSend";
+import { rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
   attachmentContextRecord,
@@ -22,9 +17,7 @@ import {
 } from "../lib/composerContextRecords";
 import {
   environmentContextRecord,
-  formatComposerContextReference,
   threadContextRecord,
-  todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import {
   createLocalDispatchSnapshot,
@@ -65,7 +58,6 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-  TodoId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
@@ -1475,29 +1467,6 @@ describe("snapshotComposerSend", () => {
     const reference = formatInlineContextReference(responseContextReference(replyTo));
     const snapshot = snapshotComposerSend({ ...contents(`${reference} ${fragment}`), replyTo });
     expect(snapshot.draftText).toBe(fragment);
-  });
-
-  it("links a task to the first model's thread only, and not again when a failed model is retried", () => {
-    const record = todoContextRecord({
-      id: TodoId.make("todo:1"),
-      projectId: ProjectId.make("project-1"),
-      text: "Fix the sidebar",
-    });
-    const text = `Do ${formatComposerContextReference(record)} now`;
-    const context = { version: 1 as const, records: [record] };
-    expect(multipleModelMessage(text, context, true)).toEqual({ text, context });
-    expect(multipleModelMessage(text, context, false)).toEqual({ text: "Do Fix the sidebar now" });
-
-    const sent = snapshotComposerSend({ ...contents(text), environmentContexts: [record] });
-    const restored = withoutTaskLinks(sent);
-    expect(restored).toMatchObject({
-      draftText: "Do Fix the sidebar now",
-      environmentContexts: [],
-    });
-    // The retry is still known as the same message, so a start that may have happened is not repeated.
-    expect(multipleModelRetryIdentity(restored.draftText, undefined)).toEqual(
-      multipleModelRetryIdentity(text, context),
-    );
   });
 });
 
