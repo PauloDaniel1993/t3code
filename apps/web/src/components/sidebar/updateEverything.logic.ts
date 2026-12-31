@@ -2,6 +2,7 @@ import {
   machineUnavailableReason,
   managedMachineUpdateDenial,
   serverUpdateSkipReason,
+  supportsServerUpdate,
   UPDATE_ON_THAT_MACHINE,
   type UpdatableMachine,
 } from "@t3tools/client-runtime/update-servers";
@@ -99,10 +100,13 @@ export function collectServerUpdateTargets(
   readonly skipped: SkippedMachine[];
   /** A server refused this release itself, so nothing else tells the user it is behind. */
   readonly hasRefusal: boolean;
+  /** A connected server is behind and only someone on that machine can update it. */
+  readonly needsManualUpdate: boolean;
 } {
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
   let hasRefusal = false;
+  let needsManualUpdate = false;
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
@@ -118,6 +122,14 @@ export function collectServerUpdateTargets(
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     if (config === null || selfUpdate === null || reason !== null) {
       skip(reason ?? resolve(msg("not connected")));
+      if (
+        config !== null &&
+        !supportsServerUpdate(config.environment.capabilities) &&
+        machineUnavailableReason(machine, resolve) === null &&
+        managedMachineUpdateDenial(config, targetVersion, resolve) === undefined
+      ) {
+        needsManualUpdate = true;
+      }
       continue;
     }
     const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
@@ -146,7 +158,7 @@ export function collectServerUpdateTargets(
     };
     targets.push(target);
   }
-  return { targets, skipped, hasRefusal };
+  return { targets, skipped, hasRefusal, needsManualUpdate };
 }
 
 /** The latest release on the track a fleet switches to, as npm reports it. */

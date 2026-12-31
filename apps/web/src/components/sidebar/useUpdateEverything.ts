@@ -107,8 +107,13 @@ export function useUpdateEverything(
     targets: servers,
     skipped,
     hasRefusal,
+    needsManualUpdate,
   } = channelSwitch
-    ? { ...collectChannelSwitchTargets(machines, channelSwitch, resolve), hasRefusal: false }
+    ? {
+        ...collectChannelSwitchTargets(machines, channelSwitch, resolve),
+        hasRefusal: false,
+        needsManualUpdate: false,
+      }
     : collectServerUpdateTargets(machines, targetVersion, resolve);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
@@ -135,7 +140,7 @@ export function useUpdateEverything(
 
   return {
     hasUpdates: servers.length > 0 || providers.machines.length > 0,
-    hasRefusedServer: hasRefusal,
+    hasBlockedServer: hasRefusal || needsManualUpdate,
     machines,
     ...view,
     restarts,

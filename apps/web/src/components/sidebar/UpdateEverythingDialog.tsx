@@ -62,6 +62,8 @@ interface UpdateEverythingDialogProps {
   readonly busy?: boolean;
   /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
+  /** Machines are behind and none can update from here, so the reasons are the content. */
+  readonly blockedOnly?: boolean;
 }
 
 type UpdateEverythingDialogContentProps = Omit<
@@ -112,6 +114,7 @@ function UpdateEverythingDialogContent({
   disabledReason = null,
   busy = false,
   checking = false,
+  blockedOnly = false,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
   const m = useMessages();
@@ -147,9 +150,11 @@ function UpdateEverythingDialogContent({
             (updating.length === 0
               ? checking
                 ? gt`Checking for updates…`
-                : skipped.length > 0
-                  ? gt`Nothing to update`
-                  : gt`Up to date`
+                : blockedOnly
+                  ? gt`Update available`
+                  : skipped.length > 0
+                    ? gt`Nothing to update`
+                    : gt`Up to date`
               : gt`${plural(
                   { count: updating.length },
                   {
@@ -257,7 +262,7 @@ function UpdateEverythingDialogContent({
               </div>
             ) : null}
             {skipped.length > 0 ? (
-              <Collapsible>
+              <Collapsible defaultOpen={blockedOnly}>
                 <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">
                   <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
                   {gt`${plural(
