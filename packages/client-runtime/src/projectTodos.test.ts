@@ -39,14 +39,18 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   const finished = todoSections({ todos: open, completedCount: 151 }, shown, [doing]);
   expect(finished.doing.rows).toEqual([doing]);
   expect(finished.doing.held).toEqual(new Set([doing.id]));
-  // It is counted there only, although the closed section's rows are not sent.
-  expect([finished.doing.count, finished.done.count]).toEqual([1, 150]);
+  // It is counted once, where it is now, although the closed section's rows are not sent.
+  expect([finished.doing.count, finished.done.count]).toEqual([0, 151]);
+  // One deleted elsewhere during its edit is counted nowhere.
+  const deleted = todoSections({ todos: open, completedCount: 150 }, shown, [doing]);
+  expect(deleted.doing.rows).toEqual([doing]);
+  expect([deleted.doing.count, deleted.done.count]).toEqual([0, 150]);
   // While the list still sends it, the live row is used, in the section the edit began in.
   const live = { ...doing, text: "reworded", status: "done" as const };
   const moved = todoSections({ todos: [live], completedCount: 1 }, shown, [doing]);
   expect(moved.doing.rows).toEqual([live]);
-  // It is counted there only, not in Complete as well.
-  expect(moved.done).toEqual({ rows: [], count: 0, more: 0, held: new Set() });
+  // It is counted in Complete only.
+  expect([moved.doing.count, moved.done.count]).toEqual([0, 1]);
 
   // Two rows are being edited, and a new task pushes the last one off the first page.
   const [first, last] = [open[0]!, open[TODO_PAGE - 1]!];

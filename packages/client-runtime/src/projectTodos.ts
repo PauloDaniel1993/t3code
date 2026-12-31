@@ -43,7 +43,8 @@ export interface TodoSection {
 /**
  * The list as its three sections show it, a page at a time. `editing` holds the rows being
  * reworded, as they were when each edit began: such a row stays on screen where it was opened
- * until its edit ends, even if the task has moved, left the page or is no longer sent.
+ * until its edit ends, even if the task has moved, left the page or is no longer sent. It is
+ * extra there: every count is the list's own, so a task is counted once, where it is now.
  */
 export function todoSections(
   list: TodoListResult,
@@ -68,31 +69,25 @@ export function todoSections(
     const rows = all.filter((todo, index) => index < shown.open || opened.has(todo.id));
     return {
       rows,
-      count: all.length,
-      more: Math.max(0, Math.min(TODO_PAGE, all.length - shown.open)),
+      count: settled?.[status].count ?? all.length,
+      more: settled?.[status].more ?? Math.max(0, Math.min(TODO_PAGE, all.length - shown.open)),
       held: held(status, rows),
     };
   };
   const done = inSection("done");
-  // A task completed during its edit is counted where the edit holds it, not here as well. Open
-  // tasks are always sent, so one that is no longer sent was completed too, or deleted: the
-  // count cannot tell those apart, and is one short for a deleted one until its edit ends.
-  const heldOpen = editing.filter(
-    (todo) =>
-      todo.status !== "done" &&
-      !list.todos.some((row) => row.id === todo.id && row.status !== "done"),
-  ).length;
-  const completed = list.completedCount - heldOpen;
+  const completed = list.completedCount;
   return {
     todo: open("todo"),
     doing: open("doing"),
     done: {
       rows: done,
-      count: Math.max(completed, done.length),
-      more: Math.max(
-        0,
-        Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.completed),
-      ),
+      count: settled?.done.count ?? Math.max(completed, done.length),
+      more:
+        settled?.done.more ??
+        Math.max(
+          0,
+          Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.completed),
+        ),
       held: held("done", done),
     },
   };

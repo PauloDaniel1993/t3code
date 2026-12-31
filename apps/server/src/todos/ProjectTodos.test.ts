@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
@@ -58,18 +58,24 @@ const message = (
 });
 const sent = (...input: Parameters<typeof message>) => handle(message(...input));
 
-const discardedRun = (messageId: string, occurredAt: DateTime.Utc, status = "cancelled") => ({
+const discardedRun = (
+  messageId: string,
+  occurredAt: DateTime.Utc,
+  status = "cancelled",
+  runId = "run-1",
+) => ({
   type: "run.updated",
   threadId: threadA,
   occurredAt,
-  payload: { id: "run-1", userMessageId: MessageId.make(messageId), status, startedAt: null },
+  payload: { id: runId, userMessageId: MessageId.make(messageId), status, startedAt: null },
 });
 const discarded = (
   messageId: string,
   occurredAt: DateTime.Utc,
   asked = threads,
   status = "cancelled",
-) => handle(discardedRun(messageId, occurredAt, status), asked);
+  runId?: string,
+) => handle(discardedRun(messageId, occurredAt, status, runId), asked);
 
 const tick = TestClock.adjust("1 second").pipe(Effect.andThen(DateTime.now));
 
@@ -239,18 +245,55 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     yield* discarded("steered", yield* tick, turn, "rolled_back");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
 
-    // A task the turn had already finished goes back too: the rewind takes the turn back.
+    // A task the turn's agent had already finished goes back too: the rewind takes the turn back.
     yield* sent("finished turn", threadA, [first], yield* tick);
-    const holder = { threadId: threadA, projectId: app };
-    yield* todos.complete(first.id, holder, todoRevision(first.text));
+    const inRun = (runId: string) => ({
+      threadId: threadA,
+      projectId: app,
+      runId: RunId.make(runId),
+    });
+    yield* todos.complete(first.id, inRun("run-1"), todoRevision(first.text));
     assert.deepStrictEqual(yield* statuses, ["a:done", "b:todo"]);
     yield* discarded("finished turn", yield* tick, threads, "rolled_back");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // One a later turn finished goes back to the message that sent it when only that later turn
+    // is rewound, and to To do once its own turn is.
+    const rewind = (messageId: string, runId: string) =>
+      Effect.flatMap(tick, (at) => discarded(messageId, at, threads, "rolled_back", runId));
+    yield* sent("first turn", threadA, [first], yield* tick);
+    yield* todos.complete(first.id, inRun("run-2"), todoRevision(first.text));
+    yield* rewind("second turn", "run-2");
+    assert.deepStrictEqual(yield* statuses, ["a:doing", "b:todo"]);
+    assert.strictEqual((yield* todos.find(app, first.id))?.threadId, threadA);
+    yield* rewind("first turn", "run-1");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // The two turns' rewinds may be heard in either order.
+    yield* sent("first turn again", threadA, [first], yield* tick);
+    yield* todos.complete(first.id, inRun("run-2"), todoRevision(first.text));
+    yield* rewind("first turn again", "run-1");
+    yield* rewind("second turn", "run-2");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // One the agent took from the list unsent goes back to To do; one the user ticked stays.
+    yield* todos.complete(second.id, inRun("run-2"));
+    yield* sent("ticked", threadA, [first], yield* tick);
+    yield* todos.update({ id: first.id, status: "done" });
+    assert.deepStrictEqual(yield* statuses, ["a:done", "b:done"]);
+    yield* rewind("ticked", "run-2");
+    assert.deepStrictEqual(yield* statuses, ["a:done", "b:todo"]);
+    assert.strictEqual((yield* todos.find(app, second.id))?.threadId, undefined);
 
     // A message whose provider never started was read by no agent either.
     yield* sent("never started", threadA, [first], yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:doing", "b:todo"]);
     yield* discarded("never started", yield* tick, threads, "failed");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
+    // Nor was one the user stopped while its run was still being set up.
+    yield* sent("stopped early", threadA, [first], yield* tick);
+    yield* discarded("stopped early", yield* tick, threads, "interrupted");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
   }).pipe(Effect.provide(layer())),
 );

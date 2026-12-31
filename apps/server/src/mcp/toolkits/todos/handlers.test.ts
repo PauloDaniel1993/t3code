@@ -94,18 +94,27 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     expect(yield* call("delete_todo", { todoId: id })).toEqual({ id });
     expect((yield* todos.list({ projectId: own })).todos).toEqual([]);
 
-    // A long list costs its caller a bounded amount of context: its long texts are cut there,
-    // and one to-do is read in full by its id.
+    // A long list costs its caller a bounded amount of context: its texts are cut to an equal
+    // share of it, never inside a character, and one to-do is read in full by its id.
     const long = "word ".repeat(380).trim();
-    const longTodos = yield* Effect.forEach(Array.from({ length: 14 }), (_, index) =>
+    const longTodos = yield* Effect.forEach(Array.from({ length: 13 }), (_, index) =>
       todos.add({ projectId: own, text: `${index} ${long}` }),
     );
+    // Its two-unit characters start at odd offsets, so an even cut would fall inside one.
+    yield* todos.add({ projectId: own, text: `a${"👍".repeat(999)}` });
     const listed = (yield* call("list_todos", {})) as { todos: ReadonlyArray<{ text: string }> };
     expect(listed.todos).toHaveLength(14);
-    expect(listed.todos.every((todo) => /^\d+ word .*… \[cut\]$/.test(todo.text))).toBe(true);
-    expect(Math.max(...listed.todos.map((todo) => todo.text.length))).toBeLessThan(220);
+    expect(listed.todos.every((todo) => todo.text.endsWith("… [cut]"))).toBe(true);
+    expect(listed.todos.reduce((sum, todo) => sum + todo.text.length, 0)).toBeLessThan(24_200);
+    expect(listed.todos.every((todo) => todo.text.isWellFormed())).toBe(true);
     const whole = longTodos[3]!;
     expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({ todos: [whole] });
+    // By its id a completed one is read too, however many were completed after it.
+    yield* call("complete_todo", { todoId: whole.id });
+    expect(yield* call("list_todos", { todoId: whole.id })).toMatchObject({
+      todos: [{ id: whole.id, text: whole.text, status: "done" }],
+      completedCount: 1,
+    });
     expect(yield* call("list_todos", { todoId: foreign.id })).toMatchObject({
       code: "invalid_request",
     });

@@ -1,7 +1,10 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { TODO_PAGE, todoRefusal, todoSections } from "@t3tools/client-runtime/project-todos";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  type EnvironmentThreadShell,
+  threadFollowsConnection,
+} from "@t3tools/client-runtime/state/models";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -34,7 +37,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
@@ -87,16 +90,23 @@ const NO_TODOS = { todos: [], completedCount: 0 };
 
 /**
  * Unsaved work in the task lists, kept outside the components so it survives the card closing and
- * a row moving between sections: each field's text by its owner key, and each list's rows that
- * are being edited, as they were when the edit began. A save that lands after the card closed
- * and came back ends the edit in the card that is on screen now.
+ * a row moving between sections: each field's text and its save by its owner key, and each
+ * list's rows that are being edited, as they were when the edit began. A save that lands after
+ * the card closed and came back clears the field and ends the edit in the card on screen now.
  */
-const unsavedText = new Map<string, string>();
+const fieldAtom = Atom.family((_ownerKey: string) =>
+  Atom.make<{ readonly text: string | null; readonly saving: boolean }>({
+    text: null,
+    saving: false,
+  }).pipe(Atom.keepAlive),
+);
 const editingRowsAtom = Atom.family((_listKey: string) =>
   Atom.make<ReadonlyArray<Todo>>([]).pipe(Atom.keepAlive),
 );
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
+const selectShellIdle = (shell: EnvironmentThreadShell | null) =>
+  shell !== null && !threadFollowsConnection(shell) && shell.remoteWorking !== true;
 
 function useTodoCommands(environmentId: EnvironmentId) {
   const gt = useGT();
@@ -137,19 +147,19 @@ function TodoField(props: {
   action: ReactNode;
   actionLabel: string;
   onSubmit: (text: string) => Promise<boolean>;
-  /** The text was saved and nothing newer was typed since. */
+  /** The text was saved. */
   onSaved?: () => void;
   onCancel?: () => void;
 }) {
   const gt = useGT();
   const saved = props.initialText ?? "";
-  const [text, setText] = useState(() => unsavedText.get(props.ownerKey) ?? saved);
-  const change = (value: string) => {
-    if (value === saved) unsavedText.delete(props.ownerKey);
-    else unsavedText.set(props.ownerKey, value);
-    setText(value);
-  };
-  const [saving, setSaving] = useState(false);
+  const state = fieldAtom(props.ownerKey);
+  const field = useAtomValue(state);
+  const setField = useAtomSet(state);
+  const text = field.text ?? saved;
+  const { saving } = field;
+  const change = (value: string) =>
+    setField((current) => ({ ...current, text: value === saved ? null : value }));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const speech = useTextFieldSpeech({
     environmentId: props.environmentId,
@@ -163,16 +173,12 @@ function TodoField(props: {
   const submit = async (value: string) => {
     const trimmed = value.trim();
     if (trimmed.length === 0 || saving) return;
-    setSaving(true);
-    const kept = unsavedText.get(props.ownerKey);
+    setField((current) => ({ ...current, saving: true }));
     const submitted = await props.onSubmit(trimmed);
-    setSaving(false);
-    if (!submitted) return;
-    // The card closed and came back meanwhile, and its new field holds newer words: they stay.
-    if (unsavedText.get(props.ownerKey) !== kept) return;
-    unsavedText.delete(props.ownerKey);
-    setText("");
-    props.onSaved?.();
+    // The card may have closed and come back meanwhile: its new field was locked by the same
+    // save, and is cleared by it.
+    setField((current) => ({ text: submitted ? null : current.text, saving: false }));
+    if (submitted) props.onSaved?.();
   };
   const submitAfterDictation = () => speech.submitAfterDictation((value) => void submit(value));
   const onKeyDown = (event: KeyboardEvent) => {
@@ -189,7 +195,7 @@ function TodoField(props: {
   };
   const cancel = () => {
     speech.cancel();
-    unsavedText.delete(props.ownerKey);
+    setField((current) => ({ ...current, text: null }));
     props.onCancel?.();
   };
   return (
@@ -260,17 +266,20 @@ function TodoThreadLink(props: {
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props;
-  const title = useAtomValue(
-    environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
-    selectShellTitle,
-  );
+  const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+  const title = useAtomValue(shell, selectShellTitle);
+  const idle = useAtomValue(shell, selectShellIdle);
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
+  // The thread keeps a task it was sent until the task is completed or given back, so Doing
+  // alone does not say that its agent is at work now.
+  const note = props.holds && idle ? <span className="shrink-0">· {gt`Idle`}</span> : null;
   if (props.current) {
     return (
       <span className={className}>
         {icon}
         {gt`In this thread`}
+        {note}
       </span>
     );
   }
@@ -294,6 +303,7 @@ function TodoThreadLink(props: {
       <span className="min-w-0 truncate" dir={textDirection(title)}>
         {title}
       </span>
+      {note}
     </Link>
   );
 }
@@ -593,10 +603,12 @@ function TodoSectionHeader(props: {
   id: string;
   label: string;
   count: number;
+  /** Nothing to open: no task, and no row kept on screen for its edit. */
+  empty: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const empty = props.count === 0;
+  const { empty } = props;
   const className = cn(
     // The count sits under the Tasks count, which has a chevron to its right.
     "flex h-6 w-full items-center gap-1.5 rounded-md ps-2.5 pe-7.5 text-left text-2xs text-muted-foreground",
@@ -693,30 +705,6 @@ export function ThreadDetailsTodos(props: {
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
   const { composerTarget } = props;
-  // The draft's task chips and their words. One may arrive with old words at any time: restored
-  // from a stash, pasted, or taken back out of a sent message.
-  const chips = useComposerDraftStore((drafts) =>
-    (drafts.getComposerDraft(composerTarget)?.environmentContexts ?? [])
-      .flatMap((record) => (record.kind === "todo" ? [`${record.contextId}\n${record.text}`] : []))
-      .join("\n\n"),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the draft lives in a store outside React: a task reworded in the list, by anyone, must not be sent with the words its chip was given
-  useEffect(() => {
-    if (!live || chips === "") return;
-    const drafts = useComposerDraftStore.getState();
-    const held = new Set(
-      drafts
-        .getComposerDraft(composerTarget)
-        ?.environmentContexts.flatMap((record) =>
-          record.kind === "todo" ? [record.contextId] : [],
-        ),
-    );
-    // Adding a task the draft already holds changes nothing but its words.
-    drafts.addEnvironmentContexts(
-      composerTarget,
-      live.todos.map(todoContextRecord).filter((record) => held.has(record.contextId)),
-    );
-  }, [live, composerTarget, chips]);
   if (!list && error !== null) {
     return (
       <ThreadDetailsSection
@@ -835,7 +823,7 @@ export function ThreadDetailsTodos(props: {
             {gt`Could not load project tasks: ${{ error }}`}
           </p>
         ) : null}
-        {total === 0
+        {total === 0 && editing.length === 0
           ? null
           : SECTIONS.map(({ status, label }) => {
               const { count, more } = sections[status];
@@ -849,6 +837,7 @@ export function ThreadDetailsTodos(props: {
                     id={`${sectionId}-${status}`}
                     label={m(label)}
                     count={count}
+                    empty={count === 0 && sections[status].rows.length === 0}
                     expanded={open[status]}
                     onToggle={() => toggle(status)}
                   />

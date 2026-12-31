@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { TodoError } from "@t3tools/contracts/todo";
+import { sliceCodeUnits } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -22,16 +23,18 @@ const readCaller = Effect.gen(function* () {
     .getThreadShell(threadId)
     .pipe(Effect.mapError(() => invalid("Could not read this thread's project.")));
   if (thread === null) return yield* invalid("This thread no longer exists.");
-  return { threadId, projectId: thread.projectId };
+  return { threadId, projectId: thread.projectId, runId: thread.activeRunId };
 });
 
 const linkedCallers = { refused: "change this project's to-dos" } as const;
 
-/** A list's words may fill about 6,000 tokens of its caller's context; past that, long texts are cut. */
+/**
+ * The words of one list are held to about 6,000 tokens of its caller's context: past that, each
+ * text is cut to an equal share. A row's id, state and dates add about 50 tokens.
+ */
 const LIST_TEXT_BUDGET = 24_000;
-const CUT_TEXT_AT = 200;
-const cut = (text: string) =>
-  text.length > CUT_TEXT_AT ? `${text.slice(0, CUT_TEXT_AT).trimEnd()}… [cut]` : text;
+const cut = (text: string, at: number) =>
+  text.length > at ? `${sliceCodeUnits(text, at).trimEnd()}… [cut]` : text;
 
 export const layer = McpToolAccess.toLayer(TodosToolkit, {
   list_todos: McpToolAccess.reads(({ includeCompleted, todoId }) =>
@@ -39,18 +42,20 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
       const { projectId } = yield* readCaller;
       const todos = yield* ProjectTodos.ProjectTodos;
       const list = yield* todos
-        .list(includeCompleted || todoId ? { projectId } : { projectId, completedLimit: 0 })
+        .list(includeCompleted && !todoId ? { projectId } : { projectId, completedLimit: 0 })
         .pipe(Effect.mapError(toFailure));
       if (todoId !== undefined) {
-        const todo = list.todos.find((candidate) => candidate.id === todoId);
-        if (todo !== undefined) return { ...list, todos: [todo] };
-        return yield* invalid(
-          `No open or recently completed to-do of this project has the id ${todoId}.`,
-        );
+        const todo = yield* todos.find(projectId, todoId).pipe(Effect.mapError(toFailure));
+        if (todo !== null) return { ...list, todos: [todo] };
+        return yield* invalid(`This project has no to-do with the id ${todoId}.`);
       }
       const words = list.todos.reduce((sum, todo) => sum + todo.text.length, 0);
       if (words <= LIST_TEXT_BUDGET) return list;
-      return { ...list, todos: list.todos.map((todo) => ({ ...todo, text: cut(todo.text) })) };
+      const share = Math.floor(LIST_TEXT_BUDGET / list.todos.length);
+      return {
+        ...list,
+        todos: list.todos.map((todo) => ({ ...todo, text: cut(todo.text, share) })),
+      };
     }),
   ),
   add_todo: McpToolAccess.writes(

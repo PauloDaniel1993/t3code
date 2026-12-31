@@ -1,6 +1,7 @@
 import {
   type MessageId,
   type ProjectId,
+  type RunId,
   type ThreadId,
   TodoId,
 } from "@t3tools/contracts/baseSchemas";
@@ -37,6 +38,8 @@ const COMPLETED_SHOWN = 100;
 export interface TodoCaller {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
+  /** The run its agent is in: rewinding that run reopens what it completed. */
+  readonly runId?: RunId | null;
 }
 
 export interface TodoCarrier {
@@ -49,6 +52,8 @@ export class ProjectTodos extends Context.Service<
   {
     readonly list: (input: TodoListInput) => Effect.Effect<TodoListResult, TodoError>;
     readonly subscribeList: (input: TodoListInput) => Stream.Stream<TodoListResult, TodoError>;
+    /** One item of a project, however long ago it was completed. */
+    readonly find: (projectId: ProjectId, id: TodoId) => Effect.Effect<Todo | null, TodoError>;
     readonly add: (input: TodoAddInput) => Effect.Effect<Todo, TodoError>;
     /**
      * An agent passes itself as the caller, which keeps it out of every other project's list and
@@ -86,7 +91,8 @@ export class ProjectTodos extends Context.Service<
     }) => Effect.Effect<void, TodoError>;
     /**
      * The unfinished items a message holds in Doing, without those it `stillCarries`. With
-     * `undone`, for a turn that was rewound, also the ones finished since: the turn is taken back.
+     * `undone`, for a turn that was rewound, also the ones an agent finished since: that was in
+     * this turn or a later one, and a rewind takes those back too. One ticked by hand stays.
      */
     readonly heldByMessage: (
       messageId: MessageId,
@@ -104,6 +110,11 @@ export class ProjectTodos extends Context.Service<
       readonly at: DateTime.Utc;
       readonly undone?: boolean;
     }) => Effect.Effect<void, TodoError>;
+    /**
+     * Reopens what a rewound run's agent completed: back to Doing for an item a message holds,
+     * which the rewind then releases if that message is part of it, and otherwise to To do.
+     */
+    readonly reopenCompletedBy: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
      * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
      * or those of other projects when it moved to `stays`.
@@ -216,6 +227,18 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const find: ProjectTodos["Service"]["find"] = Effect.fn("ProjectTodos.find")(
+    function* (projectId, id) {
+      const rows = yield* sql`
+        SELECT ${columns} FROM project_todos WHERE todo_id = ${id} AND project_id = ${projectId}
+      `.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+      );
+      return rows[0] === undefined ? null : toTodo(rows[0]);
+    },
+  );
+
   const subscribeList: ProjectTodos["Service"]["subscribeList"] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
@@ -259,6 +282,13 @@ const make = Effect.gen(function* () {
     (SELECT COUNT(*) FROM project_todos AS open
       WHERE open.project_id = ${projectId} AND open.status IN ('todo', 'doing'))`;
   const tooManyOpen = `This project already has ${MAX_OPEN_TODOS} open tasks. Finish or delete one first.`;
+  /** A rewind reopens against the same limit as adding, so what it could not reopen is logged. */
+  const leftComplete = (kept: number) =>
+    kept > 0
+      ? Effect.logWarning("a rewound turn's finished to-dos stay complete: their list is full", {
+          kept,
+        })
+      : Effect.void;
 
   /** Why a write that names one item changed nothing: it is gone, or the write was refused. */
   const refused = Effect.fn("ProjectTodos.refused")(function* (
@@ -327,6 +357,8 @@ const make = Effect.gen(function* () {
             text = COALESCE(${text ?? null}, text),
             thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
             message_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE message_id END,
+            done_run_id = CASE WHEN ${next} IS NULL OR ${next} = status
+              THEN done_run_id ELSE NULL END,
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${next}, status)
@@ -388,6 +420,8 @@ const make = Effect.gen(function* () {
             UPDATE project_todos SET
               thread_id = CASE WHEN status = 'done' THEN thread_id
                 ELSE COALESCE(thread_id, ${caller.threadId}) END,
+              done_run_id = CASE WHEN status = 'done' THEN done_run_id
+                ELSE ${caller.runId ?? null} END,
               status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
               status = 'done'
             WHERE todo_id = ${id} AND ${allowed(caller)}
@@ -430,7 +464,8 @@ const make = Effect.gen(function* () {
   )(function* (messageId, stillCarries = [], undone = false) {
     const rows = yield* sql<{ id: TodoId }>`
       SELECT todo_id AS "id" FROM project_todos
-      WHERE message_id = ${messageId} AND status IN ('doing', ${undone ? "done" : "doing"})
+      WHERE message_id = ${messageId} AND (status = 'doing'
+        OR (${undone ? 1 : 0} = 1 AND status = 'done' AND done_run_id IS NOT NULL))
     `.pipe(
       Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
     );
@@ -441,23 +476,25 @@ const make = Effect.gen(function* () {
     "ProjectTodos.releaseMessage",
   )(function* ({ messageId, held, heirs, at, undone = false }) {
     const now = DateTime.formatIso(at);
-    yield* write(
+    const released = yield* write(
       "Could not release the message's tasks.",
       // One statement per item, so each reopened one counts against the limit for the next.
       Effect.forEach(held, (id) => {
         const heir = heirs.find((carrier) => carrier.todoIds.includes(id));
         const mine = sql`todo_id = ${id} AND message_id = ${messageId}
           AND (status = 'doing' OR (${undone ? 1 : 0} = 1 AND status = 'done'
+            AND done_run_id IS NOT NULL
             AND ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS}))`;
         return heir === undefined
           ? sql`
               UPDATE project_todos SET
-                status = 'todo', thread_id = NULL, message_id = NULL, status_at = ${now}
+                status = 'todo', thread_id = NULL, message_id = NULL, done_run_id = NULL,
+                status_at = ${now}
               WHERE ${mine} RETURNING ${columns}
             `
           : sql`
               UPDATE project_todos SET
-                message_id = ${heir.messageId}, status = 'doing',
+                message_id = ${heir.messageId}, status = 'doing', done_run_id = NULL,
                 status_at = CASE WHEN status = 'done' THEN ${now} ELSE status_at END
               WHERE ${mine} RETURNING ${columns}
             `;
@@ -466,6 +503,38 @@ const make = Effect.gen(function* () {
         sql.withTransaction,
       ),
     );
+    if (undone) yield* leftComplete(held.length - released.length);
+  });
+
+  const reopenCompletedBy: ProjectTodos["Service"]["reopenCompletedBy"] = Effect.fn(
+    "ProjectTodos.reopenCompletedBy",
+  )(function* (runId, at) {
+    const now = DateTime.formatIso(at);
+    const completed = yield* sql<{ id: TodoId }>`
+      SELECT todo_id AS "id" FROM project_todos WHERE done_run_id = ${runId} AND status = 'done'
+    `.pipe(
+      Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+    );
+    const reopened = yield* write(
+      "Could not reopen the rewound turn's tasks.",
+      // One statement per item, so each reopened one counts against the limit for the next.
+      Effect.forEach(
+        completed,
+        ({ id }) => sql`
+          UPDATE project_todos SET
+            status = CASE WHEN message_id IS NULL THEN 'todo' ELSE 'doing' END,
+            thread_id = CASE WHEN message_id IS NULL THEN NULL ELSE thread_id END,
+            done_run_id = NULL, status_at = ${now}
+          WHERE todo_id = ${id} AND done_run_id = ${runId} AND status = 'done'
+            AND ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS}
+          RETURNING ${columns}
+        `,
+      ).pipe(
+        Effect.map((rows) => rows.flat()),
+        sql.withTransaction,
+      ),
+    );
+    yield* leftComplete(completed.length - reopened.length);
   });
 
   const releaseThread: ProjectTodos["Service"]["releaseThread"] = Effect.fn(
@@ -494,6 +563,7 @@ const make = Effect.gen(function* () {
   return ProjectTodos.of({
     list,
     subscribeList,
+    find,
     add,
     update,
     delete: remove,
@@ -501,6 +571,7 @@ const make = Effect.gen(function* () {
     linkFromMessage,
     heldByMessage,
     releaseMessage,
+    reopenCompletedBy,
     releaseThread,
     heldThreads,
   });

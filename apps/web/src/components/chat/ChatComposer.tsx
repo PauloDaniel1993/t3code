@@ -419,6 +419,7 @@ import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
+import { useDraftTodoRefresh } from "./useDraftTodoRefresh";
 import {
   type LocalFilePathFallbackEntry,
   useComposerAttachmentIntake,
@@ -1969,6 +1970,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     removedQueuedAttachments: activeRemovedEditingQueuedAttachments,
     onRestoreQueuedAttachment: onRestoreEditingQueuedAttachment,
   });
+  useDraftTodoRefresh(environmentId, activeProjectId, composerDraftTarget);
 
   const answeringPendingQuestion = activePendingProgress !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shared prompt ref in step with the committed draft prompt for imperative handlers

@@ -22,6 +22,9 @@ import * as ProjectTodos from "./ProjectTodos.ts";
 
 export type FollowedEvent = OrchestrationV2DomainEvent | ApplicationProjectEvent;
 
+/** How a run that never started can end. */
+const NEVER_READ: ReadonlySet<string> = new Set(["cancelled", "failed", "interrupted"]);
+
 /**
  * The few events that move a to-do. This runs for every event, streaming replies included, so it
  * only reads fields.
@@ -31,12 +34,12 @@ const follows = (event: FollowedEvent): boolean => {
     case "message.updated":
       return event.payload.role === "user" && event.payload.context !== undefined;
     case "run.updated":
-      // A message no agent read: discarded while it waited, or its provider failed to start. One
-      // steered into a running turn instead is cancelled the same way, and its message is published
-      // again right after, which links it back. A rewound turn gives its items back too.
+      // A message no agent read: discarded while it waited, stopped before its provider started,
+      // or its provider failed to start. One steered into a running turn instead is cancelled the
+      // same way, and its message is published again right after, which links it back. A rewound
+      // turn gives its items back too.
       return (
-        ((event.payload.status === "cancelled" || event.payload.status === "failed") &&
-          event.payload.startedAt === null) ||
+        (NEVER_READ.has(event.payload.status) && event.payload.startedAt === null) ||
         event.payload.status === "rolled_back"
       );
     case "thread.deleted":
@@ -73,7 +76,7 @@ const todoIdsOf = (context: OrchestrationMessageContext | undefined): TodoId[] =
  * Returns a message's items to To do, unless another message of the thread that is running or
  * waiting carries one: that message takes it over, so the item stays in Doing until its last
  * carrier is gone. The carriers are read before anything is written, so a retry starts over.
- * `undone` is a rewound turn, whose finished items go back as well: its message is a draft again.
+ * `undone` is a rewound turn, whose items an agent finished go back as well.
  */
 const release = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
@@ -133,8 +136,10 @@ export const handle = Effect.fnUntraced(
       case "run.updated": {
         if (!follows(event)) return;
         const { id, status, userMessageId } = event.payload;
-        // A rewind undoes the whole turn, the messages steered into it included.
+        // A rewind undoes the whole turn: what its agent completed, whichever message holds
+        // that, and the messages steered into it.
         const undone = status === "rolled_back";
+        if (undone) yield* todos.reopenCompletedBy(id, event.occurredAt);
         const steered = undone ? yield* threads.runMessages(event.threadId, id) : [];
         for (const messageId of new Set([userMessageId, ...steered])) {
           yield* release(threads, event.threadId, messageId, event.occurredAt, { undone });
