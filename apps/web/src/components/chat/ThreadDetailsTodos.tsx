@@ -552,7 +552,7 @@ function TodoRow(props: {
           />
         ) : null}
       </div>
-      <div className="flex h-5 shrink-0 items-center opacity-0 group-focus-within/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+      <div className="flex h-5 shrink-0 items-center opacity-0 group-has-focus-visible/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
         {/* Says the row can be dragged; the whole row is the handle. */}
         <GripVerticalIcon
           aria-hidden

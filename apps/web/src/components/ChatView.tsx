@@ -342,6 +342,7 @@ import {
 } from "../sidebarPendingFileDropStore";
 import {
   composerDraftHasNonPromptContent,
+  composerDraftStaysOnMachine,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
@@ -1655,7 +1656,7 @@ export default function ChatView(props: ChatViewProps) {
   const composerHasAttachments = useComposerDraftStore((store) => {
     if (!canAutoBalanceDraft) return false;
     const draft = store.getComposerDraft(composerDraftTarget);
-    return (draft?.images.length ?? 0) > 0 || (draft?.files.length ?? 0) > 0;
+    return draft !== null && composerDraftStaysOnMachine(draft);
   });
   const automaticEnvironment = Boolean(
     clientSettingsHydrated &&

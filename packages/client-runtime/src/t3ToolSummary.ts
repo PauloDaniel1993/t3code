@@ -1771,52 +1771,6 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
-    case "update-todo": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Updated ${{ count }} project task`,
-                other: part`Updated ${{ count }} project tasks`,
-              },
-            )}`,
-          )
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Tried to update ${{ count }} project task`,
-                other: part`Tried to update ${{ count }} project tasks`,
-              },
-            )}`,
-          );
-      break;
-    }
-    case "delete-todo": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Deleted ${{ count }} project task`,
-                other: part`Deleted ${{ count }} project tasks`,
-              },
-            )}`,
-          )
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Tried to delete ${{ count }} project task`,
-                other: part`Tried to delete ${{ count }} project tasks`,
-              },
-            )}`,
-          );
-      break;
-    }
     case "theme-set": {
       const count = selected.length;
       label = done

@@ -91,12 +91,6 @@ it.effect("keeps each project's list apart, for clients, agents and dragged item
       .complete(other.id, { threadId: threadA, projectId: app })
       .pipe(Effect.flip);
     assert.include(refused.message, "list_todos");
-    // An agent edits and deletes only in its own project too.
-    const agent = { threadId: threadA, projectId: app };
-    const reworded = yield* todos.update({ id: other.id, text: "x" }, agent).pipe(Effect.flip);
-    assert.include(reworded.message, "list_todos");
-    const removed = yield* todos.delete(other.id, agent).pipe(Effect.flip);
-    assert.include(removed.message, "list_todos");
 
     // An item dropped into another project's thread stays where it was.
     yield* sent("m1", threadA, [other], yield* tick);
@@ -131,15 +125,10 @@ it.effect("follows an item from message to completion", () =>
     yield* discarded("follow-up", yield* tick);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
 
-    // Only the thread that has the item may finish, release or delete it.
+    // Only the thread that has the item may finish it.
     const other = { threadId: threadB, projectId: app };
-    for (const refused of [
-      todos.complete(todo.id, other),
-      todos.update({ id: todo.id, status: "todo" }, other),
-      todos.delete(todo.id, other),
-    ]) {
-      assert.include((yield* Effect.flip(refused)).message, "Another thread");
-    }
+    const taken = yield* Effect.flip(todos.complete(todo.id, other));
+    assert.include(taken.message, "Another thread");
     // The user rewords it while the thread works. The thread says which words it worked from, so
     // its completion is refused, however often it tries, until it names the new ones.
     const holder = { threadId: threadA, projectId: app };
@@ -222,6 +211,21 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     yield* discarded("queued", yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
 
+    // A setup that failed gave the item back. Trying it again reuses the run and publishes no
+    // message, so the run's waiting message takes the item again.
+    yield* sent("setup", threadA, [second], yield* tick);
+    yield* discarded("setup", yield* tick, threads, "failed");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+    const retried = {
+      ...threads,
+      runMessages: () =>
+        Effect.succeed([{ messageId: MessageId.make("setup"), todoIds: [second.id] }]),
+    };
+    yield* discarded("setup", yield* tick, retried, "preparing");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
+    yield* discarded("setup", yield* tick);
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
+
     // Steering cancels the queued run too, then publishes the message again in the same instant.
     yield* sent("steered", threadA, [second], yield* tick);
     const steeredAt = yield* tick;
@@ -240,7 +244,8 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     assert.deepStrictEqual(yield* statuses, ["a:doing", "b:doing"]);
     const turn = {
       ...threads,
-      runMessages: () => Effect.succeed([MessageId.make("into the turn")]),
+      runMessages: () =>
+        Effect.succeed([{ messageId: MessageId.make("into the turn"), todoIds: [first.id] }]),
     };
     yield* discarded("steered", yield* tick, turn, "rolled_back");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
@@ -348,6 +353,22 @@ it.effect("keeps an item with a thread while one of its messages carries it", ()
     yield* TodoThreadLinks.releaseGone(threads);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
     yield* TodoThreadLinks.releaseGone({ ...threads, projectOf: () => Effect.succeed(null) });
+    assert.deepStrictEqual(yield* status, ["todo", undefined]);
+
+    // A thread that continues on another machine only reads here, so it gives its items back.
+    yield* sent("fifth", threadA, [todo], yield* tick);
+    const renamed = {
+      type: "thread.metadata-updated",
+      threadId: threadA,
+      payload: { projectId: app },
+    };
+    yield* handle({ ...renamed, occurredAt: yield* tick });
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* handle({
+      ...renamed,
+      occurredAt: yield* tick,
+      payload: { projectId: app, handoff: { state: "departed" } },
+    });
     assert.deepStrictEqual(yield* status, ["todo", undefined]);
   }).pipe(Effect.provide(layer())),
 );
@@ -511,7 +532,7 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.strictEqual(openOnly.completedCount, 1);
     assert.lengthOf(openOnly.todos, 200);
     // The limit is per project.
-    yield* todos.add({ projectId: game, text: "Balance the dragon" });
+    const dragon = yield* todos.add({ projectId: game, text: "Balance the dragon" });
 
     yield* Effect.forEach(open.slice(1, 4), ({ id }) => todos.update({ id, status: "done" }));
     const page = yield* todos.list({ projectId: app, completedLimit: 2 });
@@ -519,6 +540,22 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.lengthOf(
       page.todos.filter((todo) => todo.status === "done"),
       2,
+    );
+    // Asked for by id, a task is answered however long ago it was finished. A deleted one and
+    // another project's are left out, which is how a client tells that they are gone.
+    const oldest = (yield* todos.list({ projectId: app })).todos.at(-1)!;
+    assert.notInclude(
+      page.todos.map((todo) => todo.id),
+      oldest.id,
+    );
+    yield* todos.delete(open[5]!.id);
+    const named = yield* todos.list({
+      projectId: app,
+      todoIds: [oldest.id, open[5]!.id, open[6]!.id, dragon.id],
+    });
+    assert.sameMembers(
+      named.todos.map((todo) => todo.id),
+      [oldest.id, open[6]!.id],
     );
     assert.strictEqual((yield* todos.update({ id: finished.id, status: "todo" })).status, "todo");
   }).pipe(Effect.provide(layer())),

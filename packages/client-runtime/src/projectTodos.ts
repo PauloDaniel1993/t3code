@@ -2,6 +2,7 @@ import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type Todo,
   TODO_COMPLETED_LIMIT_MAX,
+  type TodoListInput,
   type TodoListResult,
   type TodoStatus,
 } from "@t3tools/contracts/todo";
@@ -30,40 +31,56 @@ export function todoRefusal(
   return target.answeringQuestion ? "question" : null;
 }
 
-/**
- * The first of a message's tasks that its thread could not complete, by the list as it is now:
- * another thread is doing it, or it was deleted. `threadId` is the thread the message goes to,
- * null for one it starts. The list is only read for a message that carries a task, and a task
- * missing from it counts as deleted only when the list holds every completed task.
- */
-export function unsendableTodo(
-  sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
-  readList: () => TodoListResult | null,
-  threadId: ThreadId | null,
-): {
+/** Asks for a message's tasks alone, as they are now, however long ago each was completed. */
+export const sentTodosInput = (
+  projectId: ProjectId,
+  sent: ReadonlyArray<{ readonly todoId: Todo["id"] }>,
+): TodoListInput => ({
+  projectId,
+  todoIds: [...new Set(sent.map((record) => record.todoId))].sort(),
+});
+
+export interface UnsendableTodo {
   readonly reason: "other-thread" | "deleted";
   readonly text: string;
   /** The thread that is doing it. */
   readonly holder?: ThreadId;
-} | null {
-  const list = sent.length === 0 ? null : readList();
-  if (list === null) return null;
-  const whole = list.todos.filter((todo) => todo.status === "done").length >= list.completedCount;
-  for (const record of sent) {
-    const todo = list.todos.find((candidate) => candidate.id === record.todoId);
-    if (todo === undefined) {
-      if (whole) return { reason: "deleted", text: record.text };
-    } else if (
-      todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !== null
-    ) {
-      return {
-        reason: "other-thread",
-        text: todo.text,
-        ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
-      };
+}
+
+/**
+ * The first of a message's tasks that its thread could not complete: another thread is doing it,
+ * or it was deleted. `threadId` is null for a thread the message starts. `tasks` gives the tasks
+ * as they are now: nothing is asked for a message without one, and one whose tasks are not here
+ * yet waits for them. Tasks that cannot be read refuse nothing; the server still guards the link.
+ */
+export function unsendableTodo(
+  sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
+  threadId: ThreadId | null,
+  tasks: {
+    readonly read: () => TodoListResult | null;
+    readonly wait: () => Promise<TodoListResult | null>;
+  },
+): UnsendableTodo | null | Promise<UnsendableTodo | null> {
+  const judge = (list: TodoListResult | null): UnsendableTodo | null => {
+    for (const record of list === null ? [] : sent) {
+      const todo = list?.todos.find((candidate) => candidate.id === record.todoId);
+      if (todo === undefined) return { reason: "deleted", text: record.text };
+      if (
+        todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !==
+        null
+      ) {
+        return {
+          reason: "other-thread",
+          text: todo.text,
+          ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
+        };
+      }
     }
-  }
-  return null;
+    return null;
+  };
+  if (sent.length === 0) return null;
+  const now = tasks.read();
+  return now === null ? tasks.wait().then(judge) : judge(now);
 }
 
 /** The records of the tasks a draft holds, with the words those tasks have now. */

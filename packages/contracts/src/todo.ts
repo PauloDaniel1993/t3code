@@ -52,6 +52,8 @@ export const TodoListInput = Schema.Struct({
   completedLimit: Schema.optional(
     NonNegativeInt.check(Schema.isLessThanOrEqualTo(TODO_COMPLETED_LIMIT_MAX)),
   ),
+  /** Only these items, however long ago each was completed: one missing from the answer is gone. */
+  todoIds: Schema.optional(Schema.Array(TodoId).check(Schema.isMaxLength(200))),
 });
 export type TodoListInput = typeof TodoListInput.Type;
 

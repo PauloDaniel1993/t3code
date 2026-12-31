@@ -55,18 +55,8 @@ export class ProjectTodos extends Context.Service<
     /** One item of a project, however long ago it was completed. */
     readonly find: (projectId: ProjectId, id: TodoId) => Effect.Effect<Todo | null, TodoError>;
     readonly add: (input: TodoAddInput) => Effect.Effect<Todo, TodoError>;
-    /**
-     * An agent passes itself as the caller, which keeps it out of every other project's list and
-     * away from an item another thread is doing.
-     */
-    readonly update: (
-      input: TodoUpdateInput,
-      caller?: TodoCaller,
-    ) => Effect.Effect<Todo, TodoError>;
-    readonly delete: (
-      id: TodoId,
-      caller?: TodoCaller,
-    ) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
+    readonly update: (input: TodoUpdateInput) => Effect.Effect<Todo, TodoError>;
+    readonly delete: (id: TodoId) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
     /**
      * Marks an item of the caller's project as done, unless another thread is working on it. A
      * `revision` other than the item's is refused with the item's current words and revision:
@@ -203,15 +193,17 @@ const make = Effect.gen(function* () {
     const { projectId } = input;
     const completedShown = input.completedLimit ?? COMPLETED_SHOWN;
     return yield* Effect.gen(function* () {
+      const named = input.todoIds;
       const open = yield* sql`
         SELECT ${columns} FROM project_todos
-        WHERE project_id = ${projectId} AND status IN ('todo', 'doing')
+        WHERE project_id = ${projectId}
+          AND ${named === undefined ? sql`status IN ('todo', 'doing')` : sql`todo_id IN ${sql.in(named)}`}
         ORDER BY created_at DESC, rowid DESC
       `.pipe(Effect.flatMap(decodeRows));
       const completed = yield* sql`
         SELECT ${columns} FROM project_todos
         WHERE project_id = ${projectId} AND status = 'done'
-        ORDER BY status_at DESC, rowid DESC LIMIT ${completedShown}
+        ORDER BY status_at DESC, rowid DESC LIMIT ${named === undefined ? completedShown : 0}
       `.pipe(Effect.flatMap(decodeRows));
       const counted = yield* sql<{ count: number }>`
         SELECT COUNT(*) AS "count" FROM project_todos
@@ -325,30 +317,24 @@ const make = Effect.gen(function* () {
     return yield* one(added, id, tooManyOpen);
   });
 
-  /** What an agent may change: its project's items, except one another thread is doing. */
-  const allowed = (caller: TodoCaller | undefined) =>
-    caller === undefined
-      ? sql`1 = 1`
-      : sql`project_id = ${caller.projectId}
-          AND (status <> 'doing' OR thread_id = ${caller.threadId})`;
+  /** What an agent may complete: its project's items, except one another thread is doing. */
+  const allowed = (caller: TodoCaller) =>
+    sql`project_id = ${caller.projectId}
+      AND (status <> 'doing' OR thread_id = ${caller.threadId})`;
   const unknownTo = (id: TodoId) =>
     `This project has no to-do with id ${id}. Call list_todos for its current list.`;
   const heldElsewhere =
-    "Another thread is working on this to-do, so it is not yours to change or complete. Leave it, and tell the user if its work is done.";
-  /** Why an agent's write was refused, for a row that exists. */
-  const refusal =
-    (id: TodoId, caller: TodoCaller, otherwise = heldElsewhere) =>
-    (row: typeof Row.Type) =>
-      row.projectId !== caller.projectId
-        ? unknownTo(id)
-        : row.status === "doing" && row.threadId !== caller.threadId
-          ? heldElsewhere
-          : otherwise;
+    "Another thread is working on this to-do, so it is not yours to complete. Leave it, and tell the user if its work is done.";
+  /** Why an agent's completion was refused, for a row that exists. */
+  const refusal = (id: TodoId, caller: TodoCaller) => (row: typeof Row.Type) =>
+    row.projectId !== caller.projectId ? unknownTo(id) : heldElsewhere;
 
-  const update: ProjectTodos["Service"]["update"] = Effect.fn("ProjectTodos.update")(function* (
-    { id, text, status, reopen },
-    caller,
-  ) {
+  const update: ProjectTodos["Service"]["update"] = Effect.fn("ProjectTodos.update")(function* ({
+    id,
+    text,
+    status,
+    reopen,
+  }) {
     const now = yield* nowIso;
     // Decided in the write itself, from the row as it is then: a completion may land just before.
     const next = sql`COALESCE(${status ?? null},
@@ -366,36 +352,24 @@ const make = Effect.gen(function* () {
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${next}, status)
-          WHERE todo_id = ${id} AND ${allowed(caller)}
+          WHERE todo_id = ${id}
             AND (status <> 'done' OR COALESCE(${next}, 'done') = 'done'
               OR ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS})
           RETURNING ${columns}
         `,
       id,
     );
-    return (
-      updated[0] ??
-      (yield* refused(
-        id,
-        caller === undefined ? () => tooManyOpen : refusal(id, caller, tooManyOpen),
-        caller === undefined ? undefined : unknownTo(id),
-      ))
-    );
+    return updated[0] ?? (yield* refused(id, () => tooManyOpen));
   });
 
   const remove: ProjectTodos["Service"]["delete"] = Effect.fn("ProjectTodos.delete")(
-    function* (id, caller) {
+    function* (id) {
       const deleted = yield* write(
         "Could not delete the task.",
-        sql`
-          DELETE FROM project_todos WHERE todo_id = ${id} AND ${allowed(caller)}
-          RETURNING ${columns}
-        `,
+        sql`DELETE FROM project_todos WHERE todo_id = ${id} RETURNING ${columns}`,
         id,
       );
-      if (deleted.length > 0) return { id };
-      if (caller === undefined) return yield* one(deleted, id).pipe(Effect.as({ id }));
-      return yield* refused(id, refusal(id, caller), unknownTo(id));
+      return yield* one(deleted, id).pipe(Effect.as({ id }));
     },
   );
 

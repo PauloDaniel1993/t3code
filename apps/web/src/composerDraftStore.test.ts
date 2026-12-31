@@ -68,6 +68,7 @@ import { createMemoryStorage } from "./lib/storage";
 
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
+  composerDraftStaysOnMachine,
   subscribeComposerDraftModelReconciliation,
   deriveEffectiveComposerModelState,
   checkoutPullRequestUrlToLink,
@@ -997,6 +998,12 @@ describe("composerDraftStore environment contexts", () => {
     store.addEnvironmentContexts(threadRef, [reworded]);
     const refreshed = draftFor(threadId, TEST_ENVIRONMENT_ID);
     expect(refreshed?.environmentContexts).toEqual([vps, reworded]);
+    // A task is on its machine's list, so automatic routing must not move its draft away. A
+    // mentioned machine alone leaves the draft free to move.
+    expect([draft, refreshed].map((held) => composerDraftStaysOnMachine(held!))).toEqual([
+      false,
+      true,
+    ]);
     expect(refreshed?.prompt).toContain("[Fix the sidebar](");
     expect(refreshed?.prompt).not.toContain("[Fix it](");
     expect(restored?.environmentContexts).toEqual([vps]);

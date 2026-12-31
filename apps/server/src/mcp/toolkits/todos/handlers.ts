@@ -85,24 +85,4 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
       }),
     { linkedCallers },
   ),
-  update_todo: McpToolAccess.writes(
-    ({ todoId, text, status }) =>
-      Effect.gen(function* () {
-        const caller = yield* readCaller;
-        const todos = yield* ProjectTodos.ProjectTodos;
-        return yield* todos
-          .update({ id: todoId, text, status }, caller)
-          .pipe(Effect.mapError(toFailure));
-      }),
-    { linkedCallers },
-  ),
-  delete_todo: McpToolAccess.writes(
-    ({ todoId }) =>
-      Effect.gen(function* () {
-        const caller = yield* readCaller;
-        const todos = yield* ProjectTodos.ProjectTodos;
-        return yield* todos.delete(todoId, caller).pipe(Effect.mapError(toFailure));
-      }),
-    { linkedCallers },
-  ),
 });

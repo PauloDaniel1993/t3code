@@ -67,37 +67,4 @@ const CompleteTodoTool = Tool.make("complete_todo", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const UpdateTodoTool = Tool.make("update_todo", {
-  ...shared,
-  description:
-    "Reword a to-do of the user's Project tasks list, or move it back to To do, only when they ask.",
-  parameters: Schema.Struct({
-    todoId: TodoId,
-    text: Schema.optional(TodoText),
-    status: Schema.optional(Schema.Literal("todo")),
-  }),
-  success: Todo,
-})
-  .annotate(Tool.Title, "Update a project to-do")
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const DeleteTodoTool = Tool.make("delete_todo", {
-  ...shared,
-  description: "Delete a to-do from the user's Project tasks list, only when they ask.",
-  parameters: Schema.Struct({ todoId: TodoId }),
-  success: Schema.Struct({ id: TodoId }),
-})
-  .annotate(Tool.Title, "Delete a project to-do")
-  .annotate(Tool.Destructive, true)
-  .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-export const TodosToolkit = Toolkit.make(
-  ListTodosTool,
-  AddTodoTool,
-  CompleteTodoTool,
-  UpdateTodoTool,
-  DeleteTodoTool,
-);
+export const TodosToolkit = Toolkit.make(ListTodosTool, AddTodoTool, CompleteTodoTool);

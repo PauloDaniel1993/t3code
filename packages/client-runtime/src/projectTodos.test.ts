@@ -2,7 +2,13 @@ import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { Todo, TodoStatus } from "@t3tools/contracts/todo";
 import { expect, it } from "vite-plus/test";
 
-import { TODO_PAGE, todoRefusal, todoSections, unsendableTodo } from "./projectTodos.ts";
+import {
+  sentTodosInput,
+  TODO_PAGE,
+  todoRefusal,
+  todoSections,
+  unsendableTodo,
+} from "./projectTodos.ts";
 
 const app = ProjectId.make("project-app");
 const here = ThreadId.make("thread-a");
@@ -24,42 +30,59 @@ it("refuses a task from another project, held by another thread, or in an answer
   expect(todoRefusal(task("a", "todo"), { ...target, answeringQuestion: true })).toBe("question");
 });
 
-it("refuses to send a task another thread is doing, or one that was deleted", () => {
+it("refuses to send a task another thread is doing, or one that was deleted", async () => {
   const mine = task("a", "doing", here);
   const taken = task("b", "doing", ThreadId.make("thread-b"));
+  const old = task("c", "done");
   const chip = (todo: Todo) => ({ todoId: todo.id, text: `${todo.text} as sent` });
-  const list = { todos: [mine, taken, task("c", "done")], completedCount: 1 };
-  const read = () => list;
-  expect(unsendableTodo([chip(taken)], read, here)).toEqual({
+  // The message's tasks as they are now: one that is not among them is gone.
+  const known = (...todos: Todo[]) => ({
+    read: () => ({ todos, completedCount: 150 }),
+    wait: () => Promise.reject(new Error("waited for tasks that are here")),
+  });
+  expect(unsendableTodo([chip(taken)], here, known(taken))).toEqual({
     reason: "other-thread",
     text: "b",
     holder: taken.threadId,
   });
-  expect(unsendableTodo([chip(mine)], read, here)).toBeNull();
+  expect(unsendableTodo([chip(mine)], here, known(mine))).toBeNull();
   // A side chat is a thread of its own: it cannot take what the thread it left is doing.
-  expect(unsendableTodo([chip(mine)], read, null)).toMatchObject({
+  expect(unsendableTodo([chip(mine)], null, known(mine))).toMatchObject({
     reason: "other-thread",
     holder: here,
   });
-  // A finished task may be sent again, and a list that has not arrived refuses nothing.
-  expect(unsendableTodo([chip(list.todos[2]!)], read, here)).toBeNull();
-  expect(unsendableTodo([chip(taken)], () => null, here)).toBeNull();
-
+  // A finished task may be sent again, however many were finished after it.
+  expect(unsendableTodo([chip(old)], here, known(old))).toBeNull();
   const gone = chip(task("gone", "todo"));
-  expect(unsendableTodo([gone], read, here)).toEqual({ reason: "deleted", text: "gone as sent" });
-  // It may be an old finished task instead, when the list holds only the latest of those.
-  expect(unsendableTodo([gone], () => ({ ...list, completedCount: 2 }), here)).toBeNull();
+  expect(unsendableTodo([chip(old), gone], here, known(old))).toEqual({
+    reason: "deleted",
+    text: "gone as sent",
+  });
+  expect(sentTodosInput(app, [gone, chip(old), gone])).toEqual({
+    projectId: app,
+    todoIds: [old.id, gone.todoId],
+  });
 
-  // A message without a task never asks for the list: most sends are that message.
+  // Tasks that are not here yet, as in a draft restored a moment ago, are waited for.
+  const cold = (later: { todos: Todo[]; completedCount: number } | null) => ({
+    read: () => null,
+    wait: () => Promise.resolve(later),
+  });
+  expect(await unsendableTodo([gone], here, cold({ todos: [], completedCount: 0 }))).toEqual({
+    reason: "deleted",
+    text: "gone as sent",
+  });
   expect(
-    unsendableTodo(
-      [],
-      () => {
-        throw new Error("read the list for a message without a task");
-      },
-      here,
-    ),
+    await unsendableTodo([chip(mine)], here, cold({ todos: [mine], completedCount: 0 })),
   ).toBeNull();
+  // Tasks that cannot be read refuse nothing.
+  expect(await unsendableTodo([gone], here, cold(null))).toBeNull();
+
+  // A message without a task never asks for anything: most sends are that message.
+  const unasked = () => {
+    throw new Error("asked for the tasks of a message without one");
+  };
+  expect(unsendableTodo([], here, { read: unasked, wait: unasked })).toBeNull();
 });
 
 it("pages the sections and keeps a row being edited where it was opened", () => {

@@ -128,6 +128,7 @@ import { createDeferredStorage, createMemoryStorage, mergeTabRecord } from "./li
 import { getDefaultServerModel } from "./providerModels";
 import {
   replaceComposerContextReferences,
+  sentTodoContexts,
   toComposerContextId,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -581,6 +582,20 @@ export function composerDraftHasNonPromptContent(
     draft.threadContexts.length > 0 ||
     draft.environmentContexts.length > 0 ||
     draft.replyTo !== null
+  );
+}
+
+/**
+ * Whether a new-thread draft holds something that lives on its machine, so automatic routing
+ * leaves it there: an upload, or a task, which is on that machine's list of the project.
+ */
+export function composerDraftStaysOnMachine(
+  draft: Pick<ComposerThreadDraftState, "images" | "files" | "prompt" | "environmentContexts">,
+): boolean {
+  return (
+    draft.images.length > 0 ||
+    draft.files.length > 0 ||
+    sentTodoContexts(draft.prompt, draft.environmentContexts).length > 0
   );
 }
 

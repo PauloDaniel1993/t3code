@@ -94,28 +94,18 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     expect(added).toMatchObject({ projectId: own, status: "todo" });
     const id = (added as { id: typeof foreign.id }).id;
 
-    for (const refused of [
-      yield* call("complete_todo", { todoId: foreign.id }),
-      yield* call("update_todo", { todoId: foreign.id, text: "Mine now" }),
-      yield* call("delete_todo", { todoId: foreign.id }),
-    ]) {
-      expect(refused).toMatchObject({ code: "invalid_request" });
-    }
+    expect(yield* call("complete_todo", { todoId: foreign.id })).toMatchObject({
+      code: "invalid_request",
+    });
     expect((yield* todos.list({ projectId: foreign.projectId })).todos).toEqual([foreign]);
 
-    expect(yield* call("update_todo", { todoId: id, text: "Fix the sidebar width" })).toMatchObject(
-      { text: "Fix the sidebar width" },
-    );
     expect(yield* call("complete_todo", { todoId: id })).toMatchObject({ status: "done" });
     // Finished work is left out unless asked for, so a list does not spend context on it.
     expect(yield* call("list_todos", {})).toMatchObject({ todos: [], completedCount: 1 });
     expect(yield* call("list_todos", { includeCompleted: true })).toMatchObject({
       todos: [{ id, status: "done" }],
     });
-    expect(yield* call("update_todo", { todoId: id, status: "todo" })).toMatchObject({
-      status: "todo",
-    });
-    expect(yield* call("delete_todo", { todoId: id })).toEqual({ id });
+    yield* todos.delete(id);
     expect((yield* todos.list({ projectId: own })).todos).toEqual([]);
 
     // A long list costs its caller a bounded amount of context: its texts are cut to an equal
