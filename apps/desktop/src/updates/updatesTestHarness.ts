@@ -287,7 +287,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         ? "provider: github\nowner: PauloDaniel1993\nrepo: t3code"
         : undefined),
     "/missing/resources/package-type": options.packageType,
-    "/var/lib/dpkg/info/t3code.list": options.dpkgFileList,
+    [`/var/lib/dpkg/info/${options.localIdentity ? "t3code-v2-local" : "t3code"}.list`]:
+      options.dpkgFileList,
   };
   let previousInstallRecord = options.installRecord;
   const isInstallRecord = (path: string) =>

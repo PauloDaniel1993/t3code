@@ -37,4 +37,4 @@ Run your existing [Pi](https://pi.dev) (**0.84.3+**, Node.js **22.19+**) install
 
 Pi can run [multi-root threads](./project-settings.md#vs-code-workspace-files) whose
 available folders are all inside the primary folder. For folders outside it, use Codex, Claude or
-GitHub Copilot.
+GitHub Copilot from the ACP Registry.

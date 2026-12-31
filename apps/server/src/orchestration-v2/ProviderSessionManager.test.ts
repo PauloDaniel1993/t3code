@@ -3820,11 +3820,12 @@ it.effect(
 it.effect.each([
   { kind: "exclusive", capabilities: ExclusiveCapabilities, reopen: true },
   { kind: "shared", capabilities: CodexCapabilities, reopen: false },
-])("handles a workspace change for $kind sessions", ({ capabilities, reopen }) =>
+])("handles folder and cwd changes for $kind sessions", ({ capabilities, reopen }) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const fileSystem = yield* FileSystem.FileSystem;
     const cwd = yield* fileSystem.makeTempDirectoryScoped();
+    const extraFolder = yield* fileSystem.makeTempDirectoryScoped();
     yield* Effect.gen(function* () {
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -3840,7 +3841,22 @@ it.effect.each([
       });
       const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
       const original = yield* manager.open(input);
-      const moved = { ...input, runtimePolicy: { ...runtimePolicy, cwd } };
+      const withExtraFolder = {
+        ...input,
+        runtimePolicy: {
+          ...runtimePolicy,
+          workspace: {
+            folders: [{ name: "extra", path: extraFolder, isGitRepository: false }],
+            extraRoots: [extraFolder],
+          },
+        },
+      };
+      assert.strictEqual(yield* manager.open(withExtraFolder), original);
+      assert.equal((yield* Ref.get(state)).closeCount, 0);
+      const moved = {
+        ...withExtraFolder,
+        runtimePolicy: { ...withExtraFolder.runtimePolicy, cwd },
+      };
       const error = yield* manager
         .open({ ...moved, expectedDriver: ProviderDriverKind.make("antigravity") })
         .pipe(Effect.flip);
@@ -3865,7 +3881,16 @@ it.effect.each([
       assert.equal(replacement !== original, reopen);
       assert.equal(replacement.providerSession.cwd, reopen ? cwd : runtimePolicy.cwd);
       assert.strictEqual(yield* manager.open(moved), replacement);
-    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, capabilities })));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          capabilities,
+          hasPendingBackgroundWork: Effect.succeed(true),
+        }),
+      ),
+    );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

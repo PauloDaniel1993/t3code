@@ -40,7 +40,7 @@ export function NewThreadTaskAction({ threadRef }: { readonly threadRef: ScopedT
         ) : (
           <TooltipTrigger render={button} />
         )}
-        <TooltipPopup>
+        <TooltipPopup describesTrigger={problem === null}>
           {problem ?? (shortcut ? gt`New task (${{ shortcut }})` : gt`New task`)}
         </TooltipPopup>
       </Tooltip>

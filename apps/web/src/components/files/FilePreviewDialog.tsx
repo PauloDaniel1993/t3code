@@ -3,7 +3,6 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
-import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
@@ -23,7 +22,6 @@ import {
   useRightPanelStore,
 } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import {
   closeThreadOverlay,
   makeThreadOverlayAtom,
@@ -166,7 +164,6 @@ useRightPanelStore.subscribe((state, previous) => {
 
 export function FilePreviewDialogHost(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly panelOnThreadPage: boolean;
   readonly workspaceRoot: string | undefined;
   readonly workspace?: WorkspaceFileContext | undefined;
   readonly workspaceRequired?: boolean;
@@ -183,7 +180,6 @@ export function FilePreviewDialogHost(props: {
   const gt = useGT();
   const threadKey = scopedThreadKey(threadRef);
   const file = useThreadOverlay(filePreviewDialogAtom, threadKey);
-  const navigate = useNavigate();
   const open = file !== null && workspaceRoot !== undefined && projectName !== null;
   const [openedFile, setOpenedFile] = useState<{
     readonly revealRequestId: number;
@@ -242,9 +238,6 @@ export function FilePreviewDialogHost(props: {
     useRightPanelStore
       .getState()
       .openFile(threadRef, path, line, "kept", targetFolderPath, revealRequestId);
-    if (props.panelOnThreadPage) {
-      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
-    }
   };
   const openInPanel = () => {
     if (!file) return;

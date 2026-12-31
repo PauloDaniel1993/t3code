@@ -1,4 +1,5 @@
 import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
+import { WORKSPACE_FOLDER_ACCESS } from "@t3tools/provider-core/server/workspaceFolderAccess";
 
 export const CopilotProviderCapabilities = {
   sessions: {
@@ -96,5 +97,6 @@ export const CopilotProviderCapabilities = {
   },
   runtimePolicy: {
     enforcement: "native",
+    workspaceFolderAccess: WORKSPACE_FOLDER_ACCESS.githubCopilot,
   },
 } satisfies OrchestrationV2ProviderCapabilities;

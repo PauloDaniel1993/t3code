@@ -16,7 +16,7 @@ Pick **No project** (`mod+alt+n` on web or desktop). **Turn into project** keeps
 
 Choose **Move to project…** on an idle thread. The conversation and link follow you. Files stay behind. Moving to a VS Code workspace uses its folder list.
 If the move is refused because the last provider cannot access folders outside the primary folder, send
-a message with Codex or Claude and try again. [Moving between machines](./remote-access.md#continue-a-thread-on-another-machine) can transfer files too.
+a message with Codex, Claude or Copilot from the ACP Registry and try again. [Moving between machines](./remote-access.md#continue-a-thread-on-another-machine) can transfer files too.
 
 For a missing workspace, restore it and choose **Check again**, **Choose folder** for a worktree, or **Continue without project** for an empty folder. **Change project folder** affects every thread using that project folder.
 

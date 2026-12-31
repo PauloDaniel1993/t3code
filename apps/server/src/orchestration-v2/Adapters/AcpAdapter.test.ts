@@ -5749,6 +5749,40 @@ describe("AcpAdapter", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("relays MCP command servers from the latest runtime cwd", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("acp-mcp-cwd");
+      const threadId = ThreadId.make("thread-acp-mcp-cwd");
+      const fileSystem = yield* FileSystem.FileSystem;
+      const initialCwd = yield* fileSystem.makeTempDirectoryScoped();
+      const nextCwd = yield* fileSystem.makeTempDirectoryScoped();
+      const relayedCwds: Array<string> = [];
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("env-acp-mcp-cwd"),
+        threadId,
+        providerSessionId: "mcp-session-acp-mcp-cwd",
+        providerInstanceId: instanceId,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer cwd-token",
+        browserToolsAvailable: false,
+        relayCommands: (session, host) =>
+          Effect.sync(() => {
+            relayedCwds.push(host.cwd);
+            return session;
+          }),
+      });
+
+      const acp = yield* openAcpHarness({ instanceId, threadId, cwd: initialCwd });
+      assert.equal(relayedCwds.at(-1), initialCwd);
+      const { terminal } = yield* acp.thread.turn("Work in the relocated workspace", {
+        runtimePolicy: { cwd: nextCwd },
+      });
+      assert.equal(terminal.status, "completed");
+      assert.equal(acp.harness.session.providerSession.cwd, nextCwd);
+      assert.equal(relayedCwds.at(-1), nextCwd);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("looks up each stdio MCP command once per session open, not for terminal env", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("acp-mcp-paths");

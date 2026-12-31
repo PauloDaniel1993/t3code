@@ -27,7 +27,7 @@ T3 Code reads the file without modifying it. Open the project's **Workspace** se
   returns the project to its primary folder if no plain project already uses that folder.
 
 A thread keeps its folder list until moved to another workspace. Turns skip unavailable secondary
-folders and wait if the primary folder is missing. Codex, Claude and GitHub Copilot can also read
+folders and wait if the primary folder is missing. Codex, Claude and the ACP Registry version of GitHub Copilot can also read
 and edit available folders outside the primary folder. Other providers require all available
 folders to be inside it. See [multi-root threads](./thread-sidebar.md#threads-in-multi-root-projects).
 

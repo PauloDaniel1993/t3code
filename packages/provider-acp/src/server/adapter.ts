@@ -2986,16 +2986,19 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         // The workspace's own variables, such as the GitHub login for its repository, reach every
         // process the session starts: the agent, and the terminals it asks for.
         const workspaceEnvironment = ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy);
-        const sessionCwd = input.runtimePolicy.cwd ?? process.cwd();
-        const readSessionMcpContext = (threadId: ThreadId | null) =>
-          Object.keys(workspaceEnvironment).length === 0
-            ? readMcpContext(threadId, sessionCwd, workspaceEnvironment)
-            : readMcpContext(threadId, sessionCwd, workspaceEnvironment).pipe(
+        let latestRuntimePolicy = input.runtimePolicy;
+        const readSessionMcpContext = (threadId: ThreadId | null) => {
+          const cwd = latestRuntimePolicy.cwd ?? process.cwd();
+          const context = readMcpContext(threadId, cwd, workspaceEnvironment);
+          return Object.keys(workspaceEnvironment).length === 0
+            ? context
+            : context.pipe(
                 Effect.map((context): AcpMcpContext => ({
                   ...context,
                   processEnvironment: { ...context.processEnvironment, ...workspaceEnvironment },
                 })),
               );
+        };
         const readSessionTerminalEnvironment = (threadId: ThreadId | null) =>
           Object.keys(workspaceEnvironment).length === 0
             ? readTerminalEnvironment(threadId)
@@ -3176,7 +3179,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           });
         // Client terminals run with server privileges; apply turn policy and prior user approvals.
         const clientPolicyGrants = makeAcpClientPolicyGrants();
-        let latestRuntimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy = input.runtimePolicy;
         let installedRuntimePolicy = input.runtimePolicy;
         const workspaceScopeChanged = (
           previous: Pick<ProviderAdapter.ProviderAdapterRuntimePolicy, "cwd" | "workspace"> & {

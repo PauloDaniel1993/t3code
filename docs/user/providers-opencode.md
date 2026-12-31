@@ -22,4 +22,4 @@ Restart external servers yourself and refresh provider status after updates or c
 
 OpenCode 1.x and 2.x can run [multi-root threads](./project-settings.md#vs-code-workspace-files)
 whose available folders are all inside the primary folder. For folders outside it, use Codex, Claude
-or GitHub Copilot.
+or GitHub Copilot from the ACP Registry.

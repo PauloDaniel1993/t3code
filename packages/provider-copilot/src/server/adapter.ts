@@ -2309,7 +2309,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         const config: SessionConfig = {
           cwd: threadCwd,
           trusted: policy.runtimeMode === "full-access",
-          extraRoots: policy.workspace?.extraRoots ?? [],
+          extraRoots: ProviderAdapter.runtimeWorkspaceExtraRoots(policy),
           mcp,
           user: copilotUserSettings(
             yield* copilotCall("user.settings.get", () => client.settings()),
@@ -2485,7 +2485,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           const setMode = copilotCall("permissions.setMode", () =>
             session.setPermissionMode(requested, state.rules, {
               autoAcceptEdits: policy.runtimeMode === "auto-accept-edits",
-              extraRoots: policy.workspace?.extraRoots ?? [],
+              extraRoots: ProviderAdapter.runtimeWorkspaceExtraRoots(policy),
               attachmentsDir: host.paths.attachmentsDir,
             }),
           );

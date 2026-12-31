@@ -10,8 +10,8 @@ import { GitCommandError } from "@t3tools/contracts/git";
 import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
+  OrchestrationV2ThreadWorktree,
   type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadWorktree,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   StorageCleanupReportEntry,
@@ -59,6 +59,7 @@ import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointService.ts";
+import { PRIMARY_CHECKPOINT_PART_KEY } from "./orchestration-v2/CheckpointScopeParts.ts";
 import { providerThreadLogPath } from "./provider/EventNdjsonLogger.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
@@ -97,6 +98,12 @@ const decodeCleanupThread = Schema.decodeUnknownEffect(
 );
 const decodeCleanupSession = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderSessionJson),
+);
+const decodeCleanupWorktrees = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(OrchestrationV2ThreadWorktree)),
+);
+const encodeCleanupScopeIds = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 const decodeWorktreeLeftovers = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -3399,6 +3406,8 @@ const make = Effect.gen(function* () {
       deletedAt: string;
       worktreePath: string | null;
       workspaceRoot: string | null;
+      primaryCheckoutRoot: string | null;
+      worktrees: string | null;
       scopeId: string | null;
       cwd: string | null;
       repositoryScope: number | null;
@@ -3427,6 +3436,10 @@ const make = Effect.gen(function* () {
       SELECT t.thread_id AS "threadId", t.deleted_at AS "deletedAt",
         json_extract(t.payload_json, '$.lineage.parentThreadId') AS "parentThreadId",
         json_extract(t.payload_json, '$.worktreePath') AS "worktreePath",
+        CASE WHEN json_type(t.payload_json, '$.workspaceFolders[0].checkoutRoot') = 'text'
+          THEN json_extract(t.payload_json, '$.workspaceFolders[0].checkoutRoot')
+        END AS "primaryCheckoutRoot",
+        json_extract(t.payload_json, '$.worktrees') AS "worktrees",
         p.workspace_root AS "workspaceRoot", s.scope_id AS "scopeId",
         json_extract(s.payload_json, '$.cwd') AS cwd,
         json_type(s.payload_json, '$.repositoryPath') = 'text' AS "repositoryScope"
@@ -3437,14 +3450,6 @@ const make = Effect.gen(function* () {
       WHERE t.deleted_at IS NOT NULL
         -- One unreadable row must not fail the sweep for every other deleted thread.
         AND json_valid(t.payload_json)
-        -- A single repository listing cannot prove every checkpoint part was cleaned.
-        AND json_type(s.payload_json, '$.parts') IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_checkpoints c
-          WHERE c.scope_id = s.scope_id AND json_type(
-            CASE WHEN json_valid(c.payload_json) THEN c.payload_json END, '$.parts'
-          ) = 'array'
-        )
         AND t.thread_id NOT IN (
           SELECT thread_id FROM retained_checkpoint_threads WHERE thread_id IS NOT NULL
         )
@@ -3454,6 +3459,38 @@ const make = Effect.gen(function* () {
         )
     `.pipe(NodeSqliteClient.readOnly);
     const rows = yield* candidates;
+    if (rows.length === 0) return;
+    const scopeIdsJson = yield* encodeCleanupScopeIds(
+      rows.flatMap(({ scopeId }) => (scopeId === null ? [] : [scopeId])),
+    );
+    // The scope describes the latest plan; older checkpoints can name other checkouts.
+    const locations = yield* sql<{
+      scopeId: string;
+      partsType: string | null;
+      partType: string | null;
+      vcsType: string | null;
+      vcs: string | null;
+      partKey: string | null;
+      cwd: string | null;
+    }>`
+      WITH scope_ids AS MATERIALIZED (SELECT value FROM json_each(${scopeIdsJson})),
+      checkpoint_payloads AS (
+        SELECT scope_id, payload_json FROM orchestration_v2_projection_checkpoint_scopes
+        WHERE scope_id IN scope_ids AND json_valid(payload_json)
+        UNION ALL
+        SELECT scope_id, payload_json FROM orchestration_v2_projection_checkpoints
+        WHERE scope_id IN scope_ids AND json_valid(payload_json)
+      )
+      SELECT DISTINCT scope_id AS "scopeId", json_type(payload_json, '$.parts') AS "partsType",
+        part.type AS "partType",
+        CASE WHEN part.type = 'object' THEN json_type(part.value, '$.vcs') END AS "vcsType",
+        CASE WHEN part.type = 'object' THEN json_extract(part.value, '$.vcs') END AS vcs,
+        CASE WHEN part.type = 'object' THEN json_extract(part.value, '$.key') END AS "partKey",
+        CASE WHEN part.type = 'object' THEN json_extract(part.value, '$.cwd') END AS cwd
+      FROM checkpoint_payloads
+      LEFT JOIN json_each(payload_json, '$.parts') AS part
+    `.pipe(NodeSqliteClient.readOnly);
+    const locationsByScope = Map.groupBy(locations, (location) => location.scopeId);
     const deletedAt = new Map(rows.map((row) => [row.threadId, row.deletedAt]));
     const stillEligible = candidates.pipe(
       Effect.map((current) => {
@@ -3472,37 +3509,98 @@ const make = Effect.gen(function* () {
     const ownerByPrefix = new Map<string, Owner>();
     const ownerByScope = new Map<string, Owner>();
     const scopeIdByPrefix = new Map<string, string>();
-    const checkouts = new Map<string, Array<{ scopeId: string; removedWorktree: string | null }>>();
+    type PartCleanup = { scopeId: string; prefix: string };
+    type Checkout = { scopeId: string; removedWorktree: string | null; part?: PartCleanup };
+    const checkouts = new Map<string, Checkout[]>();
+    const addCheckout = (cwd: string, checkout: Checkout) => {
+      if (isWslSharePath(cwd)) return;
+      const key = path.resolve(cwd);
+      const entries = checkouts.get(key) ?? [];
+      entries.push(checkout);
+      checkouts.set(key, entries);
+      if (!targets.has(key)) targets.set(key, new Set());
+    };
+    const remainingParts = new Map<string, Set<PartCleanup>>();
+    const incompleteScopes = new Set<string>();
     const cleanedScopeIds = new Set<string>();
     for (const row of rows) {
       // Derive ownership from tombstones, never from absence in this database:
       // another T3 home can own refs in the same Git repository.
       const prefixes = [`refs/t3/checkpoints/${Base64Url.encode(row.threadId)}/turn/`];
-      if (row.scopeId !== null) {
-        prefixes.push(
-          (yield* checkpointRefForScopeOrdinal({
-            scopeId: CheckpointScopeId.make(row.scopeId),
-            ordinalWithinScope: 0,
-          })).slice(0, -1),
-        );
-        scopeIdByPrefix.set(prefixes[1]!, row.scopeId);
-        ownerByScope.set(row.scopeId, row);
-        if (row.cwd !== null && !isWslSharePath(row.cwd)) {
-          const scopeCwd = path.resolve(row.cwd);
-          const own = checkouts.get(scopeCwd) ?? [];
-          own.push({ scopeId: row.scopeId, removedWorktree: null });
-          checkouts.set(scopeCwd, own);
-          if (
-            !row.repositoryScope &&
-            row.worktreePath !== null &&
-            row.workspaceRoot !== null &&
-            !isWslSharePath(row.workspaceRoot) &&
-            path.resolve(row.worktreePath) === scopeCwd
-          ) {
-            const root = path.resolve(row.workspaceRoot);
-            const shared = checkouts.get(root) ?? [];
-            shared.push({ scopeId: row.scopeId, removedWorktree: scopeCwd });
-            checkouts.set(root, shared);
+      const scopeId = row.scopeId;
+      if (scopeId !== null) {
+        ownerByScope.set(scopeId, row);
+        const scopeLocations = locationsByScope.get(scopeId) ?? [];
+        if (scopeLocations.some(({ partsType }) => partsType !== null)) {
+          const parts = new Set<PartCleanup>();
+          remainingParts.set(scopeId, parts);
+          const worktrees = Option.getOrElse(decodeCleanupWorktrees(row.worktrees), () => []);
+          const seen = new Set<string>();
+          for (const location of scopeLocations) {
+            const legacy = location.partsType === null;
+            if (
+              location.partsType === "array" &&
+              (location.partType === null || location.vcsType === "null")
+            ) {
+              continue;
+            }
+            const partKey = legacy ? PRIMARY_CHECKPOINT_PART_KEY : location.partKey;
+            const cwd = legacy ? row.cwd : location.cwd;
+            if (
+              (legacy || (location.partsType === "array" && location.vcs === "git")) &&
+              typeof partKey === "string" &&
+              typeof cwd === "string" &&
+              path.isAbsolute(cwd)
+            ) {
+              const identity = `${partKey}\0${pathKey(cwd)}`;
+              if (seen.has(identity)) continue;
+              seen.add(identity);
+              const prefix = (yield* checkpointRefForScopeOrdinal({
+                scopeId: CheckpointScopeId.make(scopeId),
+                ordinalWithinScope: 0,
+                partKey,
+              })).slice(0, -1);
+              const part = { scopeId, prefix };
+              parts.add(part);
+              ownerByPrefix.set(prefix, row);
+              scopeIdByPrefix.set(prefix, scopeId);
+              addCheckout(cwd, { scopeId, part, removedWorktree: null });
+              const source =
+                worktrees.find((member) => pathKey(member.path) === pathKey(cwd))?.repositoryRoot ??
+                (!row.repositoryScope &&
+                partKey === PRIMARY_CHECKPOINT_PART_KEY &&
+                row.worktreePath !== null &&
+                pathKey(row.worktreePath) === pathKey(cwd)
+                  ? (row.primaryCheckoutRoot ?? row.workspaceRoot)
+                  : null);
+              // Linked worktrees share refs with their source even after the checkout is removed.
+              if (source !== null && path.isAbsolute(source)) {
+                addCheckout(source, { scopeId, part, removedWorktree: cwd });
+              }
+            } else {
+              incompleteScopes.add(scopeId);
+            }
+          }
+        } else {
+          prefixes.push(
+            (yield* checkpointRefForScopeOrdinal({
+              scopeId: CheckpointScopeId.make(scopeId),
+              ordinalWithinScope: 0,
+            })).slice(0, -1),
+          );
+          scopeIdByPrefix.set(prefixes[1]!, scopeId);
+          if (row.cwd !== null && !isWslSharePath(row.cwd)) {
+            const scopeCwd = path.resolve(row.cwd);
+            addCheckout(scopeCwd, { scopeId, removedWorktree: null });
+            if (
+              !row.repositoryScope &&
+              row.worktreePath !== null &&
+              row.workspaceRoot !== null &&
+              !isWslSharePath(row.workspaceRoot) &&
+              path.resolve(row.worktreePath) === scopeCwd
+            ) {
+              addCheckout(row.workspaceRoot, { scopeId, removedWorktree: scopeCwd });
+            }
           }
         }
       }
@@ -3518,7 +3616,7 @@ const make = Effect.gen(function* () {
     }
     const repositories = new Map<
       string,
-      { cwd: string; prefixes: Set<string>; scopeIds: Set<string> }
+      { cwd: string; prefixes: Set<string>; scopeIds: Set<string>; parts: Set<PartCleanup> }
     >();
     for (const [cwd, prefixes] of targets) {
       yield* Effect.gen(function* () {
@@ -3529,12 +3627,13 @@ const make = Effect.gen(function* () {
           args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
           allowNonZeroExit: true,
         });
-        if (result.exitCode !== 0) return;
+        if (result.exitCode !== 0 || result.stdoutTruncated) return;
         const commonDir = yield* fs.realPath(result.stdout.trim());
         const repository = repositories.get(commonDir) ?? {
           cwd,
           prefixes: new Set<string>(),
           scopeIds: new Set<string>(),
+          parts: new Set<PartCleanup>(),
         };
         for (const prefix of prefixes) repository.prefixes.add(prefix);
         repositories.set(commonDir, repository);
@@ -3548,9 +3647,14 @@ const make = Effect.gen(function* () {
         });
         if (root.exitCode !== 0 || root.stdoutTruncated) return;
         if ((yield* fs.realPath(root.stdout.trim())) !== (yield* fs.realPath(cwd))) return;
-        for (const { scopeId, removedWorktree } of scopes) {
-          if (removedWorktree === null || !(yield* fs.exists(removedWorktree)))
+        for (const { scopeId, removedWorktree, part } of scopes) {
+          if (removedWorktree !== null && (yield* fs.exists(removedWorktree))) continue;
+          if (part === undefined) {
             repository.scopeIds.add(scopeId);
+          } else {
+            repository.prefixes.add(part.prefix);
+            repository.parts.add(part);
+          }
         }
       }).pipe(
         Effect.catch((cause) =>
@@ -3558,7 +3662,8 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    for (const [commonDir, { cwd, prefixes, scopeIds }] of repositories) {
+    for (const [commonDir, { cwd, prefixes, scopeIds, parts }] of repositories) {
+      if (prefixes.size === 0) continue;
       // Small sets of deleted scopes need not enumerate active threads' refs.
       // For large sets, retain the single broad query rather than spawning
       // multiple Git processes or building an unbounded command line.
@@ -3617,15 +3722,22 @@ const make = Effect.gen(function* () {
         for (const scopeId of scopeIds) {
           if (current.has(ownerByScope.get(scopeId)!.threadId)) cleanedScopeIds.add(scopeId);
         }
+        // The line callback sees the entire listing, including refs beyond the stdout limit.
+        for (const part of parts) {
+          if (prefixes.has(part.prefix)) remainingParts.get(part.scopeId)?.delete(part);
+        }
         // Refs found here prove this repository held the scope, wherever its cwd sat in it.
         for (const ref of refs) {
           const scopeId = scopeIdByPrefix.get(ref.slice(0, ref.lastIndexOf("/") + 1));
-          if (scopeId !== undefined) cleanedScopeIds.add(scopeId);
+          if (scopeId !== undefined && !remainingParts.has(scopeId)) cleanedScopeIds.add(scopeId);
         }
       }).pipe(
         (effect) => withOwnerLocks(owners, effect),
         Effect.catch((cause) => Effect.logWarning("checkpoint ref cleanup failed", { cause })),
       );
+    }
+    for (const [scopeId, parts] of remainingParts) {
+      if (parts.size === 0 && !incompleteScopes.has(scopeId)) cleanedScopeIds.add(scopeId);
     }
     if (cleanedScopeIds.size === 0) return;
     const scopes = [...cleanedScopeIds];

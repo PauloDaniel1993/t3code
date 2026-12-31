@@ -16,6 +16,7 @@ import {
   providerProbeEnvironment,
   resolveProviderProbeTimeoutMs,
 } from "@t3tools/provider-core/server/snapshotProbe";
+import { WORKSPACE_FOLDER_ACCESS } from "@t3tools/provider-core/server/workspaceFolderAccess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -49,6 +50,7 @@ const PRESENTATION = {
   displayName: "GitHub Copilot",
   showInteractionModeToggle: true,
   reportsContextWindow: true,
+  workspaceFolderAccess: WORKSPACE_FOLDER_ACCESS.githubCopilot,
   supportedRuntimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
 } as const;
 

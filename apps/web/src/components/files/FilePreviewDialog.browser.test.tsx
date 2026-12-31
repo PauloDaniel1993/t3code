@@ -75,7 +75,6 @@ function WorkspacePreview({ withSecondFolder }: { withSecondFolder: boolean | nu
       </FileLinkOpenerContext>
       <FilePreviewDialogHost
         threadRef={threadRef}
-        panelOnThreadPage={false}
         workspaceRoot={workspaceRoot}
         workspace={workspace}
         workspaceRequired

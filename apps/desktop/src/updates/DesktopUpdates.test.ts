@@ -59,6 +59,13 @@ describe("DesktopUpdates", () => {
       assert.equal(listed.state.status, "idle");
       assert.isTrue(listed.canInstallUpdates);
 
+      const localListed = yield* linuxState({
+        localIdentity: true,
+        packageType: "deb\n",
+        dpkgFileList: "/opt/T3 v2.local/t3code\n/opt/T3 Code/t3code\n",
+      });
+      assert.isTrue(localListed.canInstallUpdates);
+
       const deb = yield* linuxState({ packageType: "deb\n", dpkgSearchFinds: true });
       assert.equal(deb.state.status, "idle");
       assert.isTrue(deb.canInstallUpdates);

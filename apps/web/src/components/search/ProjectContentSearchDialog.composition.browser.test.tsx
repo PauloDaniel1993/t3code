@@ -89,7 +89,7 @@ it("ignores composing keys in the search", async () => {
 
   await userEvent.keyboard("{Enter}");
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
-  expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "a.ts", 1, undefined, undefined);
+  expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "a.ts", 1);
 });
 
 it("counts and highlights every match of a file, not only the rendered ones", async () => {

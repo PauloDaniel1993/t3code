@@ -47,6 +47,7 @@ import * as CheckpointService from "./CheckpointService.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   checkpointStoreTestLayer,
+  makeCheckpoint,
   makeCheckpointScope,
   workspaceFoldersTestLayer,
 } from "../../testkit/CheckpointFixtures.ts";
@@ -124,6 +125,73 @@ const mockedService = (store: Partial<CheckpointStore.CheckpointStore["Service"]
       ),
     ),
   );
+
+it.effect("reports the folder left rewound when a later restore and recovery both fail", () => {
+  const appRef = CheckpointRef.make("refs/t3/checkpoints/app");
+  const apiRef = CheckpointRef.make("refs/t3/checkpoints/api");
+  let appContents = "before rewind";
+  const recoveryRefs = new Set<CheckpointRef>();
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const app = yield* fs.makeTempDirectoryScoped({ prefix: "checkpoint-recovery-" });
+    const api = path.join(app, "api");
+    yield* fs.makeDirectory(api);
+    const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+    const scope = yield* checkpoints.prepareRootRunScope({
+      threadId,
+      runId,
+      rootNodeId: nodeId,
+      providerThreadId,
+      cwd: app,
+      thread: {
+        worktreePath: null,
+        workspaceFolders: [snapshotFolder(app, "app", app), snapshotFolder(api, "api", api)],
+      },
+      createdAt,
+    });
+    const checkpoint = makeCheckpoint(threadId, scope.id, 1, createdAt, {
+      ref: appRef,
+      parts: scope.parts?.map((part) => ({
+        ...part,
+        ref: part.cwd === app ? appRef : apiRef,
+        status: "ready",
+      })),
+    });
+    const error = yield* checkpoints.restoreParts({ scope, checkpoint }).pipe(Effect.flip);
+    assert.equal(appContents, "rewound");
+    assert.lengthOf([...recoveryRefs], 1);
+    assert(error._tag === "CheckpointRestoreError");
+    assert.deepEqual(error.restoredFolders, ["app"]);
+    assert.deepEqual(error.unrestoredFolders, ["api"]);
+    assert.include(error.message, "app");
+    assert.include(error.message, "api");
+  }).pipe(
+    Effect.provide(
+      mockedService({
+        hasCheckpointRef: () => Effect.succeed(true),
+        saveIndex: () => Effect.succeed(Effect.void),
+        captureCheckpoint: ({ checkpointRef }) =>
+          Effect.sync(() => {
+            recoveryRefs.add(checkpointRef);
+            return null;
+          }),
+        restoreCheckpoint: ({ cwd, checkpointRef }) =>
+          Effect.sync(() => {
+            if (checkpointRef === appRef) {
+              appContents = "rewound";
+              return true;
+            }
+            return checkpointRef !== apiRef && cwd.endsWith("api");
+          }),
+        deleteCheckpointRefs: ({ checkpointRefs }) =>
+          Effect.sync(() => {
+            for (const ref of checkpointRefs) recoveryRefs.delete(ref);
+          }),
+      }),
+    ),
+  );
+});
 
 it.effect.each([false, true, "interrupt"] as const)(
   "materializes baseline, lookup fails=%s",

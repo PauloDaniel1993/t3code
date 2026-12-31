@@ -31,6 +31,10 @@ Company policies and sandbox escapes can still require approval in Full access. 
 
 **Stop** ends background agents. Close a conversation in the Copilot CLI before resuming it here.
 
+## Multi-root projects
+
+This provider can run [multi-root threads](./project-settings.md#vs-code-workspace-files) whose available folders are all inside the primary folder. For folders outside it, use Codex, Claude or the ACP Registry version of Copilot.
+
 ## Coming from the ACP Registry
 
 A Copilot agent you added from the ACP Registry keeps working, along with its threads. **Add provider** now offers this dedicated provider instead. The two don't share threads, so start new threads on **GitHub Copilot** to switch.

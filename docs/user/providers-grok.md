@@ -46,4 +46,4 @@ After adding or changing skills, plugins, or MCP logins, run **Restart agent ses
 
 Grok Build can run [multi-root threads](./project-settings.md#vs-code-workspace-files) whose
 available folders are all inside the primary folder. For folders outside it, use Codex, Claude or
-GitHub Copilot.
+GitHub Copilot from the ACP Registry.

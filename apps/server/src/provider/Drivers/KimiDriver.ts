@@ -306,6 +306,7 @@ export const KimiDriver: ProviderDriver<KimiSettings, KimiDriverEnv> = {
     const orchestrationAdapter = yield* makeKimiAdapter({
       instanceId,
       selfInvocation,
+      environment: processEnvironment,
       makeRuntime,
       onSessionConfigurationUpdate: (options) => publishCatalog(options),
       onSessionEvent: (event) =>

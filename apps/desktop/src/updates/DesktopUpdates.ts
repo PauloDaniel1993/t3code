@@ -381,14 +381,14 @@ function shouldBroadcastDownloadProgress(
 // Distribution packages can unpack a .deb with its package-type marker intact.
 // Ask dpkg about the running binary before enabling update checks or downloads.
 const dpkgOwnsExecutable = Effect.fn("desktop.updates.dpkgOwnsExecutable")(
-  function* () {
+  function* (packageName: string) {
     const fileSystem = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const executable = yield* HostProcess.ExecutablePath;
 
     // Startup waits for this, and --search scans the files of every installed package.
     const packageFiles = yield* fileSystem
-      .readFileString("/var/lib/dpkg/info/t3code.list")
+      .readFileString(`/var/lib/dpkg/info/${packageName}.list`)
       .pipe(Effect.orElseSucceed(() => ""));
     const executableName = executable.slice(executable.lastIndexOf("/"));
     for (const file of packageFiles.split("\n")) {
@@ -554,7 +554,9 @@ export const make = Effect.gen(function* () {
       : false;
 
   const canInstallLinuxPackage = hasDebMarker
-    ? yield* dpkgOwnsExecutable()
+    ? yield* dpkgOwnsExecutable(
+        environment.isLocalIdentity ? LOCAL_DESKTOP_IDENTITY.packageName : "t3code",
+      )
     : Option.isSome(config.appImagePath);
 
   const officialFeed = Option.exists(

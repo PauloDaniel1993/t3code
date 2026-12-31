@@ -115,7 +115,14 @@ export class CheckpointRestoreError extends Schema.TaggedError<CheckpointRestore
   },
 ) {
   override get message(): string {
-    return `Failed to restore checkpoint ${this.checkpointId} for scope ${this.scopeId}.`;
+    const message = `Failed to restore checkpoint ${this.checkpointId} for scope ${this.scopeId}.`;
+    const restored = this.restoredFolders ?? [];
+    const unrestored = this.unrestoredFolders ?? [];
+    return (
+      message +
+      (restored.length === 0 ? "" : ` Files in ${restored.join(", ")} remain rewound.`) +
+      (unrestored.length === 0 ? "" : ` Files in ${unrestored.join(", ")} could not be restored.`)
+    );
   }
 }
 
@@ -1828,8 +1835,10 @@ export const layer: Layer.Layer<
         const snapshots: Array<
           Omit<CheckpointStore.RestoreCheckpointInput, "fallbackToHead"> & {
             readonly putIndexBack: Effect.Effect<void>;
+            readonly target: CheckpointRestoreTarget;
           }
         > = [];
+        const rewound = new Set<CheckpointRestoreTarget>();
         // Recorded before the capture, so interrupting a sibling mid-capture leaves no ref behind.
         const preRewindRefs: Array<{
           readonly cwd: string;
@@ -1929,7 +1938,7 @@ export const layer: Layer.Layer<
                   putIndexBack = prep.putIndexBack;
                   prepared = prep.prepared;
                 }
-                snapshots.push({ ...folder, checkpointRef: preRewindRef, putIndexBack });
+                snapshots.push({ ...folder, checkpointRef: preRewindRef, putIndexBack, target });
                 // What this process knew of the folder no longer holds.
                 repositoryStates.delete(target.scope.id);
                 oversizedScopes.delete(target.scope.id);
@@ -1941,6 +1950,7 @@ export const layer: Layer.Layer<
                   ...(prepared === undefined ? {} : { prepared }),
                 });
                 if (!restored) return yield* Effect.fail("Checkpoint ref is unavailable.");
+                rewound.add(target);
               }),
             ).pipe(Effect.catch((cause) => Effect.flip(restoreTargetFailed(target, cause)))),
           { concurrency: restoreConcurrency, discard: true },
@@ -1962,6 +1972,7 @@ export const layer: Layer.Layer<
                       ),
                     ),
                 ).pipe(
+                  Effect.tap(() => Effect.sync(() => rewound.delete(snapshot.target))),
                   Effect.catchCause((cause) => {
                     unrecovered.add(snapshot.checkpointRef);
                     return Effect.logWarning("A failed rewind left a folder partly restored", {
@@ -1974,6 +1985,30 @@ export const layer: Layer.Layer<
               { discard: true },
             ),
           ),
+          Effect.catchTags({
+            CheckpointRestoreError: (error) => {
+              const folders = (restored: boolean) =>
+                partLabels(
+                  input.targets.flatMap((target) =>
+                    target.part !== undefined && rewound.has(target) === restored
+                      ? [target.part]
+                      : [],
+                  ),
+                );
+              const restoredFolders = folders(true);
+              return Effect.fail(
+                restoredFolders.length === 0
+                  ? error
+                  : new CheckpointRestoreError({
+                      scopeId: error.scopeId,
+                      checkpointId: error.checkpointId,
+                      restoredFolders,
+                      unrestoredFolders: folders(false),
+                      cause: error.cause,
+                    }),
+              );
+            },
+          }),
           Effect.ensuring(
             Effect.suspend(() =>
               Effect.forEach(
@@ -2033,8 +2068,8 @@ export const layer: Layer.Layer<
               new CheckpointRestoreError({
                 scopeId: input.scope.id,
                 checkpointId: input.checkpoint.id,
-                restoredFolders: [],
-                unrestoredFolders,
+                restoredFolders: error.restoredFolders ?? [],
+                unrestoredFolders: error.unrestoredFolders ?? unrestoredFolders,
                 cause: error.cause,
               }),
             ),

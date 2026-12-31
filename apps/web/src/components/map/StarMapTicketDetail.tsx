@@ -152,7 +152,9 @@ export function StarMapTicketDetail(props: StarMapTicketDetailProps) {
                   }
                 />
                 {taskUnavailable === null ? null : (
-                  <TooltipPopup side="bottom">{taskUnavailable}</TooltipPopup>
+                  <TooltipPopup side="bottom" describesTrigger={false}>
+                    {taskUnavailable}
+                  </TooltipPopup>
                 )}
               </Tooltip>
               {taskUnavailable === null ? null : (

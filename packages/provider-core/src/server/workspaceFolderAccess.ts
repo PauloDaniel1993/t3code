@@ -14,8 +14,9 @@ export const WORKSPACE_FOLDER_ACCESS = {
   fx: "unverified",
   // Registry agents stay unverified even when they advertise extra directories.
   acpRegistry: "unverified",
-  // The one exception: Copilot takes its folders as launch arguments.
+  // Legacy Copilot is supported based on its folder launch arguments.
   copilot: "supported",
+  githubCopilot: "unverified",
   antigravity: "unverified",
   opencode: "unverified",
   // OpenCode 2 accepts directory rules; live folder verification is still pending.

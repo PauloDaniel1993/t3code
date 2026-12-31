@@ -29,6 +29,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
+  OrchestrationV2CheckpointScopePart,
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadShell,
@@ -1029,6 +1030,90 @@ describe("checkpoint ref cleanup", () => {
         const kept = ["active", "deleted-ancestor", "fork"];
         expect(yield* remaining("checkpoints")).toEqual(kept);
         expect(yield* remaining("checkpoint_scopes")).toEqual(kept);
+      }).pipe(Effect.provide(Sqlite.layerMemory)),
+    ),
+  );
+
+  it.live.each([
+    { location: "a removed worktree", removedWorktree: true },
+    { location: "an unavailable checkout", removedWorktree: false },
+  ])("cleans multipart checkpoint refs across repositories with $location", ({ removedWorktree }) =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, sql, fs, repo, worktree, command, addThread, listRefs } =
+          yield* checkpointCleanupFixture();
+        const partRoot = yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-part-" });
+        const secondary = removedWorktree ? `${partRoot}/worktree` : `${repo}/secondary`;
+        const source = removedWorktree ? `${partRoot}/source` : secondary;
+        yield* command(partRoot, ["clone", "--no-hardlinks", repo, source]);
+        if (removedWorktree) {
+          yield* command(source, ["worktree", "add", "-b", "secondary", secondary]);
+          yield* command(source, ["worktree", "remove", secondary]);
+        }
+
+        yield* addThread("deleted", { deleted: true });
+        const retained = yield* addThread("active");
+        const scopeId = CheckpointScopeId.make("scope:deleted");
+        const part = (key: string, cwd: string): OrchestrationV2CheckpointScopePart => ({
+          key,
+          cwd,
+          vcs: "git",
+          pathspecs: ["."],
+          folders: [],
+        });
+        const primary = part("primary", worktree);
+        const other = part("0123456789abcdef", secondary);
+        const otherRef = yield* checkpointRefForScopeOrdinal({
+          scopeId,
+          ordinalWithinScope: 1,
+          partKey: other.key,
+        });
+        yield* command(source, ["update-ref", otherRef, "HEAD"]);
+        yield* command(source, ["update-ref", retained[0]!, "HEAD"]);
+        yield* sql`UPDATE orchestration_v2_projection_checkpoint_scopes
+            SET payload_json = ${JSON.stringify({ cwd: worktree, parts: [primary] })}
+            WHERE scope_id = ${scopeId}`;
+        yield* sql`INSERT INTO orchestration_v2_projection_checkpoints ${sql.insert({
+          checkpoint_id: "checkpoint:deleted",
+          thread_id: "deleted",
+          scope_id: scopeId,
+          node_id: "node:deleted",
+          ordinal_within_scope: 1,
+          status: "ready",
+          captured_at: DateTime.formatIso(at(0)),
+          payload_json: JSON.stringify({ parts: [{ ...other, ref: otherRef, status: "ready" }] }),
+        })}`;
+        if (removedWorktree) {
+          yield* sql`UPDATE orchestration_v2_projection_threads
+              SET payload_json = json_set(payload_json, '$.worktrees', json(${JSON.stringify([
+                { path: secondary, repositoryRoot: source, branch: "secondary" },
+              ])}))
+              WHERE thread_id = 'deleted'`;
+        }
+        const secondaryRefs = () =>
+          command(source, ["for-each-ref", "--format=%(refname)", "refs/t3/"]).pipe(
+            Effect.map(({ stdout }) => stdout.trim().split("\n")),
+          );
+        const remaining = sql`SELECT scope_id FROM orchestration_v2_projection_checkpoint_scopes
+              WHERE scope_id = ${scopeId}
+            UNION ALL
+            SELECT scope_id FROM orchestration_v2_projection_checkpoints WHERE scope_id = ${scopeId}`;
+
+        const moved = `${repo}/secondary-offline`;
+        if (!removedWorktree) {
+          yield* fs.rename(source, moved);
+          yield* fs.makeDirectory(source);
+          yield* service.runNow;
+          expect(yield* listRefs()).toEqual(retained.toSorted());
+          expect(yield* remaining).toHaveLength(2);
+          yield* fs.remove(source);
+          yield* fs.rename(moved, source);
+          expect(yield* secondaryRefs()).toContain(otherRef);
+        }
+        yield* service.runNow;
+        expect(yield* listRefs()).toEqual(retained.toSorted());
+        expect(yield* secondaryRefs()).toEqual([retained[0]]);
+        expect(yield* remaining).toEqual([]);
       }).pipe(Effect.provide(Sqlite.layerMemory)),
     ),
   );

@@ -415,7 +415,6 @@ export class ProviderSessionManagerV2 extends Context.Service<
 
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
-  readonly openedWorkspaceKey: string;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
@@ -566,13 +565,6 @@ function isLoadKeyFor(
     (JSON.parse(loadKey) as { providerThread: string }).providerThread ===
       providerThreadRuntimeKey(providerThread)
   );
-}
-
-function workspaceKey(
-  runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
-  extraRoots: ReturnType<typeof ProviderAdapter.runtimeWorkspaceExtraRoots>,
-): string {
-  return JSON.stringify([runtimePolicy.workspace, extraRoots]);
 }
 
 function providerThreadLoadKey(input: {
@@ -4251,7 +4243,6 @@ export const layerWithOptions = (
                 );
               const cwd = input.runtimePolicy.cwd;
               const extraRoots = ProviderAdapter.runtimeWorkspaceExtraRoots(input.runtimePolicy);
-              const openedWorkspaceKey = workspaceKey(input.runtimePolicy, extraRoots);
               const workspaceDirectories = [
                 ...(cwd === null ? [] : [cwd]),
                 ...(input.runtimePolicy.workspace?.folders ?? []).map((folder) => folder.path),
@@ -4313,32 +4304,32 @@ export const layerWithOptions = (
               }
               // An exclusive runtime can capture its launch directory for later native restarts.
               // Shared sessions may legitimately serve threads in different directories.
-              const workspaceChanged =
+              const cwdChanged =
                 existing !== undefined &&
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
-                (existing.openedCwd !== cwd || existing.openedWorkspaceKey !== openedWorkspaceKey);
+                existing.openedCwd !== cwd;
               if (
                 existing &&
-                (workspaceChanged ||
+                (cwdChanged ||
                   (existing.superseded && (yield* Deferred.isDone(existing.superseded))))
               ) {
                 // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
                 yield* releaseEntry({
                   providerSessionId: input.providerSessionId,
                   reason: "manual_shutdown",
-                  detail: workspaceChanged
-                    ? "The thread's workspace changed."
+                  detail: cwdChanged
+                    ? "The thread's working directory changed."
                     : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
-                if (workspaceChanged && existing !== undefined) {
+                if (cwdChanged && existing !== undefined) {
                   return yield* new ProviderSessionOpenError({
                     instanceId: target.instanceId,
                     providerSessionId: target.providerSessionId,
                     cause:
-                      "The session is still busy in the previous working directory or workspace folders. Retry when the turn finishes.",
+                      "The session is still busy in the previous working directory. Retry when the turn finishes.",
                   });
                 }
               }
@@ -4486,7 +4477,6 @@ export const layerWithOptions = (
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
                 openedCwd: cwd,
-                openedWorkspaceKey,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

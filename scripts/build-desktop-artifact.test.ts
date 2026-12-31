@@ -582,7 +582,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           ConfigProvider.fromEnv({
             env: {
               GITHUB_REPOSITORY: "pingdotgg/t3code",
-              T3CODE_DESKTOP_UPDATE_REPOSITORY: "someone/t3code",
+              T3CODE_DESKTOP_UPDATE_REPOSITORY: "PauloDaniel1993/t3code",
             },
           }),
         ),

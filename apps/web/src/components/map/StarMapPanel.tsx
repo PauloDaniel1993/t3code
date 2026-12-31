@@ -784,7 +784,9 @@ export default function StarMapPanel(props: StarMapPanelProps) {
                   {reason}
                 </span>
               </TooltipTrigger>
-              <TooltipPopup side="bottom">{reason}</TooltipPopup>
+              <TooltipPopup side="bottom" describesTrigger={!disabled}>
+                {reason}
+              </TooltipPopup>
             </Tooltip>
           );
         })}

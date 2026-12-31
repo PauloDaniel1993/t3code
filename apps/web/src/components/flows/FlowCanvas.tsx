@@ -93,7 +93,7 @@ const FlowStepNode = memo(function FlowStepNode({ data, id, selected }: NodeProp
           >
             <TriangleAlert className="size-3.5 text-destructive" />
           </TooltipTrigger>
-          <TooltipPopup>
+          <TooltipPopup describesTrigger={false}>
             <span>{data.errors.join("; ")}</span>
           </TooltipPopup>
         </Tooltip>

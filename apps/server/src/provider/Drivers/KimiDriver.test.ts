@@ -434,6 +434,48 @@ it.layer(driverTestLayer, { excludeTestServices: true })("Kimi driver lifecycle"
     }).pipe(Effect.scoped),
   );
 
+  it.effect("passes the Kimi instance environment to MCP command servers", () =>
+    Effect.gen(function* () {
+      const h = yield* makeInstance("mcp-account", { T3_KIMI_MCP_FIXTURE: "instance-value" });
+      const threadId = ThreadId.make("kimi-mcp-thread");
+      const providerSessionId = ProviderSessionId.make("kimi-mcp-session");
+      const modelSelection = { instanceId: h.instance.instanceId, model: "kimi-default" };
+      const runtimePolicy = ProviderAdapterRuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: h.root,
+      });
+      const environments: Array<{ fixture: string | undefined; kimiHome: string | undefined }> = [];
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("kimi-test"),
+        threadId,
+        providerSessionId,
+        providerInstanceId: h.instance.instanceId,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer fixture",
+        browserToolsAvailable: false,
+        relayCommands: (session, host) =>
+          Effect.sync(() => {
+            environments.push({
+              fixture: host.environment.T3_KIMI_MCP_FIXTURE,
+              kimiHome: host.environment.KIMI_CODE_HOME,
+            });
+            return session;
+          }),
+      });
+
+      const session = yield* h.instance.orchestrationAdapter.openSession({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
+
+      expect(environments.at(-1)).toEqual({ fixture: "instance-value", kimiHome: h.home });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("keeps native homes, model catalogs and continuation identities per instance", () =>
     Effect.gen(function* () {
       const first = yield* makeInstance("account-one");

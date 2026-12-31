@@ -27,6 +27,7 @@ export class FakeCopilotSession {
   readonly history: Array<CopilotEvent>;
   readonly calls: Array<string> = [];
   readonly permissionModes: Array<string> = [];
+  readonly permissionExtraRoots: Array<ReadonlyArray<string>> = [];
   tasks: ReadonlyArray<CopilotTask> = [];
   todos: ReadonlyArray<CopilotTodo> = [];
   skills: Readonly<Record<string, string>> = {};
@@ -128,9 +129,10 @@ export class FakeCopilotSession {
         await call("disconnect");
         this.disconnected = true;
       },
-      setPermissionMode: async (mode) => {
+      setPermissionMode: async (mode, _rules, { extraRoots }) => {
         await call("setPermissionMode");
         this.permissionModes.push(mode);
+        this.permissionExtraRoots.push(extraRoots);
         return mode;
       },
       setAgentMode: (mode) => call(`setAgentMode:${mode}`),

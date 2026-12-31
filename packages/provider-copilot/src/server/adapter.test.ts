@@ -305,6 +305,33 @@ describe("CopilotAdapter", () => {
       }),
     );
 
+    it.effect("passes linked folders to session creation and runtime permissions", () =>
+      Effect.gen(function* () {
+        const copilot = new FakeCopilotRuntime();
+        const extraRoots = ["/work/linked"];
+        const harness = yield* AdapterHarness.open(yield* makeFakeCopilotAdapter(copilot), {
+          cwd: CWD,
+          model: "auto",
+          runtimePolicy: { additionalDirectories: extraRoots },
+        });
+        const thread = yield* harness.ensureThread();
+
+        assert.equal(
+          harness.session.providerSession.capabilities.runtimePolicy.workspaceFolderAccess,
+          "unverified",
+        );
+        const { terminal } = yield* thread.turn("Work with the linked folder", {
+          runtimePolicy: { runtimeMode: "auto-accept-edits" },
+        });
+        assert.equal(terminal.status, "completed");
+        assert.include(
+          copilot.session.options.filesystem?.additionalDirectories ?? [],
+          "/work/linked",
+        );
+        assert.deepEqual(copilot.session.permissionExtraRoots.at(-1), extraRoots);
+      }),
+    );
+
     it.effect("interrupting the answer keeps its background agent and delivers the result", () =>
       Effect.scoped(
         Effect.gen(function* () {

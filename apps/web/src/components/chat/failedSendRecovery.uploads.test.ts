@@ -20,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   toast: vi.fn(),
 }));
-vi.mock("@t3tools/client-runtime/state/attachments", () => ({
+vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
   verifyPersistedAttachmentUpload: mocks.verify,
   runAttachmentUploadCycle: mocks.upload,
   deletePendingAttachmentUpload: mocks.remove,
