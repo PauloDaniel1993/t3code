@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { TODO_PAGE, todoRefusal, todoSections } from "@t3tools/client-runtime/project-todos";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isAtomCommandInterrupted,
@@ -8,7 +9,6 @@ import {
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type Todo,
-  TODO_COMPLETED_LIMIT_MAX,
   TODO_TEXT_MAX_CHARS,
   type TodoStatus,
   type TodoUpdateInput,
@@ -54,7 +54,11 @@ import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
-import { COMPOSER_TODO_DRAG_TYPE, encodeTodoDragPayload, todoRefusal } from "./composerMentionDrag";
+import {
+  COMPOSER_TODO_DRAG_TYPE,
+  encodeTodoDragPayload,
+  TODO_REFUSAL_MESSAGES,
+} from "./composerMentionDrag";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const SECTIONS = [
@@ -224,7 +228,7 @@ function TodoThreadLink(props: {
     environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
     selectShellTitle,
   );
-  const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground/70";
+  const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   if (props.current) return <span className={className}>{gt`In this thread`}</span>;
   if (!title) return null;
   return (
@@ -289,7 +293,7 @@ function TodoStatusMark(props: {
 
 /**
  * Where keyboard focus goes when a row leaves its list: the row after it, the one before, or the
- * block's own toggle. Without this the page would take the focus and the user would lose their place.
+ * block's own toggle (the only one on screen: a short card has no heading). Without this the page would take the focus and the user would lose their place.
  */
 function focusAfterLeaving(row: HTMLElement | null): () => void {
   const mark = (neighbour: Element | null | undefined) =>
@@ -328,16 +332,18 @@ function TodoRow(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   canEdit: boolean;
+  /** The list owns this, so the edit outlives the row moving to another section. */
+  editing: boolean;
+  onEditingChange: (editing: Todo | null) => void;
   commands: ReturnType<typeof useTodoCommands>;
   onAddToMessage: (todo: Todo) => void;
 }) {
   const gt = useGT();
-  const { todo, commands } = props;
+  const { todo, commands, editing } = props;
   const textId = useId();
   const menuLabelId = useId();
   const rowRef = useRef<HTMLLIElement>(null);
   const refocusMenu = useRef(false);
-  const [editing, setEditing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -350,7 +356,7 @@ function TodoRow(props: {
   };
   const stopEditing = () => {
     refocusMenu.current = true;
-    setEditing(false);
+    props.onEditingChange(null);
   };
   /** A status change or a delete takes the row out of this list. */
   const leave = async (change: () => Promise<boolean>) => {
@@ -358,14 +364,11 @@ function TodoRow(props: {
     if (await change()) refocus();
   };
   const remove = async () => {
-    if (!done) {
-      const title = todo.text.length > 80 ? `${todo.text.slice(0, 80)}…` : todo.text;
-      const message = `${gt`Delete "${{ title }}"?`}\n${gt`This cannot be undone.`}`;
-      const confirmed =
-        (await requestConfirmDialog(message, { variant: "destructive" })) ??
-        window.confirm(message);
-      if (!confirmed) return;
-    }
+    const title = todo.text.length > 80 ? `${todo.text.slice(0, 80)}…` : todo.text;
+    const message = `${gt`Delete "${{ title }}"?`}\n${gt`This cannot be undone.`}`;
+    const confirmed =
+      (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
+    if (!confirmed) return;
     await leave(() => commands.remove(todo.id));
   };
   if (editing) {
@@ -475,7 +478,7 @@ function TodoRow(props: {
             </MenuItem>
             {props.canEdit ? (
               <>
-                <MenuItem onClick={() => setEditing(true)}>
+                <MenuItem onClick={() => props.onEditingChange(todo)}>
                   <PencilIcon />
                   {gt({ context: "verb, change a task's text" })`Edit`}
                 </MenuItem>
@@ -548,8 +551,6 @@ function TodoSectionHeader(props: {
   );
 }
 
-const COMPLETED_PAGE = 100;
-
 /** The project's task list: the same in every thread of the project, and in no other project. */
 export function ThreadDetailsTodos(props: {
   environmentId: EnvironmentId;
@@ -557,6 +558,8 @@ export function ThreadDetailsTodos(props: {
   threadId: ThreadId;
   composerTarget: ComposerThreadTarget;
   onComposerFocusRequest: () => void;
+  /** The composer holds an answer to an agent's question, which carries no tasks. */
+  answeringQuestion: boolean;
   /** A short card keeps one line, which opens the list. */
   compact: boolean;
 }) {
@@ -578,14 +581,16 @@ export function ThreadDetailsTodos(props: {
     if (compact) setCompactOpen(focusWithin);
   }
   const shown = compact ? compactOpen : open.tasks;
-  const [completedLimit, setCompletedLimit] = useState(COMPLETED_PAGE);
+  const [editing, setEditing] = useState<Todo | null>(null);
+  const [openLimit, setOpenLimit] = useState(TODO_PAGE);
+  const [completedLimit, setCompletedLimit] = useState(TODO_PAGE);
   // Completed tasks are only sent while they are on screen; their count always is.
   const completedShown = shown && open.done ? completedLimit : 0;
   const live = useEnvironmentQuery(
     serverEnvironment.todosLive({
       environmentId,
       input:
-        completedShown === COMPLETED_PAGE
+        completedShown === TODO_PAGE
           ? { projectId }
           : { projectId, completedLimit: completedShown },
     }),
@@ -595,33 +600,20 @@ export function ThreadDetailsTodos(props: {
   if (live && live !== list) setList(live);
   if (!list) return null;
 
-  const byStatus = {
-    todo: list.todos.filter((todo) => todo.status === "todo"),
-    doing: list.todos.filter((todo) => todo.status === "doing"),
-    done: list.todos.filter((todo) => todo.status === "done"),
-  };
-  const counts = {
-    todo: byStatus.todo.length,
-    doing: byStatus.doing.length,
-    done: list.completedCount,
-  };
-  const openCount = counts.todo + counts.doing;
-  const total = openCount + counts.done;
-  const olderCompleted = Math.min(
-    COMPLETED_PAGE,
-    counts.done - byStatus.done.length,
-    TODO_COMPLETED_LIMIT_MAX - completedLimit,
-  );
+  const sections = todoSections(list, { open: openLimit, completed: completedLimit }, editing);
+  const openCount = sections.todo.count + sections.doing.count;
+  const total = openCount + sections.done.count;
   const addToMessage = (todo: Todo) => {
-    const refusal = todoRefusal(todo, { projectId, threadId: props.threadId });
+    const refusal = todoRefusal(todo, {
+      projectId,
+      threadId: props.threadId,
+      answeringQuestion: props.answeringQuestion,
+    });
     if (refusal) {
       toastManager.add({
         type: "error",
         title: gt`Unable to add to chat`,
-        description:
-          refusal === "other-thread"
-            ? gt`Another thread is doing this task. Move it to To do first.`
-            : gt`This task belongs to another project.`,
+        description: m(TODO_REFUSAL_MESSAGES[refusal]),
       });
       return;
     }
@@ -633,8 +625,8 @@ export function ThreadDetailsTodos(props: {
 
   const toggleLabel = (isOpen: boolean) =>
     isOpen
-      ? gt`Collapse tasks, ${{ count: openCount }} open`
-      : gt`Expand tasks, ${{ count: openCount }} open`;
+      ? gt`Collapse project tasks, ${{ count: openCount }} open`
+      : gt`Expand project tasks, ${{ count: openCount }} open`;
   const chevron = (isOpen: boolean) => (
     <ChevronDownIcon
       aria-hidden
@@ -645,22 +637,24 @@ export function ThreadDetailsTodos(props: {
   return (
     <ThreadDetailsSection
       headingId="thread-details-todos-heading"
-      title={gt`Tasks`}
+      title={gt`Project tasks`}
       showHeading={!compact}
       data-project-todos
       data-thread-details-compact-rows={compact ? "" : undefined}
       onHeadingClick={() => toggle("tasks")}
       actions={
-        <Button
-          variant="ghost-muted"
-          size="micro"
-          aria-expanded={open.tasks}
-          aria-label={toggleLabel(open.tasks)}
-          onClick={() => toggle("tasks")}
-        >
-          <span className="text-2xs tabular-nums">{openCount}</span>
-          {chevron(open.tasks)}
-        </Button>
+        compact ? undefined : (
+          <Button
+            variant="ghost-muted"
+            size="micro"
+            aria-expanded={open.tasks}
+            aria-label={toggleLabel(open.tasks)}
+            onClick={() => toggle("tasks")}
+          >
+            <span className="text-2xs tabular-nums">{openCount}</span>
+            {chevron(open.tasks)}
+          </Button>
+        )
       }
     >
       {compact ? (
@@ -672,7 +666,7 @@ export function ThreadDetailsTodos(props: {
           className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
           onClick={() => setCompactOpen(!compactOpen)}
         >
-          <span className="min-w-0 flex-1 truncate">{gt`Tasks`}</span>
+          <span className="min-w-0 flex-1 truncate">{gt`Project tasks`}</span>
           <span className="text-2xs font-medium tabular-nums">{openCount}</span>
           {chevron(compactOpen)}
         </button>
@@ -703,45 +697,59 @@ export function ThreadDetailsTodos(props: {
         ) : null}
         {total === 0
           ? null
-          : SECTIONS.map(({ status, label }) => (
-              <div key={status}>
-                <TodoSectionHeader
-                  id={`${sectionId}-${status}`}
-                  label={m(label)}
-                  count={counts[status]}
-                  expanded={open[status]}
-                  onToggle={() => toggle(status)}
-                />
-                {open[status] && byStatus[status].length > 0 ? (
-                  <ul aria-labelledby={`${sectionId}-${status}`} className="flex flex-col">
-                    {byStatus[status].map((todo) => (
-                      <TodoRow
-                        key={todo.id}
-                        todo={todo}
-                        environmentId={environmentId}
-                        threadId={props.threadId}
-                        canEdit={canEdit}
-                        commands={commands}
-                        onAddToMessage={addToMessage}
-                      />
-                    ))}
-                    {status === "done" && olderCompleted > 0 ? (
-                      <li className="px-2.5 py-1 text-2xs/4">
-                        <InlineButton
-                          tone="muted"
-                          onClick={(event) => {
-                            focusFirstAdded(event.currentTarget);
-                            setCompletedLimit(completedLimit + COMPLETED_PAGE);
-                          }}
-                        >
-                          {gt`Show ${{ count: olderCompleted }} more`}
-                        </InlineButton>
-                      </li>
-                    ) : null}
-                  </ul>
-                ) : null}
-              </div>
-            ))}
+          : SECTIONS.map(({ status, label }) => {
+              const { count, more } = sections[status];
+              // A closed section still holds the row being edited, so its text is kept.
+              const rows = open[status]
+                ? sections[status].rows
+                : sections[status].rows.filter((todo) => todo.id === editing?.id);
+              return (
+                <div key={status}>
+                  <TodoSectionHeader
+                    id={`${sectionId}-${status}`}
+                    label={m(label)}
+                    count={count}
+                    expanded={open[status]}
+                    onToggle={() => toggle(status)}
+                  />
+                  {rows.length > 0 ? (
+                    <ul
+                      aria-labelledby={`${sectionId}-${status}`}
+                      hidden={!open[status]}
+                      className="flex flex-col"
+                    >
+                      {rows.map((todo) => (
+                        <TodoRow
+                          key={todo.id}
+                          todo={todo}
+                          environmentId={environmentId}
+                          threadId={props.threadId}
+                          canEdit={canEdit}
+                          editing={editing?.id === todo.id}
+                          onEditingChange={setEditing}
+                          commands={commands}
+                          onAddToMessage={addToMessage}
+                        />
+                      ))}
+                      {open[status] && more > 0 ? (
+                        <li className="px-2.5 py-1 text-2xs/4">
+                          <InlineButton
+                            tone="muted"
+                            onClick={(event) => {
+                              focusFirstAdded(event.currentTarget);
+                              if (status === "done") setCompletedLimit(completedLimit + TODO_PAGE);
+                              else setOpenLimit(openLimit + TODO_PAGE);
+                            }}
+                          >
+                            {gt`Show ${{ count: more }} more`}
+                          </InlineButton>
+                        </li>
+                      ) : null}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })}
       </div>
     </ThreadDetailsSection>
   );

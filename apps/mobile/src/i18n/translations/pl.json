@@ -3541,14 +3541,6 @@
   "aee22143bb614c5a": [["count", "plural", { "few": ["Zażądano utworzenia wątku ", ["count"], " razy"], "many": ["Zażądano utworzenia wątku ", ["count"], " razy"], "one": ["Zażądano utworzenia wątku ", ["count"], " raz"], "other": ["Zażądano utworzenia wątku ", ["count"], " razy"] }]],
   "2f3126c252580c5c": [["count", "plural", { "one": ["Listed tasks ", ["count"], " time"], "other": ["Listed tasks ", ["count"], " times"] }]],
   "39f95dfbdf27dff1": [["count", "plural", { "one": ["Tried to list tasks ", ["count"], " time"], "other": ["Tried to list tasks ", ["count"], " times"] }]],
-  "682a120f84cd8e94": [["count", "plural", { "one": ["Dodano ", ["count"], " zadanie"], "few": ["Dodano ", ["count"], " zadania"], "many": ["Dodano ", ["count"], " zadań"], "other": ["Dodano ", ["count"], " zadania"] }]],
-  "d0e0606d47cefda8": [["count", "plural", { "one": ["Próbowano dodać ", ["count"], " zadanie"], "few": ["Próbowano dodać ", ["count"], " zadania"], "many": ["Próbowano dodać ", ["count"], " zadań"], "other": ["Próbowano dodać ", ["count"], " zadania"] }]],
-  "f759e9c5b945be79": [["count", "plural", { "one": ["Ukończono ", ["count"], " zadanie"], "few": ["Ukończono ", ["count"], " zadania"], "many": ["Ukończono ", ["count"], " zadań"], "other": ["Ukończono ", ["count"], " zadania"] }]],
-  "6326d8da7b929913": [["count", "plural", { "one": ["Próbowano ukończyć ", ["count"], " zadanie"], "few": ["Próbowano ukończyć ", ["count"], " zadania"], "many": ["Próbowano ukończyć ", ["count"], " zadań"], "other": ["Próbowano ukończyć ", ["count"], " zadania"] }]],
-  "7338a144e8995f20": [["count", "plural", { "one": ["Zmieniono ", ["count"], " zadanie"], "few": ["Zmieniono ", ["count"], " zadania"], "many": ["Zmieniono ", ["count"], " zadań"], "other": ["Zmieniono ", ["count"], " zadania"] }]],
-  "3aa73c678b78ea14": [["count", "plural", { "one": ["Próbowano zmienić ", ["count"], " zadanie"], "few": ["Próbowano zmienić ", ["count"], " zadania"], "many": ["Próbowano zmienić ", ["count"], " zadań"], "other": ["Próbowano zmienić ", ["count"], " zadania"] }]],
-  "8ab6e27cbcb899c2": [["count", "plural", { "one": ["Usunięto ", ["count"], " zadanie"], "few": ["Usunięto ", ["count"], " zadania"], "many": ["Usunięto ", ["count"], " zadań"], "other": ["Usunięto ", ["count"], " zadania"] }]],
-  "2893f388a957af95": [["count", "plural", { "one": ["Próbowano usunąć ", ["count"], " zadanie"], "few": ["Próbowano usunąć ", ["count"], " zadania"], "many": ["Próbowano usunąć ", ["count"], " zadań"], "other": ["Próbowano usunąć ", ["count"], " zadania"] }]],
   "d0318fa3dbd215cf": [
     [
       "attachments",
@@ -8371,6 +8363,18 @@
       }
     ]
   ],
+  "86e2d0f69743091d": [["count", "plural", { "one": ["Wyświetlono zadania projektu ", ["count"], " raz"], "few": ["Wyświetlono zadania projektu ", ["count"], " razy"], "many": ["Wyświetlono zadania projektu ", ["count"], " razy"], "other": ["Wyświetlono zadania projektu ", ["count"], " razy"] }]],
+  "d6ddb3a42aaf93b2": [
+    ["count", "plural", { "one": ["Próbowano wyświetlić zadania projektu ", ["count"], " raz"], "few": ["Próbowano wyświetlić zadania projektu ", ["count"], " razy"], "many": ["Próbowano wyświetlić zadania projektu ", ["count"], " razy"], "other": ["Próbowano wyświetlić zadania projektu ", ["count"], " razy"] }]
+  ],
+  "6bca9fcf8b57ad3b": [["count", "plural", { "one": ["Dodano ", ["count"], " zadanie projektu"], "few": ["Dodano ", ["count"], " zadania projektu"], "many": ["Dodano ", ["count"], " zadań projektu"], "other": ["Dodano ", ["count"], " zadania projektu"] }]],
+  "9ba4a786d63e0e27": [["count", "plural", { "one": ["Próbowano dodać ", ["count"], " zadanie projektu"], "few": ["Próbowano dodać ", ["count"], " zadania projektu"], "many": ["Próbowano dodać ", ["count"], " zadań projektu"], "other": ["Próbowano dodać ", ["count"], " zadania projektu"] }]],
+  "4315fdbb592f8c73": [["count", "plural", { "one": ["Ukończono ", ["count"], " zadanie projektu"], "few": ["Ukończono ", ["count"], " zadania projektu"], "many": ["Ukończono ", ["count"], " zadań projektu"], "other": ["Ukończono ", ["count"], " zadania projektu"] }]],
+  "f7956c87e4750c32": [["count", "plural", { "one": ["Próbowano ukończyć ", ["count"], " zadanie projektu"], "few": ["Próbowano ukończyć ", ["count"], " zadania projektu"], "many": ["Próbowano ukończyć ", ["count"], " zadań projektu"], "other": ["Próbowano ukończyć ", ["count"], " zadania projektu"] }]],
+  "617c69ad4ea0422e": [["count", "plural", { "one": ["Zmieniono ", ["count"], " zadanie projektu"], "few": ["Zmieniono ", ["count"], " zadania projektu"], "many": ["Zmieniono ", ["count"], " zadań projektu"], "other": ["Zmieniono ", ["count"], " zadania projektu"] }]],
+  "bf90f7420646cbce": [["count", "plural", { "one": ["Próbowano zmienić ", ["count"], " zadanie projektu"], "few": ["Próbowano zmienić ", ["count"], " zadania projektu"], "many": ["Próbowano zmienić ", ["count"], " zadań projektu"], "other": ["Próbowano zmienić ", ["count"], " zadania projektu"] }]],
+  "6bdd92a7014d28de": [["count", "plural", { "one": ["Usunięto ", ["count"], " zadanie projektu"], "few": ["Usunięto ", ["count"], " zadania projektu"], "many": ["Usunięto ", ["count"], " zadań projektu"], "other": ["Usunięto ", ["count"], " zadania projektu"] }]],
+  "5ff74af22262b86f": [["count", "plural", { "one": ["Próbowano usunąć ", ["count"], " zadanie projektu"], "few": ["Próbowano usunąć ", ["count"], " zadania projektu"], "many": ["Próbowano usunąć ", ["count"], " zadań projektu"], "other": ["Próbowano usunąć ", ["count"], " zadania projektu"] }]],
   "c2b9464a71145c2c": "Wybierz widżet",
   "25bccb6a4e3571f5": "Nie udało się wczytać tego wątku. Sprawdź, czy jego środowisko jest połączone.",
   "159da61a487ae4d0": ["Wysłano do ", ["title"], "."],

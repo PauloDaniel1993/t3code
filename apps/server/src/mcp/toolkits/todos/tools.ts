@@ -23,7 +23,7 @@ const shared = {
 const ListTodosTool = Tool.make("list_todos", {
   ...shared,
   description:
-    "List the open to-dos in the user's Tasks list for this thread's project in T3 Code. Not your own task plan.",
+    "List the open to-dos in the user's Project tasks list for this thread's project in T3 Code. Not your own task plan or delegated tasks.",
   parameters: Schema.Struct({
     includeCompleted: Schema.optional(Schema.Boolean).annotate({
       description: "Also return the latest completed to-dos.",
@@ -39,7 +39,7 @@ const ListTodosTool = Tool.make("list_todos", {
 
 const AddTodoTool = Tool.make("add_todo", {
   ...shared,
-  description: "Add a to-do to the user's Tasks list for this project, only when they ask.",
+  description: "Add a to-do to the user's Project tasks list for this project, only when they ask.",
   parameters: Schema.Struct({ text: TodoText }),
   success: Todo,
 })
@@ -50,7 +50,7 @@ const AddTodoTool = Tool.make("add_todo", {
 const CompleteTodoTool = Tool.make("complete_todo", {
   ...shared,
   description:
-    "Mark a to-do of the user's Tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
+    "Mark a to-do of the user's Project tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
   parameters: Schema.Struct({ todoId: TodoId }),
   success: Todo,
 })
@@ -62,7 +62,7 @@ const CompleteTodoTool = Tool.make("complete_todo", {
 const UpdateTodoTool = Tool.make("update_todo", {
   ...shared,
   description:
-    "Reword a to-do of the user's Tasks list, or move it back to To do, only when they ask.",
+    "Reword a to-do of the user's Project tasks list, or move it back to To do, only when they ask.",
   parameters: Schema.Struct({
     todoId: TodoId,
     text: Schema.optional(TodoText),
@@ -77,7 +77,7 @@ const UpdateTodoTool = Tool.make("update_todo", {
 
 const DeleteTodoTool = Tool.make("delete_todo", {
   ...shared,
-  description: "Delete a to-do from the user's Tasks list, only when they ask.",
+  description: "Delete a to-do from the user's Project tasks list, only when they ask.",
   parameters: Schema.Struct({ todoId: TodoId }),
   success: Schema.Struct({ id: TodoId }),
 })

@@ -92,6 +92,7 @@ import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { todoRefusal } from "@t3tools/client-runtime/project-todos";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import {
   detectPastedSecrets,
@@ -149,7 +150,7 @@ import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
   dataTransferHasComposerMention,
   makeComposerMentionDragHandlers,
-  todoRefusal,
+  TODO_REFUSAL_MESSAGES,
 } from "./composerMentionDrag";
 import { serializeComposerImages } from "./composerImagePersistence";
 import {
@@ -4531,7 +4532,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return inserted;
     },
     insertTodoAtEnd: (todo) => {
-      const refusal = todoRefusal(todo, { projectId: activeProjectId, threadId: activeThreadId });
+      const refusal = todoRefusal(todo, {
+        projectId: activeProjectId,
+        threadId: activeThreadId,
+        answeringQuestion: questionAttachmentTarget !== null,
+      });
       if (refusal) return refusal;
       const record = todoContextRecord(todo);
       const inserted = insertComposerTextAtEndStable(
@@ -4550,12 +4555,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       toastManager.add({
         type: "error",
         title: gt`Unable to add to chat`,
-        description:
-          reason === "other-project"
-            ? gt`This task belongs to another project.`
-            : reason === "other-thread"
-              ? gt`Another thread is doing this task. Move it to To do first.`
-              : gt`The composer is busy; try again once it is ready.`,
+        description: reason
+          ? m(TODO_REFUSAL_MESSAGES[reason])
+          : gt`The composer is busy; try again once it is ready.`,
       });
     },
   });

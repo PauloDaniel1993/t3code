@@ -827,16 +827,17 @@ it("keeps the project's tasks reachable on a short card", async () => {
     ...(status === "done" ? { completedAt: "2026-12-31T01:00:00.000Z" } : {}),
   });
   const requested: Array<number | undefined> = [];
+  const firstStatus = Atom.make<"todo" | "done">("todo");
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(({ input }) => {
     requested.push(input.completedLimit);
-    return Atom.make(
+    return Atom.make((get) =>
       AsyncResult.success({
         // Completed tasks are only sent when asked for.
         todos: [
-          task("todo:1", "Fix the sidebar", "todo"),
-          ...(input.completedLimit === 0 ? [] : [task("todo:2", "Write the notes", "done")]),
-        ],
-        completedCount: 1,
+          task("todo:1", "Fix the sidebar", get(firstStatus)),
+          task("todo:2", "Write the notes", "done"),
+        ].filter((todo) => todo.status === "todo" || input.completedLimit !== 0),
+        completedCount: get(firstStatus) === "done" ? 2 : 1,
       }),
     ) as never;
   });
@@ -851,14 +852,19 @@ it("keeps the project's tasks reachable on a short card", async () => {
         threadId={threadRef.threadId}
         composerTarget={threadRef}
         onComposerFocusRequest={() => {}}
+        answeringQuestion={false}
         compact={compact}
       />
     </RegistryContext.Provider>
   );
   await using screen = await render(todos(true));
 
-  const row = page.getByRole("button", { name: "Expand tasks, 1 open" });
+  const row = page.getByRole("button", { name: "Expand project tasks, 1 open" });
   await expect.element(page.getByText("Fix the sidebar")).not.toBeVisible();
+  // The row is the block's only toggle, so focus has somewhere to go when the last task leaves.
+  expect(screen.container.querySelector("[data-project-todos] button[aria-expanded]")).toBe(
+    row.element(),
+  );
   await row.click();
   // The mark is a checkbox named by its task, inside a list named by its section.
   const list = page.getByRole("list", { name: "To do" });
@@ -881,4 +887,15 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await expect
     .element(page.getByRole("textbox", { name: "Add a task" }))
     .toHaveValue("Half a thought");
+
+  // So does a rewording, when the agent completes the task while the user is typing it.
+  await page.getByRole("button", { name: "Task actions Fix the sidebar" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const edit = page
+    .getByRole("list", { name: "To do" })
+    .getByRole("textbox", { name: "Edit task" });
+  await edit.fill("Fix the sidebar today");
+  appAtomRegistry.set(firstStatus, "done");
+  await expect.element(page.getByRole("button", { name: /^Complete\s*2/ })).toBeVisible();
+  await expect.element(edit).toHaveValue("Fix the sidebar today");
 });

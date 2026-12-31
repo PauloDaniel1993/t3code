@@ -114,6 +114,8 @@ interface ThreadDetailsPanelProps extends Pick<
   onStartFromOriginChange: (startFromOrigin: boolean) => void;
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
+  /** The composer holds an answer to an agent's question. */
+  answeringQuestion?: boolean;
   onOpenChanges?: (repositoryPath: string | null, scope: "branch" | "unstaged") => void;
   onRunProjectScript: (script: ProjectScript) => void;
   onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
@@ -457,9 +459,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           todos:
             visible.todos && keepsTodos && project !== null ? (
               <ThreadDetailsTodos
-                // Each project has its own list, so nothing carries over between them.
-                key={props.projectId}
+                // Each project of each machine has its own list, so nothing carries over.
+                key={`${props.environmentId}:${props.projectId}`}
                 compact={density !== "full"}
+                answeringQuestion={props.answeringQuestion ?? false}
                 environmentId={props.environmentId}
                 projectId={props.projectId}
                 threadId={props.threadId}

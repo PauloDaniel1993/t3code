@@ -78,7 +78,7 @@ export function importPastedComposerText(
 ): string {
   const rewrittenIds =
     fragment && fragment.records.length > 0 ? importContextFragment?.(fragment) : null;
-  if (!rewrittenIds || rewrittenIds.size === 0) return pastedText;
+  if (!rewrittenIds) return pastedText;
   const nextId = (contextId: string) => {
     const id = rewrittenIds.get(contextId);
     return id ? ComposerContextId.make(id) : undefined;
@@ -91,8 +91,12 @@ export function importPastedComposerText(
           contextId,
           kind: occurrence.kind === "element" ? "preview-annotation" : occurrence.kind,
         })
-      : occurrence.source;
+      : // A task the import refused, from another project's list, pastes as its words.
+        occurrence.kind === "todo"
+        ? occurrence.label
+        : occurrence.source;
   });
+  if (rewrittenIds.size === 0) return text;
   // A thread the import refused, on a machine this agent cannot read, stays the link it was.
   return threadLinkContextReferences(text, fragment?.records ?? [], threadTitle, (record) =>
     nextId(record.contextId),

@@ -30,6 +30,9 @@ const follows = (event: FollowedEvent): boolean => {
       // cancelled the same way, and its message is published again right after, which links it back.
       return event.payload.status === "cancelled" && event.payload.startedAt === null;
     case "thread.deleted":
+    case "thread.archived":
+    // Moving a thread to another project is one of these.
+    case "thread.metadata-updated":
     case "project.deleted":
       return true;
     default:
@@ -72,13 +75,20 @@ export const handle = Effect.fnUntraced(
         }
         return;
       case "thread.deleted":
+      case "thread.archived":
         return yield* todos.releaseThread(event.threadId);
+      case "thread.metadata-updated":
+        // Its agent can no longer complete what it was doing in the project it left.
+        return yield* todos.releaseThread(event.threadId, event.payload.projectId);
       case "project.deleted":
         return yield* todos.deleteProject(event.payload.projectId);
     }
   },
   (effect, event) =>
     effect.pipe(
+      // A busy database gets a few more tries; after that the follower moves on, so one event
+      // that cannot be handled never stops the ones behind it.
+      Effect.retry({ times: 3, schedule: Schedule.exponential("1 second") }),
       Effect.catchCause((cause) =>
         Effect.logWarning("following a to-do's thread failed", { type: event.type, cause }),
       ),

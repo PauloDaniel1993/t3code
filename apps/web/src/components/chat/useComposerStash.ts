@@ -359,7 +359,10 @@ export function useComposerStash(input: {
             contextId,
             kind: reference.kind === "element" ? "preview-annotation" : reference.kind,
           })
-        : reference.source;
+        : // A task of another project's list cannot be sent from here, so it restores as its words.
+          reference.kind === "todo"
+          ? reference.label
+          : reference.source;
     });
     const currentPrompt = promptRef.current;
     const nextPrompt =

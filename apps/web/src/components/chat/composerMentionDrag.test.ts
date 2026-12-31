@@ -6,8 +6,8 @@ import {
   type ComposerMentionDropHost,
   encodeTodoDragPayload,
   makeComposerMentionDragHandlers,
-  todoRefusal,
 } from "./composerMentionDrag.ts";
+import { todoRefusal } from "@t3tools/client-runtime/project-todos";
 import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 
 const makeDragEvent = (options?: {
@@ -48,6 +48,7 @@ const makeHost = (insertResult = true) => {
       const refusal = todoRefusal(todo, {
         projectId: ProjectId.make("project-app"),
         threadId: ThreadId.make("thread-a"),
+        answeringQuestion: false,
       });
       if (refusal) return refusal;
       log.push(`todo:${todo.id}:${todo.text}`);

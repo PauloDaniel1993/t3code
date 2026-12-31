@@ -40,18 +40,24 @@ export class ProjectTodos extends Context.Service<
     readonly list: (input: TodoListInput) => Effect.Effect<TodoListResult, TodoError>;
     readonly subscribeList: (input: TodoListInput) => Stream.Stream<TodoListResult, TodoError>;
     readonly add: (input: TodoAddInput) => Effect.Effect<Todo, TodoError>;
-    /** An agent passes its project, which keeps it out of every other project's list. */
-    readonly update: (input: TodoUpdateInput, within?: ProjectId) => Effect.Effect<Todo, TodoError>;
+    /**
+     * An agent passes itself as the caller, which keeps it out of every other project's list and
+     * away from an item another thread is doing.
+     */
+    readonly update: (
+      input: TodoUpdateInput,
+      caller?: TodoCaller,
+    ) => Effect.Effect<Todo, TodoError>;
     readonly delete: (
       id: TodoId,
-      within?: ProjectId,
+      caller?: TodoCaller,
     ) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
     /** Marks an item of the caller's project as done, unless another thread is working on it. */
     readonly complete: (id: TodoId, caller: TodoCaller) => Effect.Effect<Todo, TodoError>;
     /**
-     * Moves the items a message carries to Doing, if they belong to the thread's project and no
-     * other thread is doing them. A message moves an item once, so publishing it again never
-     * undoes a later status change.
+     * Moves the items a message carries to Doing, if they belong to the thread's project. An item
+     * that is already being done stays with the message that started it. A message moves an item
+     * once, so publishing it again never undoes a later status change.
      */
     readonly linkFromMessage: (input: {
       readonly threadId: ThreadId;
@@ -69,8 +75,14 @@ export class ProjectTodos extends Context.Service<
       at: DateTime.Utc,
       stillCarried?: ReadonlyArray<TodoId>,
     ) => Effect.Effect<void, TodoError>;
-    /** Returns a deleted thread's unfinished items to To do. */
-    readonly releaseThread: (threadId: ThreadId) => Effect.Effect<void, TodoError>;
+    /**
+     * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
+     * or those of other projects when it moved to `stays`.
+     */
+    readonly releaseThread: (
+      threadId: ThreadId,
+      stays?: ProjectId,
+    ) => Effect.Effect<void, TodoError>;
     readonly deleteProject: (projectId: ProjectId) => Effect.Effect<void, TodoError>;
   }
 >()("t3/todos/ProjectTodos") {}
@@ -207,14 +219,29 @@ const make = Effect.gen(function* () {
     return yield* one(added, id, tooManyOpen);
   });
 
-  const inProject = (within: ProjectId | undefined) =>
-    within === undefined ? sql`1 = 1` : sql`project_id = ${within}`;
+  /** What an agent may change: its project's items, except one another thread is doing. */
+  const allowed = (caller: TodoCaller | undefined) =>
+    caller === undefined
+      ? sql`1 = 1`
+      : sql`project_id = ${caller.projectId}
+          AND (status <> 'doing' OR thread_id = ${caller.threadId})`;
   const unknownTo = (id: TodoId) =>
     `This project has no to-do with id ${id}. Call list_todos for its current list.`;
+  const heldElsewhere =
+    "Another thread is working on this to-do, so it is not yours to change or complete. Leave it, and tell the user if its work is done.";
+  /** Why an agent's write was refused, for a row that exists. */
+  const refusal =
+    (id: TodoId, caller: TodoCaller, otherwise = heldElsewhere) =>
+    (row: typeof Row.Type) =>
+      row.projectId !== caller.projectId
+        ? unknownTo(id)
+        : row.status === "doing" && row.threadId !== caller.threadId
+          ? heldElsewhere
+          : otherwise;
 
   const update: ProjectTodos["Service"]["update"] = Effect.fn("ProjectTodos.update")(function* (
     { id, text, status },
-    within,
+    caller,
   ) {
     const now = yield* nowIso;
     // Reopening counts against the same limit as adding.
@@ -228,7 +255,7 @@ const make = Effect.gen(function* () {
             status_at = CASE WHEN ${status ?? null} IS NULL OR ${status ?? null} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${status ?? null}, status)
-          WHERE todo_id = ${id} AND ${inProject(within)}
+          WHERE todo_id = ${id} AND ${allowed(caller)}
             AND (status <> 'done' OR COALESCE(${status ?? null}, 'done') = 'done'
               OR ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS})
           RETURNING ${columns}
@@ -239,24 +266,25 @@ const make = Effect.gen(function* () {
       updated[0] ??
       (yield* refused(
         id,
-        (row) => (within === undefined || row.projectId === within ? tooManyOpen : unknownTo(id)),
-        within === undefined ? undefined : unknownTo(id),
+        caller === undefined ? () => tooManyOpen : refusal(id, caller, tooManyOpen),
+        caller === undefined ? undefined : unknownTo(id),
       ))
     );
   });
 
   const remove: ProjectTodos["Service"]["delete"] = Effect.fn("ProjectTodos.delete")(
-    function* (id, within) {
+    function* (id, caller) {
       const deleted = yield* write(
         "Could not delete the task.",
         sql`
-          DELETE FROM project_todos WHERE todo_id = ${id} AND ${inProject(within)}
+          DELETE FROM project_todos WHERE todo_id = ${id} AND ${allowed(caller)}
           RETURNING ${columns}
         `,
         id,
       );
-      yield* one(deleted, id, within === undefined ? undefined : unknownTo(id));
-      return { id };
+      if (deleted.length > 0) return { id };
+      if (caller === undefined) return yield* one(deleted, id).pipe(Effect.as({ id }));
+      return yield* refused(id, refusal(id, caller), unknownTo(id));
     },
   );
 
@@ -270,24 +298,12 @@ const make = Effect.gen(function* () {
             thread_id = COALESCE(thread_id, ${caller.threadId}),
             status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
             status = 'done'
-          WHERE todo_id = ${id} AND project_id = ${caller.projectId}
-            AND (status <> 'doing' OR thread_id = ${caller.threadId})
+          WHERE todo_id = ${id} AND ${allowed(caller)}
           RETURNING ${columns}
         `,
         id,
       );
-      const unknown = unknownTo(id);
-      return (
-        completed[0] ??
-        (yield* refused(
-          id,
-          (row) =>
-            row.projectId === caller.projectId
-              ? "Another thread is working on this to-do, so it is not yours to complete. Leave it, and tell the user if its work is done."
-              : unknown,
-          unknown,
-        ))
-      );
+      return completed[0] ?? (yield* refused(id, refusal(id, caller), unknownTo(id)));
     },
   );
 
@@ -298,15 +314,21 @@ const make = Effect.gen(function* () {
     const at = DateTime.formatIso(sentAt);
     yield* write(
       "Could not link the task to its thread.",
-      sql`
-        UPDATE project_todos SET
-          status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at}
-        WHERE ${sql.in("todo_id", todoIds)} AND project_id = ${projectId}
-          AND message_id IS NOT ${messageId} AND status_at <= ${at}
-          AND (status <> 'doing' OR thread_id IS ${threadId})
-          AND (status <> 'done' OR ${openCount(projectId)} < ${MAX_OPEN_TODOS})
-        RETURNING ${columns}
-      `,
+      // One statement per item, so each reopened one counts against the limit for the next.
+      Effect.forEach(
+        todoIds,
+        (todoId) => sql`
+          UPDATE project_todos SET
+            status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at}
+          WHERE todo_id = ${todoId} AND project_id = ${projectId}
+            AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
+            AND (status <> 'done' OR ${openCount(projectId)} < ${MAX_OPEN_TODOS})
+          RETURNING ${columns}
+        `,
+      ).pipe(
+        Effect.map((rows) => rows.flat()),
+        sql.withTransaction,
+      ),
     );
   });
 
@@ -329,17 +351,14 @@ const make = Effect.gen(function* () {
 
   const releaseThread: ProjectTodos["Service"]["releaseThread"] = Effect.fn(
     "ProjectTodos.releaseThread",
-  )(function* (threadId) {
+  )(function* (threadId, stays) {
     const now = yield* nowIso;
     yield* write(
       "Could not release the thread's tasks.",
       sql`
         UPDATE project_todos SET
-          thread_id = NULL,
-          message_id = NULL,
-          status_at = CASE WHEN status = 'doing' THEN ${now} ELSE status_at END,
-          status = CASE WHEN status = 'doing' THEN 'todo' ELSE status END
-        WHERE thread_id = ${threadId}
+          status = 'todo', thread_id = NULL, message_id = NULL, status_at = ${now}
+        WHERE thread_id = ${threadId} AND status = 'doing' AND project_id IS NOT ${stays ?? null}
         RETURNING ${columns}
       `,
     );

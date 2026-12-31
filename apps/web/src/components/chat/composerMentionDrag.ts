@@ -1,9 +1,10 @@
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TodoRefusal } from "@t3tools/client-runtime/project-todos";
 import { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import { Todo } from "@t3tools/contracts/todo";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
 
 export const COMPOSER_MENTION_DRAG_TYPE = "application/x-t3code-composer-mention";
 
@@ -23,21 +24,13 @@ const TodoDragPayload = Schema.fromJsonString(
   }),
 );
 
-export type TodoRefusal = "other-project" | "other-thread";
+/** What the user is told when a task cannot go into the message. */
+export const TODO_REFUSAL_MESSAGES = {
+  "other-project": msg`This task belongs to another project.`,
+  "other-thread": msg`Another thread is doing this task. Move it to To do first.`,
+  question: msg`Answer the agent's question first. A task goes in a message.`,
+} satisfies Record<TodoRefusal, unknown>;
 
-/**
- * Why a task cannot go into a thread's message: it is on another project's list, or another
- * thread is doing it and has to give it back first.
- */
-export function todoRefusal(
-  todo: TodoDragItem,
-  target: { readonly projectId: ProjectId | null; readonly threadId: ThreadId | null },
-): TodoRefusal | null {
-  if (todo.projectId !== target.projectId) return "other-project";
-  return todo.status === "doing" && todo.threadId !== undefined && todo.threadId !== target.threadId
-    ? "other-thread"
-    : null;
-}
 const decodeTodoPayload = Schema.decodeUnknownOption(TodoDragPayload);
 export const encodeTodoDragPayload = Schema.encodeSync(TodoDragPayload);
 

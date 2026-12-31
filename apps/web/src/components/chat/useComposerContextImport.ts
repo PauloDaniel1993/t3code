@@ -552,8 +552,15 @@ export function useComposerContextImport(input: {
           break;
         }
         case "todo": {
-          // A task stays on its own project's list, and an answer to a question carries none.
-          if (questionAttachmentTarget !== null || record.projectId !== activeProjectId) break;
+          // A task stays on its own machine's and project's list, and an answer to a question
+          // carries none.
+          if (
+            questionAttachmentTarget !== null ||
+            record.projectId !== activeProjectId ||
+            (sourceEnvironmentId !== null && sourceEnvironmentId !== environmentId)
+          ) {
+            break;
+          }
           addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
             appendReference: false,
           });

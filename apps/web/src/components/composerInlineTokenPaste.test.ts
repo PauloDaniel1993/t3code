@@ -1,11 +1,11 @@
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { threadContextRecord, todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 
 import { importPastedComposerText, readPastedComposerClipboard } from "./composerInlineTokenPaste";
@@ -64,6 +64,25 @@ describe("importPastedComposerText", () => {
       "text/plain": String.raw`[Fix \[login\]](https://app.t3.codes/threads/env-1/thread-1)`,
     });
     expect(importPastedComposerText(withBrackets, importAll([]))).toBe(chip("Fix login"));
+  });
+
+  it("pastes a task its composer refused, from another project's list, as the task's words", () => {
+    const record = todoContextRecord({
+      id: TodoId.make("todo:1"),
+      projectId: ProjectId.make("project-game"),
+      text: "Balance the dragon",
+    });
+    const paste = {
+      text: `Do [${record.label}](t3-context://v1/todo/${record.contextId}) next`,
+      context: {
+        version: 1,
+        source: thread,
+        records: [record],
+      } as ComposerContextClipboardFragment,
+      hasCopiedContext: true,
+    };
+    expect(importPastedComposerText(paste, () => new Map())).toBe("Do Balance the dragon next");
+    expect(importPastedComposerText(paste, importAll([]))).toBe(paste.text);
   });
 
   it("imports CRLF and CR clipboard text with LF line breaks", () => {

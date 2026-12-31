@@ -1709,8 +1709,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Listed tasks ${{ count }} time`,
-                other: part`Listed tasks ${{ count }} times`,
+                one: part`Listed project tasks ${{ count }} time`,
+                other: part`Listed project tasks ${{ count }} times`,
               },
             )}`,
           )
@@ -1718,8 +1718,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to list tasks ${{ count }} time`,
-                other: part`Tried to list tasks ${{ count }} times`,
+                one: part`Tried to list project tasks ${{ count }} time`,
+                other: part`Tried to list project tasks ${{ count }} times`,
               },
             )}`,
           );
@@ -1732,8 +1732,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Added ${{ count }} task`,
-                other: part`Added ${{ count }} tasks`,
+                one: part`Added ${{ count }} project task`,
+                other: part`Added ${{ count }} project tasks`,
               },
             )}`,
           )
@@ -1741,8 +1741,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to add ${{ count }} task`,
-                other: part`Tried to add ${{ count }} tasks`,
+                one: part`Tried to add ${{ count }} project task`,
+                other: part`Tried to add ${{ count }} project tasks`,
               },
             )}`,
           );
@@ -1755,8 +1755,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Completed ${{ count }} task`,
-                other: part`Completed ${{ count }} tasks`,
+                one: part`Completed ${{ count }} project task`,
+                other: part`Completed ${{ count }} project tasks`,
               },
             )}`,
           )
@@ -1764,8 +1764,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to complete ${{ count }} task`,
-                other: part`Tried to complete ${{ count }} tasks`,
+                one: part`Tried to complete ${{ count }} project task`,
+                other: part`Tried to complete ${{ count }} project tasks`,
               },
             )}`,
           );
@@ -1778,8 +1778,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Updated ${{ count }} task`,
-                other: part`Updated ${{ count }} tasks`,
+                one: part`Updated ${{ count }} project task`,
+                other: part`Updated ${{ count }} project tasks`,
               },
             )}`,
           )
@@ -1787,8 +1787,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to update ${{ count }} task`,
-                other: part`Tried to update ${{ count }} tasks`,
+                one: part`Tried to update ${{ count }} project task`,
+                other: part`Tried to update ${{ count }} project tasks`,
               },
             )}`,
           );
@@ -1801,8 +1801,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Deleted ${{ count }} task`,
-                other: part`Deleted ${{ count }} tasks`,
+                one: part`Deleted ${{ count }} project task`,
+                other: part`Deleted ${{ count }} project tasks`,
               },
             )}`,
           )
@@ -1810,8 +1810,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to delete ${{ count }} task`,
-                other: part`Tried to delete ${{ count }} tasks`,
+                one: part`Tried to delete ${{ count }} project task`,
+                other: part`Tried to delete ${{ count }} project tasks`,
               },
             )}`,
           );

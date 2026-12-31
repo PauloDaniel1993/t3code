@@ -75,9 +75,10 @@ it.effect("keeps each project's list apart, for clients, agents and dragged item
       .pipe(Effect.flip);
     assert.include(refused.message, "list_todos");
     // An agent edits and deletes only in its own project too.
-    const reworded = yield* todos.update({ id: other.id, text: "x" }, app).pipe(Effect.flip);
+    const agent = { threadId: threadA, projectId: app };
+    const reworded = yield* todos.update({ id: other.id, text: "x" }, agent).pipe(Effect.flip);
     assert.include(reworded.message, "list_todos");
-    const removed = yield* todos.delete(other.id, app).pipe(Effect.flip);
+    const removed = yield* todos.delete(other.id, agent).pipe(Effect.flip);
     assert.include(removed.message, "list_todos");
 
     // An item dropped into another project's thread stays where it was.
@@ -107,11 +108,20 @@ it.effect("follows an item from message to completion", () =>
     yield* discarded("other", yield* tick);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
 
-    // Only the thread that has the item may finish it.
-    const taken = yield* todos
-      .complete(todo.id, { threadId: threadB, projectId: app })
-      .pipe(Effect.flip);
-    assert.include(taken.message, "Another thread");
+    // Nor does a later message in its own thread: the one that started it keeps it.
+    yield* sent("follow-up", threadA, [todo], yield* tick);
+    yield* discarded("follow-up", yield* tick);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+
+    // Only the thread that has the item may finish, release or delete it.
+    const other = { threadId: threadB, projectId: app };
+    for (const refused of [
+      todos.complete(todo.id, other),
+      todos.update({ id: todo.id, status: "todo" }, other),
+      todos.delete(todo.id, other),
+    ]) {
+      assert.include((yield* Effect.flip(refused)).message, "Another thread");
+    }
     const done = yield* todos.complete(todo.id, { threadId: threadA, projectId: app });
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
@@ -124,9 +134,28 @@ it.effect("follows an item from message to completion", () =>
     yield* sent("m2", threadB, [todo], yield* tick);
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
 
+    // A thread that moves to another project gives back what it was doing in the one it left.
     yield* tick;
-    yield* handle({ type: "thread.deleted", threadId: threadB });
+    yield* handle({
+      type: "thread.metadata-updated",
+      threadId: threadB,
+      payload: { projectId: app },
+    });
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    yield* handle({
+      type: "thread.metadata-updated",
+      threadId: threadB,
+      payload: { projectId: game },
+    });
     assert.deepStrictEqual(yield* status, ["todo", undefined]);
+
+    // So does one that is archived or deleted.
+    for (const type of ["thread.archived", "thread.deleted"]) {
+      yield* sent(`before ${type}`, threadB, [todo], yield* tick);
+      assert.deepStrictEqual(yield* status, ["doing", threadB]);
+      yield* handle({ type, threadId: threadB });
+      assert.deepStrictEqual(yield* status, ["todo", undefined]);
+    }
   }).pipe(Effect.provide(layer())),
 );
 
@@ -204,15 +233,17 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.include(full.message, "500 open tasks");
     const stillDone = yield* todos.update({ id: finished.id, status: "todo" }).pipe(Effect.flip);
     assert.include(stillDone.message, "500 open tasks");
-    // A message cannot reopen a finished task past the limit either.
+    // A message cannot reopen a finished task past the limit either, however many it carries.
     yield* sent("over", threadA, [finished], yield* tick);
+    yield* todos.update({ id: open[0]!.id, status: "done" });
+    yield* sent("two for one place", threadA, [finished, open[0]!], yield* tick);
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);
     assert.lengthOf(openOnly.todos, 500);
     // The limit is per project.
     yield* todos.add({ projectId: game, text: "Balance the dragon" });
 
-    yield* Effect.forEach(open.slice(0, 3), ({ id }) => todos.update({ id, status: "done" }));
+    yield* Effect.forEach(open.slice(1, 4), ({ id }) => todos.update({ id, status: "done" }));
     const page = yield* todos.list({ projectId: app, completedLimit: 2 });
     assert.strictEqual(page.completedCount, 4);
     assert.lengthOf(
