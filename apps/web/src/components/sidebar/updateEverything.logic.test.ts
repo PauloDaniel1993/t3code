@@ -141,7 +141,7 @@ describe("collectServerUpdateTargets", () => {
 
   it("reports a connected server that is behind and only updates on its own machine", () => {
     const needsManualUpdate = (server: UpdateEverythingMachine) =>
-      collectServerUpdateTargets([server], "0.0.50").needsManualUpdate;
+      collectServerUpdateTargets([server], "0.0.50").skipped.some((entry) => entry.manual);
 
     expect(needsManualUpdate(machine("manual", "0.0.40", undefined))).toBe(true);
     expect(

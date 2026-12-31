@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => {
     isElectron: true,
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
-    hasBlockedServer: false,
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -57,7 +56,6 @@ vi.mock("./useUpdateEverything", async () => {
       useSyncExternalStore(mocks.subscribe, () => mocks.version);
       return {
         hasUpdates: mocks.hasUpdates,
-        hasBlockedServer: mocks.hasBlockedServer,
         summary: "Update everything",
         version: null,
         providerCount: 0,
@@ -96,19 +94,16 @@ function setup(
   {
     isElectron = true,
     hasUpdates = false,
-    hasBlockedServer = false,
     rows = [],
   }: {
     isElectron?: boolean;
     hasUpdates?: boolean;
-    hasBlockedServer?: boolean;
     rows?: ReadonlyArray<UpdateEverythingRow>;
   } = {},
 ) {
   mocks.isElectron = isElectron;
   mocks.update = update;
   mocks.hasUpdates = hasUpdates;
-  mocks.hasBlockedServer = hasBlockedServer;
   mocks.rows = rows;
 }
 
@@ -175,22 +170,22 @@ describe("SidebarUpdatePill update everything", () => {
 
   it("shows the button and names the machine when another machine needs a manual update", async () => {
     setup(null, {
-      hasBlockedServer: true,
       rows: [
         {
           environmentId: null,
           label: "MacBook",
           app: null,
           skipped: "needs a manual update",
+          manual: true,
           providers: [],
         },
       ],
     });
     await using screen = await render(<SidebarUpdatePill />);
-    await userEvent.click(screen.getByRole("button", { name: "Update available" }));
+    await userEvent.click(screen.getByRole("button", { name: "Needs a manual update: MacBook" }));
 
-    await expect.element(page.getByRole("heading", { name: "Update available" })).toBeVisible();
-    await expect.element(page.getByText("needs a manual update")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Manual update needed" })).toBeVisible();
+    await expect.element(page.getByText("needs a manual update", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   });
 

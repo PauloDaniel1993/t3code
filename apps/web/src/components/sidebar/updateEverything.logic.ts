@@ -73,6 +73,8 @@ export interface SkippedMachine {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly reason: string;
+  /** Connected and behind, but only someone on that machine can update it. */
+  readonly manual?: boolean;
 }
 
 /** The registry can know a release this app's own check has not found yet. Only a newer release on
@@ -100,13 +102,10 @@ export function collectServerUpdateTargets(
   readonly skipped: SkippedMachine[];
   /** A server refused this release itself, so nothing else tells the user it is behind. */
   readonly hasRefusal: boolean;
-  /** A connected server is behind and only someone on that machine can update it. */
-  readonly needsManualUpdate: boolean;
 } {
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
   let hasRefusal = false;
-  let needsManualUpdate = false;
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
@@ -116,20 +115,23 @@ export function collectServerUpdateTargets(
     ) {
       continue;
     }
-    const skip = (reason: string) =>
-      skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
+    const skip = (reason: string, manual = false) =>
+      skipped.push({
+        environmentId: machine.environmentId,
+        label: machine.label,
+        reason,
+        ...(manual ? { manual } : {}),
+      });
     const reason = serverUpdateSkipReason(machine, targetVersion, resolve);
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     if (config === null || selfUpdate === null || reason !== null) {
-      skip(reason ?? resolve(msg("not connected")));
-      if (
+      skip(
+        reason ?? resolve(msg("not connected")),
         config !== null &&
-        !supportsServerUpdate(config.environment.capabilities) &&
-        machineUnavailableReason(machine, resolve) === null &&
-        managedMachineUpdateDenial(config, targetVersion, resolve) === undefined
-      ) {
-        needsManualUpdate = true;
-      }
+          !supportsServerUpdate(config.environment.capabilities) &&
+          machineUnavailableReason(machine, resolve) === null &&
+          managedMachineUpdateDenial(config, targetVersion, resolve) === undefined,
+      );
       continue;
     }
     const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
@@ -158,7 +160,7 @@ export function collectServerUpdateTargets(
     };
     targets.push(target);
   }
-  return { targets, skipped, hasRefusal, needsManualUpdate };
+  return { targets, skipped, hasRefusal };
 }
 
 /** The latest release on the track a fleet switches to, as npm reports it. */
@@ -847,6 +849,8 @@ export interface UpdateEverythingRow {
   readonly label: string;
   readonly app: "this-app" | "server" | "desktop-app" | null;
   readonly skipped: string | null;
+  /** The skipped server needs someone on its machine to update it. */
+  readonly manual?: boolean;
   readonly providers: ReadonlyArray<string>;
 }
 
@@ -1082,7 +1086,10 @@ export function describeUpdateEverything(
     update(machine.environmentId, machine.label, { providers });
   }
   for (const machine of plan.skipped) {
-    update(machine.environmentId, machine.label, { skipped: machine.reason });
+    update(machine.environmentId, machine.label, {
+      skipped: machine.reason,
+      ...(machine.manual ? { manual: true } : {}),
+    });
   }
 
   const providerCount = drivers.size;

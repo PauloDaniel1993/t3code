@@ -62,8 +62,6 @@ interface UpdateEverythingDialogProps {
   readonly busy?: boolean;
   /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
-  /** Machines are behind and none can update from here, so the reasons are the content. */
-  readonly blockedOnly?: boolean;
 }
 
 type UpdateEverythingDialogContentProps = Omit<
@@ -114,7 +112,6 @@ function UpdateEverythingDialogContent({
   disabledReason = null,
   busy = false,
   checking = false,
-  blockedOnly = false,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
   const m = useMessages();
@@ -137,10 +134,15 @@ function UpdateEverythingDialogContent({
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
   const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
-  const skipped = rows.filter((row) => row.skipped !== null);
+  const manual = rows.filter((row) => row.manual);
+  const skipped = rows.filter((row) => row.skipped !== null && !row.manual);
   const hasNothingToUpdate = title === undefined && updating.length === 0;
   const hasBody =
-    notes.length > 0 || updating.length > 0 || skipped.length > 0 || releaseNotes !== null;
+    notes.length > 0 ||
+    updating.length > 0 ||
+    manual.length > 0 ||
+    skipped.length > 0 ||
+    releaseNotes !== null;
 
   return (
     <>
@@ -150,8 +152,8 @@ function UpdateEverythingDialogContent({
             (updating.length === 0
               ? checking
                 ? gt`Checking for updates…`
-                : blockedOnly
-                  ? gt`Update available`
+                : manual.length > 0
+                  ? gt`Manual update needed`
                   : skipped.length > 0
                     ? gt`Nothing to update`
                     : gt`Up to date`
@@ -261,8 +263,17 @@ function UpdateEverythingDialogContent({
                 ))}
               </div>
             ) : null}
+            {manual.length > 0 ? (
+              <ul className="flex flex-col gap-1 text-sm">
+                {manual.map((row) => (
+                  <li key={row.environmentId} className="wrap-anywhere">
+                    {row.label} <span className="text-warning">{row.skipped}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {skipped.length > 0 ? (
-              <Collapsible defaultOpen={blockedOnly}>
+              <Collapsible>
                 <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">
                   <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
                   {gt`${plural(

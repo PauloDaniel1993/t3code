@@ -348,8 +348,11 @@ function SidebarUpdateControl() {
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
   // With nothing else to update, the button still opens the dialog that says why a server is behind.
+  const manualMachines = everything.rows.filter((row) => row.manual);
   const showsBlockedOnly =
-    everything.hasBlockedServer && !everything.hasUpdates && action === "none";
+    (everything.hasRefusedServer || manualMachines.length > 0) &&
+    !everything.hasUpdates &&
+    action === "none";
   const runsEverything = (everything.hasUpdates || showsBlockedOnly) && !isDownloading;
   // A local update alone still confirms through the dialog when it would leave servers behind.
   const confirmsEverything =
@@ -375,10 +378,14 @@ function SidebarUpdateControl() {
     !showUpdateDetails && !showCheckIcon
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
+  const manualTooltip =
+    manualMachines.length > 0
+      ? gt`Needs a manual update: ${{ machines: manualMachines.map((row) => row.label).join(", ") }}`
+      : null;
   const tooltip = runsEverything
     ? showsBlockedOnly
-      ? gt`Update available`
-      : everything.summary
+      ? (manualTooltip ?? gt`Update available`)
+      : [everything.summary, manualTooltip].filter((line) => line !== null).join("\n")
     : showUpdateDetails
       ? state
         ? getDesktopUpdateButtonTooltip(state, messages)
@@ -543,7 +550,6 @@ function SidebarUpdateControl() {
       }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
-      blockedOnly={showsBlockedOnly}
       onConfirm={() => void runEverything()}
     />
   );
