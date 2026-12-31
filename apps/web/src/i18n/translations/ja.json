@@ -4114,8 +4114,6 @@
   "ae3f2cf068bdab63": [["total", "plural", { "other": [["total"], " 件中 ", ["kept"], " 件のタイトルを維持しました"] }]],
   "536d19946cd9f550": "現在のタイトルはすでにこれらのスレッドに合っています。",
   "086b6cef06dbbd41": "それらのタイトルはすでに各スレッドに合っています。",
-  "389b5d6527849667": "別のモデル用のコピーです。タスクは「進行中」に移動しません。",
-  "785d81d6530c9158": ["タスクのコピー、", ["label"]],
   "479c6d8654842ba3": ["タスク、", ["label"]],
   "fa5c127b732c279d": "Choose an existing project to link.",
   "e70a69126bf7adcb": "The project was saved, but could not be opened",

@@ -1,5 +1,4 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import {
   type Todo,
   TODO_COMPLETED_LIMIT_MAX,
@@ -55,18 +54,19 @@ export interface UnsendableTodo {
 }
 
 /**
- * The first of a message's tasks that must not go as it is: it was deleted, another thread is
- * doing it, or its words changed since its chip got them. `threadId` is null for a thread the
- * message starts. `tasks` gives the tasks as they are now: nothing is asked for a message without
- * one, and tasks that are not here yet are waited for. A wait without an answer holds it too.
+ * The first of a message's tasks that must not go as it is. `threadId` is null for a thread the
+ * message starts; `sentTo` has the threads this same message already went to for other models, one
+ * of which may be doing the task. A task list that is not here yet is waited for, and a wait
+ * without an answer holds the message too.
  */
 export function unsendableTodo(
-  sent: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "text" | "copy">>,
+  sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
   threadId: ThreadId | null,
   tasks: {
     readonly read: () => TodoListResult | null;
     readonly wait: () => Promise<TodoListResult | null>;
   },
+  sentTo: ReadonlySet<ThreadId> = new Set(),
 ): UnsendableTodo | null | Promise<UnsendableTodo | null> {
   const judge = (list: TodoListResult | null): UnsendableTodo | null => {
     // Sent unchecked, it could tell an agent to do deleted, reworded or taken work.
@@ -74,16 +74,16 @@ export function unsendableTodo(
     for (const record of sent) {
       const todo = list.todos.find((candidate) => candidate.id === record.todoId);
       if (todo === undefined) return { reason: "deleted", text: record.text };
-      // A copy goes to one more thread by design, whoever has the task.
+      const holder = todo.threadId;
       if (
-        !record.copy &&
         todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !==
-          null
+          null &&
+        !(holder !== undefined && sentTo.has(holder))
       ) {
         return {
           reason: "other-thread",
           text: todo.text,
-          ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
+          ...(holder === undefined ? {} : { holder }),
         };
       }
       // The agent would be told to do words the list no longer has.
@@ -145,14 +145,8 @@ export const liveTodos = (
 });
 
 /** The records of the tasks a draft holds, with the words those tasks have now. */
-export const heldTodoRecords = (
-  list: TodoListResult,
-  held: ReadonlyArray<TodoContextRecord>,
-): TodoContextRecord[] =>
-  held.flatMap((record) => {
-    const todo = list.todos.find(({ id }) => id === record.todoId);
-    return todo ? [{ ...todoContextRecord(todo), ...(record.copy ? { copy: true } : {}) }] : [];
-  });
+export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>
+  list.todos.map(todoContextRecord).filter((record) => held.has(record.contextId));
 
 /**
  * Unsaved work in a task list, kept outside any component so it survives the list leaving the

@@ -998,14 +998,6 @@ describe("composerDraftStore environment contexts", () => {
     store.addEnvironmentContexts(threadRef, [reworded]);
     const refreshed = draftFor(threadId, TEST_ENVIRONMENT_ID);
     expect(refreshed?.environmentContexts).toEqual([vps, reworded]);
-    // A draft may hold a task as a copy; adding it from the list links it.
-    store.setEnvironmentContexts(threadRef, [vps, { ...reworded, copy: true }]);
-    store.addEnvironmentContexts(threadRef, [reworded]);
-    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.environmentContexts).toEqual([vps, reworded]);
-    // An older copy, as from a message taken back in another model's thread, does not replace it.
-    const stale = { ...todoContextRecord({ ...task, text: "Fix it" }), copy: true };
-    store.addEnvironmentContexts(threadRef, [stale]);
-    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.environmentContexts).toEqual([vps, reworded]);
     // A task is on its machine's list, so automatic routing must not move its draft away. A
     // mentioned machine alone leaves the draft free to move.
     expect([draft, refreshed].map((held) => composerDraftStaysOnMachine(held!))).toEqual([

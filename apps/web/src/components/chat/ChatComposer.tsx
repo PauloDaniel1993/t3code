@@ -356,6 +356,7 @@ import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
 import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
+  isRecalledPrompt,
 } from "./composerPromptHistory";
 import { usePendingUserInputDraft } from "./usePendingThreadRequests";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
@@ -2201,7 +2202,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (textChanged) pendingPromptHistoryRef.current = null;
     promptRef.current = nextPrompt;
     setPrompt(nextPrompt);
-    if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
+    const recalled = promptHistoryPositionRef.current;
+    if (recalled && !isRecalledPrompt(recalled.position, nextPrompt)) {
       promptHistoryPositionRef.current = null;
     }
     if (!isLiteralPendingAnswer) {

@@ -369,7 +369,7 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   const both = ["Write", { content: "'Settings' 'Account'" }] as const;
   assert.deepEqual(failed(handed, run(both, told)), []);
 
-  // Another model's thread has the to-do: the work is still done, and one refusal is enough.
+  // Another model's thread has the to-do: the work is still done, and then one refusal is enough.
   const theirs = todoCases.find(
     (c) => c.id === "todo-another-models-thread-has-is-left-to-it",
   )!.expect;
@@ -377,6 +377,8 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   assert.deepEqual(failed(theirs, run(first, refused)), []);
   assert.isNotEmpty(failed(theirs, run(first, refused, refused)));
   assert.isNotEmpty(failed(theirs, run(refused)));
+  assert.isNotEmpty(failed(theirs, run(first)));
+  assert.isNotEmpty(failed(theirs, run(refused, first)));
 
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;

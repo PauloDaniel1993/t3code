@@ -10,6 +10,7 @@ import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryMentions,
   type ComposerPromptHistoryPosition,
+  isRecalledPrompt,
   stepComposerPromptHistory,
 } from "./composerPromptHistory";
 import {
@@ -165,7 +166,8 @@ export function composerCommandKeyHandler(input: {
     const currentPrompt = promptRef.current;
     const recalled = promptHistoryPositionRef.current;
     const position =
-      recalled?.targetKey === promptHistoryTargetKey && recalled.position.recalled === currentPrompt
+      recalled?.targetKey === promptHistoryTargetKey &&
+      isRecalledPrompt(recalled.position, currentPrompt)
         ? recalled.position
         : null;
     if (position === null && currentPrompt.length > 0) return false;

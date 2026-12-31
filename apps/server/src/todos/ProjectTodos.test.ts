@@ -3,7 +3,6 @@ import { assert, it } from "@effect/vitest";
 import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 import {
-  copyTodoContexts,
   formatComposerContextReference,
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
@@ -120,17 +119,11 @@ it.effect("follows an item from message to completion", () =>
       .pipe(Effect.map(({ todos }) => [todos[0]?.status, todos[0]?.threadId]));
     const todo = yield* todos.add({ projectId: app, text: "Fix the sidebar" });
 
-    // A copy, sent beside the thread that gets the item, takes nothing on.
-    const copied = message("copy", threadB, [todo], yield* tick);
-    const records = copyTodoContexts(copied.payload.context.records);
-    yield* handle({ ...copied, payload: { ...copied.payload, context: { version: 1, records } } });
-    assert.deepStrictEqual(yield* status, ["todo", undefined]);
-
     yield* sent("m1", threadA, [todo], yield* tick);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
 
-    // A message in another thread does not take an item that is being done, so discarding
-    // that message changes nothing.
+    // A message in another thread, as each model of one send gets, does not take an item that is
+    // being done, so discarding that message changes nothing.
     yield* sent("other", threadB, [todo], yield* tick);
     yield* discarded("other", yield* tick);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);

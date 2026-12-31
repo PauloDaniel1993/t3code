@@ -41,7 +41,6 @@ import {
   restoreComposerDraft,
   startFanoutThread,
 } from "./chatViewSend";
-import { copyTodoContexts } from "@t3tools/shared/composerContextReferences";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 
 interface MultipleModelSendInput {
@@ -86,8 +85,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   });
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
-  const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =
-    draftSendState(routeThreadKey);
+  const {
+    sendInFlight: sendInFlightRef,
+    uncertainSubmissions: uncertainSubmissionsRef,
+    sentTo,
+  } = draftSendState(routeThreadKey);
 
   return async ({
     threadId,
@@ -127,8 +129,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let releasedComposer = false;
     let canRestoreDraft = () => false;
     let startedCount = 0;
-    // The first model's thread holds the message's tasks once it starts.
-    let tasksTaken = false;
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
@@ -165,9 +165,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         draftId ? useComposerDraftStore.getState().getDraftSession(draftId)?.group : undefined,
         environmentId,
       );
-      const copies = context && { ...context, records: copyTodoContexts(context.records) };
       const starts = Promise.all(
-        targets.map(async (target, index) => {
+        targets.map(async (target) => {
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
@@ -180,6 +179,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
+              sentTo.add(targetThreadId);
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -190,8 +190,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     attachments,
                     ...withMessageContext({
                       text: target.text,
-                      // Only one thread holds a task, so the first one takes them.
-                      context: index === 0 ? context : copies,
+                      context,
                     }),
                   },
                   modelSelection: target.selection,
@@ -231,7 +230,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           });
           if (started) startedCount += 1;
           else failedSelections.push(target.selection);
-          if (started && index === 0) tasksTaken = true;
         }),
       );
       sendInFlightRef.current = false;
@@ -263,18 +261,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       failedSelections.push(...selections);
       setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg("Failed to send messages.")));
     }
+    if (failedSelections.length === 0) sentTo.clear();
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {
-        restoreComposerDraft(
-          composerDraftTarget,
-          tasksTaken
-            ? {
-                ...sendSnapshot,
-                environmentContexts: copyTodoContexts(sendSnapshot.environmentContexts),
-              }
-            : sendSnapshot,
-        );
+        restoreComposerDraft(composerDraftTarget, sendSnapshot);
         if (composerRef.current && currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
           composerRef.current.resetCursorState({

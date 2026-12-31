@@ -4040,8 +4040,6 @@
   "ae3f2cf068bdab63": [["total", "plural", { "one": ["Se conservó ", ["kept"], " de ", ["total"], " título"], "other": ["Se conservaron ", ["kept"], " de ", ["total"], " títulos"] }]],
   "536d19946cd9f550": "Los títulos actuales ya encajan con estos hilos.",
   "086b6cef06dbbd41": "Esos títulos ya encajan con sus hilos.",
-  "389b5d6527849667": "Copia para otro modelo. No mueve la tarea a En curso.",
-  "785d81d6530c9158": ["Copia de tarea, ", ["label"]],
   "479c6d8654842ba3": ["Tarea, ", ["label"]],
   "fa5c127b732c279d": "Choose an existing project to link.",
   "e70a69126bf7adcb": "The project was saved, but could not be opened",

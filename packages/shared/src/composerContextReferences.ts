@@ -710,18 +710,6 @@ export function unlinkTodoContexts<Record extends ComposerContextRecord>(
   };
 }
 
-/**
- * The same records with their tasks as copies: for a message that goes to a second thread, since
- * only one thread holds a task. Its agent may still complete one the first thread did not take.
- */
-export function copyTodoContexts<Record extends ComposerContextRecord>(
-  records: ReadonlyArray<Record>,
-): Record[] {
-  return records.map((record) =>
-    record.kind === "todo" && "todoId" in record ? { ...record, copy: true } : record,
-  );
-}
-
 /** The task records a message's text refers to: the tasks it is sent with. */
 export function sentTodoContexts(
   text: string,

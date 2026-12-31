@@ -596,8 +596,7 @@ it("keeps a pasted or restored task, but only in its own project", async () => {
   });
   let imported!: ReturnType<Importer["importContextRecords"]>;
   await act(async () => {
-    // Copied out of the thread of a second model, where it was a copy.
-    imported = importer.importContextRecords([{ ...own, copy: true }, foreign], null);
+    imported = importer.importContextRecords([own, foreign], null);
   });
   expect(imported.get(own.contextId)).toBe(own.contextId);
   expect(imported.has(foreign.contextId)).toBe(false);

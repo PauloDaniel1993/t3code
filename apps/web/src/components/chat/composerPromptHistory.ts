@@ -58,6 +58,17 @@ export interface ComposerPromptHistoryPosition {
   readonly recalled: string;
 }
 
+/**
+ * Whether the composer still holds what was recalled. A chip's label is not part of that: a task
+ * reworded since the message was sent gives its chip new words right after the recall.
+ */
+export function isRecalledPrompt(position: ComposerPromptHistoryPosition, prompt: string) {
+  if (position.recalled === prompt) return true;
+  const unlabelled = (text: string) =>
+    replaceComposerContextReferences(text, ({ contextId }) => contextId);
+  return unlabelled(position.recalled) === unlabelled(prompt);
+}
+
 function findActive(
   entries: ReadonlyArray<ComposerPromptHistoryEntry>,
   position: ComposerPromptHistoryPosition,
@@ -247,7 +258,7 @@ export function stepComposerPromptHistory(input: {
 }): ComposerPromptHistoryStep | null {
   const { entries, position, currentPrompt } = input;
   const activeIndex =
-    position && position.recalled === currentPrompt ? findActive(entries, position) : -1;
+    position && isRecalledPrompt(position, currentPrompt) ? findActive(entries, position) : -1;
 
   if (input.direction === "backward") {
     if (activeIndex < 0 && currentPrompt.length > 0) return null;

@@ -3358,8 +3358,6 @@
   "ae3f2cf068bdab63": [["total", "plural", { "other": ["제목 ", ["total"], "개 중 ", ["kept"], "개 유지함"] }]],
   "536d19946cd9f550": "현재 제목이 이미 이 스레드들에 적합합니다.",
   "086b6cef06dbbd41": "해당 제목이 이미 각 스레드에 적합합니다.",
-  "389b5d6527849667": "다른 모델용 사본입니다. 작업이 진행 중으로 이동하지 않습니다.",
-  "785d81d6530c9158": ["작업 사본, ", ["label"]],
   "479c6d8654842ba3": ["작업, ", ["label"]],
   "fa5c127b732c279d": "Choose an existing project to link.",
   "e70a69126bf7adcb": "The project was saved, but could not be opened",

@@ -1,4 +1,8 @@
-import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, ScheduledTaskId, TodoId } from "@t3tools/contracts/baseSchemas";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -116,5 +120,15 @@ describe("stepComposerPromptHistory", () => {
     expect(backward(position, "third edited")).toBeNull();
     expect(forward(position, "third edited")).toBeNull();
     expect(backward(position, "")?.position).toEqual({ entryId: "m3", recalled: "third" });
+  });
+
+  it("keeps its place when a recalled task's chip gets the words the task has now", () => {
+    const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1") };
+    const chip = (text: string) =>
+      `Do ${formatComposerContextReference(todoContextRecord({ ...task, text }))} now`;
+    const position = { entryId: "m2", recalled: chip("Fix it") };
+    expect(backward(position, chip("Fix the sidebar"))?.prompt).toBe("first");
+    expect(forward(position, chip("Fix the sidebar"))?.prompt).toBe("third");
+    expect(backward(position, `${chip("Fix the sidebar")} please`)).toBeNull();
   });
 });

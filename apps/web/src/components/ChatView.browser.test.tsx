@@ -10,6 +10,7 @@ import {
   BearerConnectionRegistration,
   BearerConnectionTarget,
 } from "@t3tools/client-runtime/connection";
+import { sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
@@ -22,6 +23,7 @@ import {
   TodoId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ProviderThread,
@@ -29,7 +31,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import type { TodoListResult } from "@t3tools/contracts/todo";
+import type { Todo, TodoListResult } from "@t3tools/contracts/todo";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -59,6 +61,7 @@ import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
+import { serverEnvironment } from "../state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -1079,32 +1082,25 @@ it("holds a message until its attached task is checked against the list as it is
   expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));
 });
 
-it.each([
-  { fails: "gpt-5.5", restored: { copy: true } },
-  // The first thread never took the task, so the draft still holds the task itself.
-  { fails: "gpt-5.4", restored: {} },
-])("gives a task to the first of several models when $fails fails", async ({ fails, restored }) => {
+it("sends a task to every model, and again for one that failed beside the one doing it", async () => {
   using _environment = installFakeEnvironment([]);
   const task = todoContextRecord({
-    id: TodoId.make(`todo:several-models-${fails}`),
+    id: TodoId.make("todo:several-models"),
     projectId: PROJECT_ID,
     text: "/goal Fix the export",
   });
+  const todo: Todo = {
+    id: task.todoId,
+    projectId: PROJECT_ID,
+    text: task.text,
+    status: "todo",
+    createdAt: "2026-12-31T00:00:00.000Z",
+  };
+  const taken = Promise.withResolvers<TodoListResult>();
   using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
     Stream.concat(
-      Stream.succeed({
-        todos: [
-          {
-            id: task.todoId,
-            projectId: PROJECT_ID,
-            text: task.text,
-            status: "todo",
-            createdAt: "2026-12-31T00:00:00.000Z",
-          },
-        ],
-        completedCount: 0,
-      }),
-      Stream.never,
+      Stream.make({ todos: [todo], completedCount: 0 }),
+      Stream.concat(Stream.fromEffect(Effect.promise(() => taken.promise)), Stream.never),
     ),
   );
   // A worktree launch waits for the project's layout commands.
@@ -1116,13 +1112,18 @@ it.each([
     ORCHESTRATION_V2_WS_METHODS.launchThread,
     (input: OrchestrationV2ThreadLaunchInput) => {
       launches.push(input);
-      return input.modelSelection.model === fails
-        ? Effect.fail(new LaunchRefused())
+      return input.modelSelection.model === "gpt-5.5"
+        ? Effect.fail(
+            new OrchestrationDispatchCommandError({
+              message: "No room for another worktree",
+              bootstrapThreadDisposition: "not-created",
+            }),
+          )
         : Effect.succeed({ threadId: input.threadId, sequence: 1 });
     },
   );
-  const draftId = DraftId.make(`draft-several-models-${fails}`);
-  const threadId = ThreadId.make(`thread-several-models-${fails}`);
+  const draftId = DraftId.make("draft-several-models");
+  const threadId = ThreadId.make("thread-several-models");
   const store = useComposerDraftStore.getState();
   store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
     threadId,
@@ -1147,23 +1148,25 @@ it.each([
 
   // Every model gets the message with its chip, so the words cannot start a command or a skill.
   await vi.waitFor(() => expect(launches).toHaveLength(2));
-  const sent = launches.map((launch) => launch.initialMessage);
-  expect(sent.map((message) => message?.text.trim())).toEqual([
-    formatComposerContextReference(task),
-    formatComposerContextReference(task),
-  ]);
-  expect(sent.map((message) => message?.context?.records)).toEqual([
-    [task],
-    [{ ...task, copy: true }],
-  ]);
-  // The draft is put back for the failed model.
-  await vi.waitFor(() =>
-    expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.environmentContexts).toEqual(
-      [{ ...task, ...restored }],
-    ),
-  );
-  const name = "copy" in restored ? "Task copy, " : "Task, ";
-  await expect.element(editor.getByLabelText(`${name}${task.text}`, { exact: true })).toBeVisible();
+  for (const { initialMessage } of launches) {
+    expect(initialMessage?.text.trim()).toBe(formatComposerContextReference(task));
+    expect(initialMessage?.context?.records).toEqual([task]);
+  }
+  // The draft is put back for the failed model. By now the other one's thread is doing the task.
+  const chip = editor.getByLabelText(`Task, ${task.text}`, { exact: true });
+  await expect.element(chip).toBeVisible();
+  const holder = launches.find((launch) => launch.modelSelection.model === "gpt-5.4")!.threadId;
+  taken.resolve({ todos: [{ ...todo, status: "doing", threadId: holder }], completedCount: 0 });
+  const live = serverEnvironment.todosLive({
+    environmentId: ENVIRONMENT_ID,
+    input: sentTodosInput(PROJECT_ID, [task]),
+  });
+  await vi.waitFor(() => expect(JSON.stringify(appAtomRegistry.get(live))).toContain(holder));
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(3));
+  expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
+  expect(launches[2]!.initialMessage?.context?.records).toEqual([task]);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

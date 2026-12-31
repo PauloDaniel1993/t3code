@@ -13,7 +13,6 @@ import { SKILL_MENTION_PATTERN } from "./composerInlineTokens.ts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
-  copyTodoContexts,
   formatComposerContextReference,
   formatComposerContextHref,
   isImageReferencesOnly,
@@ -248,10 +247,7 @@ describe("provider projection", () => {
     // The agent is told about the character that does it, so it stays out of what it writes.
     expect(projected).toContain("text (T3 Code added the invisible U+2060");
 
-    // Every model of one send reads the same: whichever thread may complete the task, the list says.
-    const copies = copyTodoContexts([record]);
-    expect(projectComposerContextForProvider({ text: prompt, records: copies })).toBe(projected);
-    expect(sentTodoContexts(prompt, copies)).toEqual([{ ...record, copy: true }]);
+    expect(sentTodoContexts(prompt, [record])).toEqual([record]);
 
     // The chip's label is cut short; where no task can be sent, the whole task joins the user's own
     // words, with nothing added that an agent could copy into a file.

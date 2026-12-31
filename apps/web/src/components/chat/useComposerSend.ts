@@ -463,7 +463,7 @@ export function useComposerSend(input: ComposerSendInput) {
     resetLocalDispatch,
     setThreadError,
   });
-  const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
+  const { sendInFlight: sendInFlightRef, sentTo } = draftSendState(routeThreadKey);
   const composerSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
   // A send awaits uploads before it declines, so it reads the approvals pending by then.
@@ -778,7 +778,7 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: sentTodosInput(activeProject.id, sent),
       });
-      const refused = unsendableTodo(sent, threadId, liveTodos(appAtomRegistry, tasks));
+      const refused = unsendableTodo(sent, threadId, liveTodos(appAtomRegistry, tasks), sentTo);
       return refused instanceof Promise ? refused.then(warn) : warn(refused);
     };
     /**
