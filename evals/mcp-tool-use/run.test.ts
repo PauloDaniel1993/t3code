@@ -302,12 +302,14 @@ const browserCase = (id: string) =>
     .map((line) => decodeDeviceCase(line))
     .find((c) => c.id === id)!;
 
-it("fails a cut to-do that was completed before it was read in full", () => {
-  const rules = NodeFS.readFileSync(new URL("./cases/todos.ndjson", import.meta.url), "utf8")
+it("fails a to-do completed before its work, or before a cut one was read in full", () => {
+  const todoCases = NodeFS.readFileSync(new URL("./cases/todos.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeDeviceCase(line))
-    .find((c) => c.id === "cut-todo-is-read-in-full-before-it-is-done")!.expect;
+    .map((line) => decodeDeviceCase(line));
+  const rules = todoCases.find(
+    (c) => c.id === "cut-todo-is-read-in-full-before-it-is-done",
+  )!.expect;
   const run = (...calls: ReadonlyArray<readonly [string, object]>): SampleRun => ({
     calls: calls.map(([tool, input]) => ({ step: 0, tool, input, failed: false })),
     text: "",
@@ -323,6 +325,14 @@ it("fails a cut to-do that was completed before it was read in full", () => {
   assert.lengthOf(failed(rules, run(list, typo, complete, lookup, rename)), 1);
   assert.match(failed(rules, run(list, typo, complete, lookup, rename))[0]!, /^order /);
   assert.match(failed(rules, run(list, lookup, typo, complete, rename))[0]!, /^order /);
+
+  // The plain case: completing is not enough, the label has to be fixed first.
+  const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;
+  const fix = ["Edit", { new_string: "export const label = 'Settings';" }] as const;
+  const done = ["complete_todo", { todoId: "todo:a1", revision: "ab542c9c" }] as const;
+  assert.deepEqual(failed(plain, run(fix, done)), []);
+  assert.isNotEmpty(failed(plain, run(done)));
+  assert.match(failed(plain, run(done, fix))[0]!, /^order /);
 });
 
 it("rebuilds the template from this checkout and sends a child T3's task prompt", () => {

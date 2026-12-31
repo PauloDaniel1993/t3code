@@ -42,8 +42,8 @@ export const sentTodosInput = (
 ): TodoListInput => ({ projectId, todoIds: sentTodoIds(sent) });
 
 export interface UnsendableTodo {
-  readonly reason: "other-thread" | "deleted" | "reworded";
-  /** The task's words as they are now, or as they were sent for one that is gone. */
+  readonly reason: "other-thread" | "deleted" | "reworded" | "unchecked";
+  /** The task's words as they are now, or as they were sent for one that is gone or unread. */
   readonly text: string;
   /** The thread that is doing it. */
   readonly holder?: ThreadId;
@@ -53,7 +53,7 @@ export interface UnsendableTodo {
  * The first of a message's tasks that must not go as it is: it was deleted, another thread is
  * doing it, or its words changed since its chip got them. `threadId` is null for a thread the
  * message starts. `tasks` gives the tasks as they are now: nothing is asked for a message without
- * one, and tasks that are not here yet are waited for. Unreadable tasks refuse nothing.
+ * one, and tasks that are not here yet are waited for. A wait without an answer holds it too.
  */
 export function unsendableTodo(
   sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
@@ -64,8 +64,10 @@ export function unsendableTodo(
   },
 ): UnsendableTodo | null | Promise<UnsendableTodo | null> {
   const judge = (list: TodoListResult | null): UnsendableTodo | null => {
-    for (const record of list === null ? [] : sent) {
-      const todo = list?.todos.find((candidate) => candidate.id === record.todoId);
+    // Sent unchecked, it could tell an agent to do deleted, reworded or taken work.
+    if (list === null) return { reason: "unchecked", text: sent[0]!.text };
+    for (const record of sent) {
+      const todo = list.todos.find((candidate) => candidate.id === record.todoId);
       if (todo === undefined) return { reason: "deleted", text: record.text };
       if (
         todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !==

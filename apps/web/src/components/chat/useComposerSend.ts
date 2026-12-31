@@ -752,18 +752,23 @@ export function useComposerSend(input: ComposerSendInput) {
             : refused.reason === "reworded"
               ? [
                   msg("Attached task was reworded"),
-                  msg`It now reads "${{ title }}". Check the message, then send again.`,
+                  msg("Its words changed on the list. Check the message, then send again."),
                 ]
-              : refused.holder === activeThread?.id
-                ? // Only a side chat is refused a task its own thread is doing.
-                  [
-                    msg("Attached task stays with this thread"),
-                    msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+              : refused.reason === "unchecked"
+                ? [
+                    msg("Attached task could not be checked"),
+                    msg`The list did not answer for "${{ title }}". Send again, or remove the task to send without it.`,
                   ]
-                : [
-                    msg("Attached task is with another thread"),
-                    msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
-                  ];
+                : refused.holder === activeThread?.id
+                  ? // Only a side chat is refused a task its own thread is doing.
+                    [
+                      msg("Attached task stays with this thread"),
+                      msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+                    ]
+                  : [
+                      msg("Attached task is with another thread"),
+                      msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
+                    ];
         toastManager.add(
           stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),
         );
@@ -793,8 +798,24 @@ export function useComposerSend(input: ComposerSendInput) {
     const taskRefused = async (check: true | Promise<boolean>, sideChat = false) => {
       if (check === true) return true;
       sendInFlightRef.current = true;
-      const held = await heldBackAfterWait(check, () =>
-        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      const held = await heldBackAfterWait(
+        check,
+        () => useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        {
+          onScreen: isCurrentRouteThread,
+          setSending: (sending) => {
+            // A send that queues behind a setup leaves the setup's own state on screen.
+            if (sendQueuesBehindSetup) return;
+            if (!sending) return resetLocalDispatch();
+            beginLocalDispatch({
+              submissionIntent:
+                submissionIntent === "background" && !isLocalDraftThread
+                  ? "foreground"
+                  : submissionIntent,
+            });
+          },
+        },
+        sideChat,
       ).finally(() => {
         sendInFlightRef.current = false;
       });
@@ -804,7 +825,7 @@ export function useComposerSend(input: ComposerSendInput) {
           m(msg("Draft changed while preparing this message. Review it and send again.")),
         );
       }
-      return held !== null || (sideChat && !isCurrentRouteThread());
+      return held !== null;
     };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =

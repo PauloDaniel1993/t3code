@@ -174,7 +174,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     }
     outlivesRun = false;
 
-    // An agent that has to search for its tools is told to look for `*_todo*`: that finds all five.
+    // An agent that has to search for its tools is told to look for `*_todo*`: that finds all three.
     expect(ToolSearchToolkit.tools.tool_search.description).toContain("(*_todo*)");
     const exposure = McpToolExposure.make(
       () =>

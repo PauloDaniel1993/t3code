@@ -19,6 +19,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TodoId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import {
@@ -28,6 +29,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { TodoListResult } from "@t3tools/contracts/todo";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -38,7 +40,10 @@ import {
   injectHtmlRenderBootstrap,
 } from "@t3tools/shared/htmlRender";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -1008,6 +1013,58 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   );
   expect(dispatchedCommands().map((sent) => sent.type)).not.toContain("message.dispatch");
   expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
+});
+
+it("holds a message until its attached task is checked against the list as it is now", async () => {
+  // A thread without a run: the fake shell leaves out a run's times, which ends a sending state.
+  const thread = threadWithHistory("stale-task", 0);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const todo = {
+    id: TodoId.make("todo:export"),
+    projectId: PROJECT_ID,
+    text: "Fix the export",
+    status: "todo" as const,
+    createdAt: "2026-12-31T00:00:00.000Z",
+  };
+  // The list answers when the test lets it, as it does on a slow link.
+  const answer = Promise.withResolvers<TodoListResult>();
+  let asked = 0;
+  using _list = answerRpc(WS_METHODS.todosSubscribe, () => {
+    asked += 1;
+    return Stream.concat(Stream.fromEffect(Effect.promise(() => answer.promise)), Stream.never);
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  useComposerDraftStore.getState().addEnvironmentContexts(threadRef, [todoContextRecord(todo)]);
+  await expect.element(editor).toHaveTextContent("Fix the export");
+  await vi.waitFor(() => expect(asked).toBe(1));
+  const sends = () => dispatchedCommands().filter(({ type }) => type === "message.dispatch");
+
+  // No answer: the wait shows as sending, and the message stays rather than go unchecked.
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
+  await expect
+    .element(page.getByText("Attached task could not be checked"), { timeout: 6_000 })
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
+  expect(sends()).toEqual([]);
+
+  // The answer comes during the next try: the task has other words than its chip.
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
+  const reworded = { ...todo, text: "Fix the export and the import" };
+  answer.resolve({ todos: [reworded], completedCount: 0 });
+  await expect.element(page.getByText("Attached task was reworded")).toBeVisible();
+  expect(sends()).toEqual([]);
+
+  // The chip took the new words, so the message goes with them.
+  await expect.element(editor).toHaveTextContent("Fix the export and the import");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sends()).toHaveLength(1));
+  expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

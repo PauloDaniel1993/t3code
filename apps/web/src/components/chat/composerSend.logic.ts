@@ -29,17 +29,29 @@ export function composerDraftContentChanged(
 }
 
 /**
- * Waits for a check that had to ask the server before a send. The message is held back when the
- * check refuses it, and when the draft changed meanwhile: the send works from the text it read
- * before the wait, so what was typed during it would be neither sent nor kept.
+ * Waits for a check that had to ask the server before a send, shown as sending while the send's
+ * thread is on screen. Held back: a refused message, one whose draft changed meanwhile (the send
+ * works from the text read before the wait), and with `mustStay` one whose thread the user left.
  */
 export async function heldBackAfterWait(
   check: Promise<boolean>,
   readDraft: () => ComposerThreadDraftState | null,
-): Promise<"refused" | "changed" | null> {
+  screen: {
+    readonly onScreen: () => boolean;
+    readonly setSending: (sending: boolean) => void;
+  },
+  mustStay = false,
+): Promise<"refused" | "changed" | "left" | null> {
   const before = readDraft();
-  if (await check) return "refused";
-  return composerDraftContentChanged(before, readDraft()) ? "changed" : null;
+  const shown = screen.onScreen();
+  if (shown) screen.setSending(true);
+  const refused = await check.finally(() => {
+    // Another thread's composer is on screen by now if the user left: its state is not this one's.
+    if (shown && screen.onScreen()) screen.setSending(false);
+  });
+  if (refused) return "refused";
+  if (composerDraftContentChanged(before, readDraft())) return "changed";
+  return mustStay && !screen.onScreen() ? "left" : null;
 }
 
 /** Attached threads the prompt still links to; replacing linked text leaves stale records. */

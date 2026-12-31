@@ -8,6 +8,7 @@ import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
+import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
@@ -68,10 +69,12 @@ export interface Threads<E> {
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
 }
 
-const todoIdsOf = (context: OrchestrationMessageContext | undefined): TodoId[] =>
-  context?.records.flatMap((record) =>
-    record.kind === "todo" && "todoId" in record ? [record.todoId] : [],
-  ) ?? [];
+/** The items a message carries: only a record its text links reaches the agent. */
+const todoIdsOf = (message: {
+  readonly text: string;
+  readonly context?: OrchestrationMessageContext | undefined;
+}): TodoId[] =>
+  sentTodoContexts(message.text, message.context?.records ?? []).map((record) => record.todoId);
 
 /**
  * Returns a message's items to To do, unless another message of the thread that is running or
@@ -118,7 +121,7 @@ export const handle = Effect.fnUntraced(
       case "message.updated": {
         const { id, role, context } = event.payload;
         if (role !== "user" || context === undefined) return;
-        const todoIds = todoIdsOf(context);
+        const todoIds = todoIdsOf(event.payload);
         // An edited queued message may have lost a chip it was sent with.
         yield* release(threads, event.threadId, id, event.occurredAt, { stillCarries: todoIds });
         if (todoIds.length === 0) return;
@@ -240,7 +243,7 @@ export const layer = Layer.effectDiscard(
         const order = (runId: RunId | null) => (runId === null ? -1 : live.indexOf(runId));
         return messages
           .toSorted((a, b) => order(a.runId) - order(b.runId))
-          .map((message) => ({ messageId: message.id, todoIds: todoIdsOf(message.context) }));
+          .map((message) => ({ messageId: message.id, todoIds: todoIdsOf(message) }));
       }),
       runMessages: (threadId, runId) =>
         engine
@@ -252,7 +255,7 @@ export const layer = Layer.effectDiscard(
             Effect.map(({ messages }) =>
               messages.map((message) => ({
                 messageId: message.id,
-                todoIds: todoIdsOf(message.context),
+                todoIds: todoIdsOf(message),
               })),
             ),
           ),

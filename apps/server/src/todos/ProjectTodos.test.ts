@@ -2,7 +2,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
-import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -41,11 +44,15 @@ const threads: TodoThreadLinks.Threads<string> = {
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
 
+const chips = (todos: ReadonlyArray<Todo>) =>
+  todos.map((todo) => formatComposerContextReference(todoContextRecord(todo))).join(" ");
+
 const message = (
   messageId: string,
   threadId: ThreadId,
   todos: ReadonlyArray<Todo>,
   occurredAt: DateTime.Utc,
+  text = chips(todos),
 ) => ({
   type: "message.updated",
   threadId,
@@ -53,6 +60,7 @@ const message = (
   payload: {
     id: MessageId.make(messageId),
     role: "user",
+    text,
     context: { version: 1, records: todos.map(todoContextRecord) },
   },
 });
@@ -205,6 +213,13 @@ it.effect("returns an item to To do when its queued message never runs", () =>
 
     // Added after the message was queued, then attached to it by an edit that drops the first.
     const second = yield* todos.add({ projectId: app, text: "b" });
+    yield* sent("queued", threadA, [second], yield* tick);
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
+
+    // An agent's edit made the message a command. Its records stay, but its text no longer
+    // links the task, so no agent is told to do it.
+    yield* sent("queued", threadA, [second], yield* tick, "/compact");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
     yield* sent("queued", threadA, [second], yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
 
@@ -414,6 +429,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const steered = {
       id: MessageId.make("steered"),
       runId: "run-1",
+      text: chips([kept]),
       context: { version: 1, records: [todoContextRecord(kept)] },
     };
     const engine = {

@@ -81,8 +81,11 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   expect(
     await unsendableTodo([chip(mine)], here, cold({ todos: [mine], completedCount: 0 })),
   ).toBeNull();
-  // Tasks that cannot be read refuse nothing.
-  expect(await unsendableTodo([gone], here, cold(null))).toBeNull();
+  // No answer in time, or a failed one: the message waits for a check that worked.
+  expect(await unsendableTodo([chip(mine), gone], here, cold(null))).toEqual({
+    reason: "unchecked",
+    text: "a",
+  });
 
   // A message without a task never asks for anything: most sends are that message.
   const unasked = () => {
