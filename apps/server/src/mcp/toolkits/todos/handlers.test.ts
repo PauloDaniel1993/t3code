@@ -12,6 +12,7 @@ import { TODO_TEXT_MAX_CHARS, todoRevision } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -44,6 +45,13 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       issuedAt: 0,
     });
     const todos = yield* ProjectTodos.ProjectTodos;
+    const sql = yield* SqlClient.SqlClient;
+    for (const id of ["project:mcp-test", "project:other"]) {
+      yield* sql`
+        INSERT INTO projection_projects
+          (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES (${id}, ${id}, ${id}, '{}', '2026-12-31', '2026-12-31')`;
+    }
     // A background subagent may call after its run ended: the thread then has no active run.
     let outlivesRun = false;
     const other = ThreadId.make("thread:other-model");

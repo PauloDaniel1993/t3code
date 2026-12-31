@@ -4267,9 +4267,7 @@ const layerWsRpc = (
               Effect.andThen(homeWidgets.delete(input.id)),
             ),
           [WS_METHODS.todosSubscribe]: (input) => todos.subscribeList(input),
-          // A card left open on a project that another device removed adds to a list nobody sees.
-          [WS_METHODS.todosAdd]: (input) =>
-            ProjectTodos.inProject(projectService.getById(input.projectId), todos.add(input)),
+          [WS_METHODS.todosAdd]: (input) => todos.add(input),
           [WS_METHODS.todosUpdate]: (input) => todos.update(input),
           [WS_METHODS.todosDelete]: (input) => todos.delete(input.id, input.text),
           [WS_METHODS.scheduledTasksDelete]: (input) =>

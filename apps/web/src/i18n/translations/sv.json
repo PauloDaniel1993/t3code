@@ -4989,7 +4989,7 @@
   "bc05526e40904871": "Klart",
   "b4341c947ad34ee3": "Det gick inte att uppdatera uppgiftslistan",
   "bef963501d10c050": "Uppgiften har formulerats om sedan du började redigera. Kopiera din text och avbryt sedan redigeringen för att se den nya.",
-  "dff8b7068f375d7a": "Uppgiften har formulerats om under tiden. Läs den nya texten innan du tar bort uppgiften.",
+  "ccf363b305498e09": "Uppgiften har formulerats om under tiden. Läs den nya texten och försök sedan igen.",
   "06f294f757da722c": "Den här uppgiften är för lång",
   "84c390bd9ec43174": ["Den har ", ["count"], " tecken. En uppgift rymmer upp till ", ["max"], "."],
   "1ea6d3bd70ed8f65": "I den här tråden",

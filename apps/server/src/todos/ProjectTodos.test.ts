@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -20,13 +21,23 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectTodos from "./ProjectTodos.ts";
 import * as TodoThreadLinks from "./TodoThreadLinks.ts";
 
+const app = ProjectId.make("project-app");
+const game = ProjectId.make("project-game");
+/** Tasks are only added to a project that is there. */
+const seedProjects = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  for (const id of [app, game]) {
+    yield* sql`
+      INSERT INTO projection_projects
+        (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      VALUES (${id}, ${id}, ${id}, '{}', '2026-12-31', '2026-12-31')`;
+  }
+});
 const layer = () =>
-  ProjectTodos.layer.pipe(
+  Layer.merge(ProjectTodos.layer, Layer.effectDiscard(seedProjects)).pipe(
     Layer.provideMerge(Layer.merge(Sqlite.layerMemory, NodeCrypto.layerSecureRandom)),
   );
 
-const app = ProjectId.make("project-app");
-const game = ProjectId.make("project-game");
 const threadA = ThreadId.make("thread-a");
 const threadB = ThreadId.make("thread-b");
 const gameThread = ThreadId.make("thread-game");
@@ -252,10 +263,17 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     };
     yield* discarded("setup", yield* tick, retried, "preparing");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
-    // The same after the user moved it back by hand: the message that is about to run has it.
+    // The same for a queued message that starts after the user moved its item back by hand. One
+    // that was finished meanwhile stays so: the message was sent before that.
     yield* todos.update({ id: second.id, status: "todo" });
-    yield* discarded("setup", yield* tick, retried, "preparing");
+    yield* discarded("setup", yield* tick, retried, "starting");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
+    yield* todos.update({ id: second.id, status: "todo" });
+    yield* todos.update({ id: second.id, status: "done" });
+    yield* discarded("setup", yield* tick, retried, "starting");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:done"]);
+    yield* todos.update({ id: second.id, status: "todo" });
+    yield* discarded("setup", yield* tick, retried, "starting");
     yield* discarded("setup", yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
 
@@ -523,31 +541,76 @@ it.effect("follows the stored events, and comes back after the last one it handl
     });
 
     const next = yield* todos.add({ projectId: app, text: "next" });
+    const parked = yield* todos.add({ projectId: app, text: "parked" });
+    // Completed by a later turn, after the message that holds it was cancelled in the queue.
+    const undone = yield* todos.add({ projectId: app, text: "undone" });
+    yield* todos.linkFromMessage({
+      threadId: threadA,
+      projectId: app,
+      messageId: MessageId.make("cancelled"),
+      todoIds: [undone.id],
+      at: yield* tick,
+    });
+    const later = { threadId: threadA, projectId: app, runId: RunId.make("run-later") };
+    yield* todos.complete(undone.id, later, todoRevision(undone.text));
     const at = yield* tick;
     const log = [
       { sequence: 5, event: { type: "message.updated", payload: { role: "assistant" } } },
       { sequence: 6, event: message("m1", threadA, [kept], at) },
       { sequence: 7, event: discardedRun("m1", at) },
       { sequence: 8, event: message("m2", threadA, [next], at) },
-      { sequence: 9, event: { type: "thread.archived", threadId: threadA } },
+      { sequence: 9, event: message("m3", threadA, [parked], at) },
+      { sequence: 10, event: discardedRun("m3", at) },
+      { sequence: 11, event: discardedRun("later", at, "rolled_back", later.runId) },
+      { sequence: 12, event: { type: "thread.archived", threadId: threadA } },
     ];
     const asked: Array<number | undefined> = [];
     const broke = yield* Deferred.make<void>();
     const archive = yield* Deferred.make<void>();
-    // The thread's running turn, with a message that was steered into it and carries the item too.
-    const steered = {
-      id: MessageId.make("steered"),
-      runId: "run-1",
-      text: chips([kept]),
-      context: { version: 1, records: [todoContextRecord(kept)] },
-    };
+    // The thread's running turn, with a message that was steered into it and carries the item too,
+    // one that ended, one held back by a stop, and one that was cancelled before it started.
+    const runs = [
+      { id: "run-1", status: "running", startedAt: at },
+      { id: "run-ended", status: "completed", startedAt: at },
+      { id: "run-held", status: "queued", startedAt: null, queueHeld: true },
+      { id: "run-cancelled", status: "cancelled", startedAt: null },
+    ];
+    const messageIn = (runId: string, id: string, todo: Todo) => ({
+      ...message(id, threadA, [todo], at).payload,
+      runId,
+    });
+    const messages = [
+      messageIn("run-1", "steered", kept),
+      messageIn("run-ended", "m2", next),
+      messageIn("run-held", "held", parked),
+      messageIn("run-cancelled", "cancelled", undone),
+    ];
     const engine = {
       getThreadShell: (threadId: ThreadId) =>
         Effect.succeed(
           threadId === threadA ? { projectId: app, archivedAt: null, deletedAt: null } : null,
         ),
-      getThreadRecords: () =>
-        Effect.succeed({ runs: [{ id: "run-1", status: "running" }], messages: [steered] }),
+      getThreadRecords: (
+        _threadId: ThreadId,
+        _kinds: unknown,
+        only: {
+          runIds?: ReadonlyArray<string>;
+          runStatuses?: ReadonlyArray<string>;
+          messageIds?: ReadonlyArray<string>;
+          messageRunIds?: ReadonlyArray<string>;
+        },
+      ) => {
+        const among = (ids: ReadonlyArray<string> | undefined, id: string) =>
+          ids === undefined || ids.includes(id);
+        return Effect.succeed({
+          runs: runs.filter(
+            (run) => among(only.runIds, run.id) && among(only.runStatuses, run.status),
+          ),
+          messages: messages.filter(
+            (sent) => among(only.messageIds, sent.id) && among(only.messageRunIds, sent.runId),
+          ),
+        });
+      },
       listActiveThreads: () => Effect.succeed([{ id: threadA }]),
     };
     const store = {
@@ -589,15 +652,17 @@ it.effect("follows the stored events, and comes back after the last one it handl
     );
 
     // The start-up sweep gives the orphan back, and the first event links the other.
-    yield* until(["kept:doing", "next:todo", "orphan:todo"]);
+    yield* until(["kept:doing", "next:todo", "orphan:todo", "parked:todo", "undone:done"]);
     yield* Deferred.await(broke);
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    // m1's run was discarded, but the steered message of the running turn keeps its item.
-    yield* until(["kept:doing", "next:doing", "orphan:todo"]);
+    // m1's run was discarded, but the steered message of the running turn keeps its item. m3's
+    // was too, and a held message does not take its item over: nobody works on it. The rewind
+    // gives back what the later turn completed, not what a turn that stands was sent.
+    yield* until(["kept:doing", "next:doing", "orphan:todo", "parked:todo", "undone:todo"]);
     yield* Deferred.succeed(archive, undefined);
-    yield* until(["kept:todo", "next:todo", "orphan:todo"]);
+    yield* until(["kept:todo", "next:todo", "orphan:todo", "parked:todo", "undone:todo"]);
     // The second connection starts after the last event the first one handled.
     assert.deepStrictEqual(asked, [4, 6]);
   }).pipe(Effect.provide(layer())),
@@ -645,13 +710,19 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
     assert.include(stale.message, "reworded");
     const fresh = { id: todo.id, text: "Fix it now", replaces: "Fix it all, and the header" };
     assert.strictEqual((yield* todos.update(fresh)).text, "Fix it now");
-    // Nor does a delete that was confirmed for the older words.
+    // Nor does a tick or a delete meant for the older words.
+    const ticked = { id: todo.id, status: "done" as const, replaces: "Fix it all" };
+    assert.isTrue((yield* todos.update(ticked).pipe(Effect.flip)).reworded);
     const unseen = yield* todos.delete(todo.id, "Fix it all").pipe(Effect.flip);
     assert.deepStrictEqual([stale.reworded, unseen.reworded], [true, true]);
     yield* todos.delete(todo.id, "Fix it now");
     assert.deepStrictEqual((yield* todos.list({ projectId: app })).todos, []);
     const missing = yield* todos.update({ id: todo.id, text: "x" }).pipe(Effect.flip);
     assert.strictEqual(missing.todoId, todo.id);
+    // A window may still show a project that was never here, or was removed in another.
+    const nowhere = { projectId: ProjectId.make("project-gone"), text: "Too late" };
+    const late = yield* todos.add(nowhere).pipe(Effect.flip);
+    assert.strictEqual(late.message, "This project no longer exists.");
   }).pipe(Effect.provide(layer())),
 );
 

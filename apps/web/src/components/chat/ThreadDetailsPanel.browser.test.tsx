@@ -279,7 +279,8 @@ import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
-import { environmentThreadShells } from "../../state/threads";
+import { environmentShell } from "../../state/shell";
+import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { useThreadRepositoryPinsStore } from "../../threadRepositoryPinsStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -1014,14 +1015,21 @@ it("shows the task block and its add field while the list loads", async () => {
 it("says when the thread that holds a Doing task stopped, and lets another take it", async () => {
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
+  const listed = Atom.make(true);
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
-    Atom.make((get) => ({
-      title: "Fix the build",
-      modelSelection: { instanceId: "codex", model: "gpt-5.5" },
-      runtime: null,
-      source: get(running) ? { activityRunStatus: "running" } : { status: "completed" },
-    })) as never,
+    Atom.make((get) =>
+      get(listed)
+        ? {
+            title: "Fix the build",
+            modelSelection: { instanceId: "codex", model: "gpt-5.5" },
+            runtime: null,
+            source: get(running) ? { activityRunStatus: "running" } : { status: "completed" },
+          }
+        : null,
+    ) as never,
   );
+  const threadList = Atom.make("live");
+  using _list = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(threadList as never);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockReturnValue(
     Atom.make(
       AsyncResult.success({
@@ -1070,6 +1078,18 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await screen.rerender(listIn(ThreadId.make("other")));
   await expect.element(page.getByText("Codex · GPT-5.5")).toBeInTheDocument();
 
+  // One that settled long ago is not in the list of threads, which says so only once it is live.
+  appAtomRegistry.set(listed, false);
+  const keeps = () => threadKeepsTodos(threadRef.environmentId)(threadRef.threadId);
+  await expect.element(page.getByText(/Another thread/)).toBeVisible();
+  await expect.element(page.getByText("· Idle")).toBeVisible();
+  expect(keeps()).toBe(false);
+  appAtomRegistry.set(threadList, "synchronizing");
+  await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
+  expect(keeps()).toBe(true);
+  appAtomRegistry.set(threadList, "live");
+  appAtomRegistry.set(listed, true);
+
   // While it works it keeps the task from that other thread's message, and gives it up after.
   using toast = vi.spyOn(toastManager, "add");
   const drafts = useComposerDraftStore.getState();
@@ -1088,21 +1108,31 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
     { text: "Fix the sidebar" },
   ]);
 
-  // A delete names the words that were confirmed, and says so when the task has others by now.
-  const deletes: unknown[] = [];
+  // A delete and a tick name the words they are meant for, and say so when the task has others.
+  const asked: unknown[] = [];
   state.answerCommand = (command, value) => {
-    if (command !== serverEnvironment.deleteTodo) return undefined;
-    deletes.push((value as { input: unknown }).input);
+    if (command !== serverEnvironment.deleteTodo && command !== serverEnvironment.updateTodo)
+      return undefined;
+    asked.push((value as { input: unknown }).input);
     const error = new TodoError({ message: "Reworded.", reworded: true });
     return Promise.resolve({ _tag: "Failure", cause: Cause.fail(error) });
   };
   onTestFinished(() => void (state.answerCommand = null));
   using _confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const id = "todo:1";
+  const refused = async (input: object) => {
+    await expect.poll(() => asked.at(-1)).toEqual(input);
+    await expect
+      .poll(() => toast.mock.calls.at(-1)?.[0].description)
+      .toMatch(/^This task was reworded in the meantime/);
+    toast.mockClear();
+  };
   await choose("Delete");
-  await expect
-    .poll(() => toast.mock.calls.at(-1)?.[0].description)
-    .toMatch(/^This task was reworded in the meantime/);
-  expect(deletes).toEqual([{ id: "todo:1", text: "Fix the sidebar" }]);
+  await refused({ id, text: "Fix the sidebar" });
+  await choose("Move to To do");
+  await refused({ id, replaces: "Fix the sidebar", status: "todo" });
+  await page.getByRole("checkbox", { name: "Fix the sidebar" }).click();
+  await refused({ id, replaces: "Fix the sidebar", status: "done" });
 });
 
 it("keeps each task's edit apart from the others, and the keyboard in the list", async () => {

@@ -720,7 +720,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const warnUnsendableTask = (
       text: string,
       records: ReadonlyArray<ComposerContextRecord>,
-      threadId: ThreadId | null = activeThread?.id ?? null,
+      sideChat = false,
     ): boolean | Promise<boolean> => {
       if (!activeProject) return false;
       const sent = sentTodoContexts(text, records);
@@ -780,10 +780,10 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       const refused = unsendableTodo(
         sent,
-        threadId,
+        activeThread?.id ?? null,
         liveTodos(appAtomRegistry, tasks),
         threadKeepsTodos(environmentId),
-        sentTo.get(trimMessageText(text)),
+        { sentTo: sentTo.get(trimMessageText(text)), sideChat },
       );
       return refused instanceof Promise ? refused.then(warn) : warn(refused);
     };
@@ -862,8 +862,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
-      // A side chat is a thread of its own, so it cannot take what this thread is doing.
-      const sideTasks = warnUnsendableTask(prompt, sendCtx.environmentContexts, null);
+      const sideTasks = warnUnsendableTask(prompt, sendCtx.environmentContexts, true);
       if (sideTasks !== false && (await taskRefused(sideTasks, true))) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,

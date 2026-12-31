@@ -63,7 +63,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { serverEnvironment } from "../state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import {
   composerFileNeedsReattach,
   DraftId,
@@ -833,6 +833,17 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   await page.viewport(1400, 900);
   const thread = threadWithHistory("side-attachments", 1);
   let holdFork = false;
+  const todo = {
+    id: TodoId.make("todo:side"),
+    projectId: PROJECT_ID,
+    text: "Name the import",
+    status: "doing" as const,
+    threadId: thread.id,
+    createdAt: "2026-12-31T00:00:00.000Z",
+  };
+  using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
+    Stream.concat(Stream.make({ todos: [todo], completedCount: 0 }), Stream.never),
+  );
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
     holdCommand: (command) => holdFork && command.type === "thread.fork",
@@ -842,6 +853,18 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  // The thread has stopped with its task open. It goes on with it, so a side chat does not take it.
+  await userEvent.click(editor);
+  await insertText("/side which one for ");
+  useComposerDraftStore
+    .getState()
+    .addEnvironmentContexts(scopeThreadRef(ENVIRONMENT_ID, thread.id), [todoContextRecord(todo)]);
+  await expect.element(editor).toHaveTextContent("/side which one for Name the import");
+  await userEvent.keyboard("{End}{Enter}");
+  await expect.element(page.getByText("Attached task stays with this thread")).toBeVisible();
+  expect(dispatchedCommands().map(({ type }) => type)).not.toContain("thread.fork");
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+
   const image = page.getByRole("img", { name: "shot.png" });
   const sendImageToSideChat = async () => {
     await userEvent.click(editor);
@@ -1155,13 +1178,24 @@ it("sends a task to every model, and again for one that failed beside the one do
   // The draft is put back for the failed model. By now the other one's thread is doing the task.
   const chip = editor.getByLabelText(`Task, ${task.text}`, { exact: true });
   await expect.element(chip).toBeVisible();
-  const holder = launches.find((launch) => launch.modelSelection.model === "gpt-5.4")!.threadId;
+  const holder = launches.find((launch) => launch.modelSelection.model === "gpt-5.4")!.threadId!;
   taken.resolve({ todos: [{ ...todo, status: "doing", threadId: holder }], completedCount: 0 });
   const live = serverEnvironment.todosLive({
     environmentId: ENVIRONMENT_ID,
     input: sentTodosInput(PROJECT_ID, [task]),
   });
   await vi.waitFor(() => expect(JSON.stringify(appAtomRegistry.get(live))).toContain(holder));
+  using _started = installFakeEnvironment([
+    {
+      ...threadWithHistory("holder", 1),
+      id: holder,
+      pendingBackgroundTasks: [{ taskId: "task", kind: "subagent" }] as never,
+    },
+  ]);
+  const shell = { environmentId: ENVIRONMENT_ID, threadId: holder };
+  await vi.waitFor(() =>
+    expect(appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(shell))).not.toBeNull(),
+  );
   await userEvent.click(editor);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));

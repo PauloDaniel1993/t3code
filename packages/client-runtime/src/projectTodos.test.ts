@@ -49,13 +49,14 @@ it("refuses a task from another project, held by another thread, or in an answer
 
 it("lets a thread keep its tasks while it is at work, or may be", () => {
   const shell = (source: object, remoteWorking = false) =>
-    keepsTodos({ remoteWorking, source: { status: "completed", ...source } as never });
+    keepsTodos({ remoteWorking, source: { status: "completed", ...source } as never }, true);
   expect(shell({ activityRunStatus: "running" })).toBe(true);
   expect(shell({ status: "queued" })).toBe(true);
   expect(shell({ pendingBackgroundTasks: [{ kind: "subagent" }] })).toBe(true);
   expect(shell({}, true)).toBe(true);
-  // Not loaded on this client.
-  expect(keepsTodos(null)).toBe(true);
+  // Not in the list of threads: until that is live it may be one at work, after it settled long ago.
+  expect(keepsTodos(null, false)).toBe(true);
+  expect(keepsTodos(null, true)).toBe(false);
   // Stopped, with a queued message held until the user sends it, or a dev server left running.
   expect(shell({ status: "interrupted", handoffBlocked: true })).toBe(false);
   expect(shell({ pendingBackgroundTasks: [{ kind: "command" }] })).toBe(false);
@@ -78,19 +79,22 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   });
   expect(unsendableTodo([chip(taken)], here, known(taken), () => false)).toBeNull();
   expect(unsendableTodo([chip(mine)], here, known(mine), keeps)).toBeNull();
-  // A side chat is a thread of its own: it cannot take what the thread it left is doing.
-  expect(unsendableTodo([chip(mine)], null, known(mine), keeps)).toMatchObject({
+  // A side chat cannot take what the thread it left is doing, though that one stopped to ask.
+  const idle = () => false;
+  const sideChat = { sideChat: true };
+  expect(unsendableTodo([chip(mine)], here, known(mine), idle, sideChat)).toMatchObject({
     reason: "other-thread",
     holder: here,
   });
+  expect(unsendableTodo([chip(taken)], here, known(taken), idle, sideChat)).toBeNull();
   // A retry for a model that failed goes beside the model that got the task, but never with words
   // the list no longer has.
   const sentTo = new Set([taken.threadId!]);
-  expect(unsendableTodo([chip(taken)], here, known(taken), keeps, sentTo)).toBeNull();
-  expect(unsendableTodo([chip(taken)], here, known(), keeps, sentTo)).toMatchObject({
+  expect(unsendableTodo([chip(taken)], here, known(taken), keeps, { sentTo })).toBeNull();
+  expect(unsendableTodo([chip(taken)], here, known(), keeps, { sentTo })).toMatchObject({
     reason: "deleted",
   });
-  expect(unsendableTodo([chip(mine)], null, known(mine), keeps, sentTo)).toMatchObject({
+  expect(unsendableTodo([chip(mine)], null, known(mine), keeps, { sentTo })).toMatchObject({
     holder: here,
   });
   // A finished task may be sent again, however many were finished after it.

@@ -20,7 +20,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -83,10 +82,9 @@ export class ProjectTodos extends Context.Service<
       revision: string,
     ) => Effect.Effect<Todo, TodoError>;
     /**
-     * Moves the items a message carries to Doing, if they belong to the thread's project. An item
-     * that is already being done stays with the message that started it, and one this message
-     * already holds is left as it is. An item that was given back, by a failed start or by hand,
-     * goes with the message again when it is published or its setup is tried again.
+     * Moves the items a message carries to Doing, if they are of the thread's project and no
+     * message is doing them. One given back goes again when the message is published or starts.
+     * A finished one goes only with `reopens`: a message that waited does not undo what was done.
      */
     readonly linkFromMessage: (input: {
       readonly threadId: ThreadId;
@@ -94,6 +92,7 @@ export class ProjectTodos extends Context.Service<
       readonly messageId: MessageId;
       readonly todoIds: ReadonlyArray<TodoId>;
       readonly at: DateTime.Utc;
+      readonly reopens?: boolean;
     }) => Effect.Effect<void, TodoError>;
     /**
      * The unfinished items a message holds in Doing, without those it `stillCarries`. With
@@ -168,20 +167,6 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM project_todos WHERE project_id = ${projectId}`;
 });
-
-/** An add from a client, whose window may still show a project that was removed in another. */
-export const inProject = <P, PE, PR, A, E, R>(
-  project: Effect.Effect<Option.Option<P>, PE, PR>,
-  add: Effect.Effect<A, E, R>,
-) =>
-  project.pipe(
-    Effect.mapError((cause) => new TodoError({ message: "Could not add the task.", cause })),
-    Effect.filterOrFail(
-      Option.isSome,
-      () => new TodoError({ message: "This project no longer exists." }),
-    ),
-    Effect.andThen(add),
-  );
 
 type Refusal = Pick<TodoError, "message"> & { readonly reworded?: boolean };
 const REWORDED: Refusal = { message: "This task was reworded in the meantime.", reworded: true };
@@ -275,11 +260,6 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map(toTodo)),
     );
 
-  const one = (todos: ReadonlyArray<Todo>, id: TodoId, message = "This task no longer exists.") =>
-    todos[0] === undefined
-      ? Effect.fail(new TodoError({ message, todoId: id }))
-      : Effect.succeed(todos[0]);
-
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
   const openCount = (projectId: ProjectId | Statement.Fragment) => sql`
@@ -304,6 +284,10 @@ const make = Effect.gen(function* () {
   });
 
   const add: ProjectTodos["Service"]["add"] = Effect.fn("ProjectTodos.add")(function* (input) {
+    // In the write itself: a window may still show a project that is being removed in another.
+    const project = sql`
+      SELECT 1 FROM projection_projects
+      WHERE project_id = ${input.projectId} AND deleted_at IS NULL`;
     const id = TodoId.make(`todo:${yield* random.uuidV4().pipe(Effect.orDie)}`);
     const now = yield* nowIso;
     const added = yield* write(
@@ -311,11 +295,15 @@ const make = Effect.gen(function* () {
       sql`
         INSERT INTO project_todos (todo_id, project_id, text, status, created_at, status_at)
         SELECT ${id}, ${input.projectId}, ${input.text}, 'todo', ${now}, ${now}
-        WHERE ${openCount(input.projectId)} < ${MAX_OPEN_TODOS}
+        WHERE EXISTS (${project}) AND ${openCount(input.projectId)} < ${MAX_OPEN_TODOS}
         RETURNING ${columns}
       `,
     );
-    return yield* one(added, id, tooManyOpen);
+    if (added[0] !== undefined) return added[0];
+    const exists = yield* project.pipe(Effect.orElseSucceed(() => [1]));
+    return yield* new TodoError({
+      message: exists.length > 0 ? tooManyOpen : "This project no longer exists.",
+    });
   });
 
   /** What an agent may complete: its project's items, except one another thread is doing. */
@@ -420,7 +408,7 @@ const make = Effect.gen(function* () {
 
   const linkFromMessage: ProjectTodos["Service"]["linkFromMessage"] = Effect.fn(
     "ProjectTodos.linkFromMessage",
-  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt }) {
+  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt, reopens = false }) {
     if (todoIds.length === 0) return;
     const at = DateTime.formatIso(sentAt);
     yield* write(
@@ -431,7 +419,8 @@ const make = Effect.gen(function* () {
           status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at},
           done_run_id = NULL
         WHERE todo_id IN ${sql.in(todoIds)} AND project_id = ${projectId}
-          AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
+          AND message_id IS NOT ${messageId} AND status_at <= ${at}
+          AND ${reopens ? sql`status <> 'doing'` : sql`status = 'todo'`}
         RETURNING ${columns}
       `,
     );

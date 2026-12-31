@@ -20,11 +20,13 @@ export type TodoRefusal = "other-project" | "other-thread" | "question";
 
 /**
  * Whether a thread keeps the tasks it is doing: one that stopped gives them to the next message
- * that carries them. One that is not loaded may be at work.
+ * that carries them. A list of threads that is `live` leaves out only threads that settled long
+ * ago; before that, one that is missing may be at work.
  */
 export const keepsTodos = (
   shell: Pick<EnvironmentThreadShell, "remoteWorking" | "source"> | null,
-) => shell === null || shell.remoteWorking === true || threadIsAtWork(shell.source);
+  live: boolean,
+) => (shell === null ? !live : shell.remoteWorking === true || threadIsAtWork(shell.source));
 
 /**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
@@ -65,10 +67,9 @@ export interface UnsendableTodo {
 }
 
 /**
- * The first of a message's tasks that must not go as it is. `threadId` is null for a thread the
- * message starts; `sentTo` has the threads this same message already went to for other models, one
- * of which may be doing the task. A task list that is not here yet is waited for, and a wait
- * without an answer holds the message too.
+ * The first of a message's tasks that must not go as it is, or that got no answer in time.
+ * `sentTo` has the threads this message already went to for other models: one may be doing it.
+ * The thread a `sideChat` is opened from goes on with its tasks, so it keeps them when stopped.
  */
 export function unsendableTodo(
   sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
@@ -78,7 +79,10 @@ export function unsendableTodo(
     readonly wait: () => Promise<TodoListResult | null>;
   },
   keeps: (threadId: ThreadId) => boolean,
-  sentTo: ReadonlySet<ThreadId> = new Set(),
+  {
+    sentTo = new Set(),
+    sideChat = false,
+  }: { readonly sentTo?: ReadonlySet<ThreadId> | undefined; readonly sideChat?: boolean } = {},
 ): UnsendableTodo | null | Promise<UnsendableTodo | null> {
   const judge = (list: TodoListResult | null): UnsendableTodo | null => {
     // Sent unchecked, it could tell an agent to do deleted, reworded or taken work.
@@ -90,8 +94,12 @@ export function unsendableTodo(
       if (
         todoRefusal(
           todo,
-          { projectId: todo.projectId, threadId, answeringQuestion: false },
-          (id) => !sentTo.has(id) && keeps(id),
+          {
+            projectId: todo.projectId,
+            threadId: sideChat ? null : threadId,
+            answeringQuestion: false,
+          },
+          (id) => id === threadId || (!sentTo.has(id) && keeps(id)),
         ) !== null
       ) {
         return {

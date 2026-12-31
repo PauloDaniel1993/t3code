@@ -60,6 +60,7 @@ import {
 } from "../../speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
+import { environmentShell } from "../../state/shell";
 import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
@@ -140,10 +141,16 @@ function useTodoCommands(environmentId: EnvironmentId) {
         await update({ environmentId, input: { id, ...change } }),
         gt`This task was reworded since your edit began. Copy your words, then cancel the edit to see the new ones.`,
       ),
+    // These two act on the words on screen, which another device may have changed.
+    move: async ({ id, text }: Todo, status: "todo" | "done") =>
+      succeeded(
+        await update({ environmentId, input: { id, replaces: text, status } }),
+        gt`This task was reworded in the meantime. Read its new words, then try again.`,
+      ),
     remove: async ({ id, text }: Todo) =>
       succeeded(
         await remove({ environmentId, input: { id, text } }),
-        gt`This task was reworded in the meantime. Read its new words before you delete it.`,
+        gt`This task was reworded in the meantime. Read its new words, then try again.`,
       ),
   };
 }
@@ -288,7 +295,8 @@ function TodoThreadLink(props: {
   const { environmentId, threadId } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useAtomValue(shell, selectShellTitle);
-  const idle = !useAtomValue(shell, keepsTodos);
+  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
+  const idle = !useAtomValue(shell, (value) => keepsTodos(value, live));
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
@@ -299,21 +307,13 @@ function TodoThreadLink(props: {
   // The thread keeps a task it was sent until the task is completed or given back, so Doing
   // alone does not say that its agent is at work now.
   const note = props.holds && idle ? <span className="shrink-0">· {gt`Idle`}</span> : null;
-  if (props.current) {
-    return (
+  if (props.current || !title) {
+    // Without a title it is an older settled thread this client has not loaded.
+    return props.current || props.holds ? (
       <span className={className}>
         {icon}
-        {gt`In this thread`}
+        {props.current ? gt`In this thread` : gt`Another thread`}
         {note}
-      </span>
-    );
-  }
-  if (!title) {
-    // An older settled thread this client has not loaded.
-    return props.holds ? (
-      <span className={className}>
-        {icon}
-        {gt`Another thread`}
       </span>
     ) : null;
   }
@@ -556,9 +556,7 @@ function TodoRow(props: {
         status={todo.status}
         textId={textId}
         disabled={!props.canEdit}
-        onToggle={() =>
-          void leave(() => commands.update(todo.id, { status: done ? "todo" : "done" }))
-        }
+        onToggle={() => void leave(() => commands.move(todo, done ? "todo" : "done"))}
       />
       <div className="min-w-0 flex-1">
         <p
@@ -638,9 +636,7 @@ function TodoRow(props: {
                   {gt({ context: "verb, change a task's text" })`Edit`}
                 </MenuItem>
                 {todo.status === "doing" ? (
-                  <MenuItem
-                    onClick={() => void leave(() => commands.update(todo.id, { status: "todo" }))}
-                  >
+                  <MenuItem onClick={() => void leave(() => commands.move(todo, "todo"))}>
                     <Undo2Icon />
                     {gt`Move to To do`}
                   </MenuItem>

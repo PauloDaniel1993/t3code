@@ -459,10 +459,7 @@ it.effect("deletes a project without force once its imported threads were delete
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
 
       // A window that still shows the removed project cannot add a task nobody would see.
-      const late = yield* ProjectTodos.inProject(
-        service.getById(projectId),
-        todos.add({ projectId, text: "Too late" }),
-      ).pipe(Effect.flip);
+      const late = yield* todos.add({ projectId, text: "Too late" }).pipe(Effect.flip);
       assert.equal(late.message, "This project no longer exists.");
       assert.deepEqual((yield* todos.list({ projectId })).todos, []);
     }).pipe(Effect.provide(ProjectTodos.layer.pipe(Layer.provideMerge(layerServices))));

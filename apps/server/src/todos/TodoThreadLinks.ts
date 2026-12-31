@@ -36,11 +36,12 @@ const follows = (event: FollowedEvent): boolean => {
       return event.payload.role === "user" && event.payload.context !== undefined;
     case "run.updated":
       // A message steered into a running turn has its own run cancelled, and is published again
-      // right after, which links it back. A run that is preparing may be a failed setup tried again.
+      // right after, which links it back. A run that prepares or starts takes back what it lost.
       return (
         ENDED.has(event.payload.status) ||
         event.payload.status === "rolled_back" ||
-        event.payload.status === "preparing"
+        event.payload.status === "preparing" ||
+        event.payload.status === "starting"
       );
     case "thread.deleted":
     case "thread.archived":
@@ -58,7 +59,10 @@ export interface Threads<E> {
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
   /** A thread only keeps an item from the others while it is at work. */
   readonly atWork: (threadId: ThreadId) => Effect.Effect<boolean, E>;
-  /** The thread's messages that are running or still waiting to run, with the items each carries. */
+  /**
+   * The thread's messages that are running or will run by themselves, with the items each carries.
+   * One held back by a stop is not among them: it goes only if the user sends it.
+   */
   readonly carrying: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
@@ -209,15 +213,16 @@ export const handle = Effect.fnUntraced(
           messageId: id,
           todoIds,
           at: event.occurredAt,
+          reopens: true,
         });
         return;
       }
       case "run.updated": {
         if (!follows(event)) return;
         const { id, status, startedAt, userMessageId } = event.payload;
-        if (status === "preparing") {
-          // Retrying a failed setup reuses its run without publishing its messages again, and
-          // the failure gave their items back. A message that still waits takes its items again.
+        if (status === "preparing" || status === "starting") {
+          // A queued message that starts and a failed setup tried again are not published again,
+          // but their items may have been given back or moved meanwhile: the messages take them.
           const carried = yield* threads.runMessages(event.threadId, id);
           if (carried.every(({ todoIds }) => todoIds.length === 0)) return;
           const projectId = yield* threads.projectOf(event.threadId);
@@ -329,6 +334,7 @@ export const layer = Layer.effectDiscard(
         });
         // A started run comes first: its messages were read by the agent, a waiting one may yet go.
         const live = runs
+          .filter((run) => run.queueHeld !== true)
           .toSorted((a, b) => (a.queuePosition ?? -1) - (b.queuePosition ?? -1))
           .map((run) => run.id);
         // By run, not by the run's first message: one steered into a running turn counts too.

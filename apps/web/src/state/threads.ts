@@ -102,6 +102,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
 export const threadKeepsTodos = (environmentId: EnvironmentId) => (threadId: ThreadId) =>
   keepsTodos(
     appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId })),
+    appAtomRegistry.get(environmentShell.statusAtom(environmentId)) === "live",
   );
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
