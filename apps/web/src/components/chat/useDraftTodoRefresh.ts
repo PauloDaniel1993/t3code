@@ -40,12 +40,8 @@ export function useDraftTodoRefresh(
   useEffect(() => {
     if (!live || chips === "") return;
     const drafts = useComposerDraftStore.getState();
-    const held = new Set(
-      drafts
-        .getComposerDraft(composerTarget)
-        ?.environmentContexts.flatMap((record) =>
-          record.kind === "todo" ? [record.contextId] : [],
-        ),
+    const held = (drafts.getComposerDraft(composerTarget)?.environmentContexts ?? []).filter(
+      (record) => record.kind === "todo",
     );
     // Adding a task the draft already holds changes nothing but its words.
     drafts.addEnvironmentContexts(composerTarget, heldTodoRecords(live, held));

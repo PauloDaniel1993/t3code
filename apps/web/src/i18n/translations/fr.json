@@ -4071,6 +4071,8 @@
   "ae3f2cf068bdab63": [["total", "plural", { "one": [["kept"], " titre conservé sur ", ["total"]], "other": [["kept"], " titres conservés sur ", ["total"]] }]],
   "536d19946cd9f550": "Les titres actuels conviennent déjà à ces fils.",
   "086b6cef06dbbd41": "Ces titres conviennent déjà à leurs fils.",
+  "389b5d6527849667": "Copie pour un autre modèle. Elle ne déplace pas la tâche dans En cours.",
+  "785d81d6530c9158": ["Copie de tâche, ", ["label"]],
   "479c6d8654842ba3": ["Tâche, ", ["label"]],
   "fa5c127b732c279d": "Choose an existing project to link.",
   "e70a69126bf7adcb": "The project was saved, but could not be opened",

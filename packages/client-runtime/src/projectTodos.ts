@@ -1,4 +1,5 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import {
   type Todo,
   TODO_COMPLETED_LIMIT_MAX,
@@ -60,7 +61,7 @@ export interface UnsendableTodo {
  * one, and tasks that are not here yet are waited for. A wait without an answer holds it too.
  */
 export function unsendableTodo(
-  sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
+  sent: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "text" | "copy">>,
   threadId: ThreadId | null,
   tasks: {
     readonly read: () => TodoListResult | null;
@@ -73,9 +74,11 @@ export function unsendableTodo(
     for (const record of sent) {
       const todo = list.todos.find((candidate) => candidate.id === record.todoId);
       if (todo === undefined) return { reason: "deleted", text: record.text };
+      // A copy goes to one more thread by design, whoever has the task.
       if (
+        !record.copy &&
         todoRefusal(todo, { projectId: todo.projectId, threadId, answeringQuestion: false }) !==
-        null
+          null
       ) {
         return {
           reason: "other-thread",
@@ -142,8 +145,14 @@ export const liveTodos = (
 });
 
 /** The records of the tasks a draft holds, with the words those tasks have now. */
-export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>
-  list.todos.map(todoContextRecord).filter((record) => held.has(record.contextId));
+export const heldTodoRecords = (
+  list: TodoListResult,
+  held: ReadonlyArray<TodoContextRecord>,
+): TodoContextRecord[] =>
+  held.flatMap((record) => {
+    const todo = list.todos.find(({ id }) => id === record.todoId);
+    return todo ? [{ ...todoContextRecord(todo), ...(record.copy ? { copy: true } : {}) }] : [];
+  });
 
 /**
  * Unsaved work in a task list, kept outside any component so it survives the list leaving the

@@ -69,12 +69,17 @@ export interface Threads<E> {
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
 }
 
-/** The items a message carries: only a record its text links reaches the agent. */
+/**
+ * The items a message takes on. Only a record its text links reaches the agent, and a copy was
+ * sent beside the thread that has the item.
+ */
 const todoIdsOf = (message: {
   readonly text: string;
   readonly context?: OrchestrationMessageContext | undefined;
 }): TodoId[] =>
-  sentTodoContexts(message.text, message.context?.records ?? []).map((record) => record.todoId);
+  sentTodoContexts(message.text, message.context?.records ?? []).flatMap((record) =>
+    record.copy ? [] : [record.todoId],
+  );
 
 /**
  * Returns a message's items to To do, unless another message of the thread that is running or

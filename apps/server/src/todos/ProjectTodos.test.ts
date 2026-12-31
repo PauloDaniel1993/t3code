@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 import {
+  copyTodoContexts,
   formatComposerContextReference,
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
@@ -118,6 +119,12 @@ it.effect("follows an item from message to completion", () =>
       .list({ projectId: app })
       .pipe(Effect.map(({ todos }) => [todos[0]?.status, todos[0]?.threadId]));
     const todo = yield* todos.add({ projectId: app, text: "Fix the sidebar" });
+
+    // A copy, sent beside the thread that gets the item, takes nothing on.
+    const copied = message("copy", threadB, [todo], yield* tick);
+    const records = copyTodoContexts(copied.payload.context.records);
+    yield* handle({ ...copied, payload: { ...copied.payload, context: { version: 1, records } } });
+    assert.deepStrictEqual(yield* status, ["todo", undefined]);
 
     yield* sent("m1", threadA, [todo], yield* tick);
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
@@ -548,7 +555,25 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.include(stillDone.message, "200 open tasks");
     // One that is sent again is being done, however full the list is.
     yield* sent("over", threadA, [finished], yield* tick);
-    assert.strictEqual((yield* todos.find(app, finished.id))?.status, "doing");
+    const statusOf = (id: Todo["id"]) =>
+      todos.find(app, id).pipe(Effect.map((found) => found?.status));
+    assert.strictEqual(yield* statusOf(finished.id), "doing");
+    // So is what a rewound turn completed, held by its message or not, though the places it freed
+    // are taken: nobody's work stands behind it any more.
+    const listed = open[0]!;
+    const agent = { threadId: threadA, projectId: app, runId: RunId.make("run-full") };
+    for (const { id, text } of [finished, listed])
+      yield* todos.complete(id, agent, todoRevision(text));
+    const taker = yield* todos.add({ projectId: app, text: "Takes the place" });
+    yield* todos.reopenCompletedBy(agent.runId, yield* tick);
+    assert.deepStrictEqual(
+      [yield* statusOf(finished.id), yield* statusOf(listed.id)],
+      ["doing", "todo"],
+    );
+    yield* todos.complete(finished.id, agent, todoRevision(finished.text));
+    yield* discarded("over", yield* tick, threads, "rolled_back");
+    assert.strictEqual(yield* statusOf(finished.id), "todo");
+    yield* todos.delete(taker.id);
     yield* todos.update({ id: finished.id, status: "done" });
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);

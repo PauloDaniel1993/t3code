@@ -28,8 +28,9 @@ import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
 /**
- * Every change sends the whole list, so both ends of it stay bounded: with the text limit, the
- * open tasks of a full list come to about 400 KB.
+ * Every change sends the whole list, so both ends of it are held: with the text limit, the open
+ * tasks of a full list come to about 400 KB. Only an added task or one reopened by hand counts
+ * against it: a finished task that is sent again or rewound is open, however full the list is.
  */
 const MAX_OPEN_TODOS = 200;
 const COMPLETED_SHOWN = 100;
@@ -272,13 +273,6 @@ const make = Effect.gen(function* () {
     (SELECT COUNT(*) FROM project_todos AS open
       WHERE open.project_id = ${projectId} AND open.status IN ('todo', 'doing'))`;
   const tooManyOpen = `This project already has ${MAX_OPEN_TODOS} open tasks. Finish or delete one first.`;
-  /** A rewind reopens against the same limit as adding, so what it could not reopen is logged. */
-  const leftComplete = (kept: number) =>
-    kept > 0
-      ? Effect.logWarning("a rewound turn's finished to-dos stay complete: their list is full", {
-          kept,
-        })
-      : Effect.void;
 
   /** Why a write that names one item changed nothing: it is gone, or the write was refused. */
   const refused = Effect.fn("ProjectTodos.refused")(function* (
@@ -436,15 +430,13 @@ const make = Effect.gen(function* () {
     "ProjectTodos.releaseMessage",
   )(function* ({ messageId, held, heirs, at, undone = false }) {
     const now = DateTime.formatIso(at);
-    const released = yield* write(
+    yield* write(
       "Could not release the message's tasks.",
-      // One statement per item, so each reopened one counts against the limit for the next.
       Effect.forEach(held, (id) => {
         const heir = heirs.find((carrier) => carrier.todoIds.includes(id));
         const mine = sql`todo_id = ${id} AND message_id = ${messageId}
           AND (status = 'doing' OR (${undone ? 1 : 0} = 1 AND status = 'done'
-            AND done_run_id IS NOT NULL
-            AND ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS}))`;
+            AND done_run_id IS NOT NULL))`;
         return heir === undefined
           ? sql`
               UPDATE project_todos SET
@@ -463,38 +455,23 @@ const make = Effect.gen(function* () {
         sql.withTransaction,
       ),
     );
-    if (undone) yield* leftComplete(held.length - released.length);
   });
 
   const reopenCompletedBy: ProjectTodos["Service"]["reopenCompletedBy"] = Effect.fn(
     "ProjectTodos.reopenCompletedBy",
   )(function* (runId, at) {
     const now = DateTime.formatIso(at);
-    const completed = yield* sql<{ id: TodoId }>`
-      SELECT todo_id AS "id" FROM project_todos WHERE done_run_id = ${runId} AND status = 'done'
-    `.pipe(
-      Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
-    );
-    const reopened = yield* write(
+    yield* write(
       "Could not reopen the rewound turn's tasks.",
-      // One statement per item, so each reopened one counts against the limit for the next.
-      Effect.forEach(
-        completed,
-        ({ id }) => sql`
-          UPDATE project_todos SET
-            status = CASE WHEN message_id IS NULL THEN 'todo' ELSE 'doing' END,
-            thread_id = CASE WHEN message_id IS NULL THEN NULL ELSE thread_id END,
-            done_run_id = NULL, status_at = ${now}
-          WHERE todo_id = ${id} AND done_run_id = ${runId} AND status = 'done'
-            AND ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS}
-          RETURNING ${columns}
-        `,
-      ).pipe(
-        Effect.map((rows) => rows.flat()),
-        sql.withTransaction,
-      ),
+      sql`
+        UPDATE project_todos SET
+          status = CASE WHEN message_id IS NULL THEN 'todo' ELSE 'doing' END,
+          thread_id = CASE WHEN message_id IS NULL THEN NULL ELSE thread_id END,
+          done_run_id = NULL, status_at = ${now}
+        WHERE done_run_id = ${runId} AND status = 'done'
+        RETURNING ${columns}
+      `,
     );
-    yield* leftComplete(completed.length - reopened.length);
   });
 
   const releaseThread: ProjectTodos["Service"]["releaseThread"] = Effect.fn(

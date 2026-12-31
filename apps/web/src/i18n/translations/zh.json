@@ -3155,6 +3155,8 @@
   "ae3f2cf068bdab63": [["total", "plural", { "other": ["保留了 ", ["total"], " 个标题中的 ", ["kept"], " 个"] }]],
   "536d19946cd9f550": "当前标题已适合这些会话。",
   "086b6cef06dbbd41": "这些标题已适合各自的会话。",
+  "389b5d6527849667": "供另一个模型使用的副本。它不会将任务移到“进行中”。",
+  "785d81d6530c9158": ["任务副本，", ["label"]],
   "479c6d8654842ba3": ["任务，", ["label"]],
   "fa5c127b732c279d": "Choose an existing project to link.",
   "e70a69126bf7adcb": "The project was saved, but could not be opened",

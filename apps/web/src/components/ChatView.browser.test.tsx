@@ -1079,10 +1079,14 @@ it("holds a message until its attached task is checked against the list as it is
   expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));
 });
 
-it("gives a task to the first of several models, and to the others as a copy", async () => {
+it.each([
+  { fails: "gpt-5.5", restored: { copy: true } },
+  // The first thread never took the task, so the draft still holds the task itself.
+  { fails: "gpt-5.4", restored: {} },
+])("gives a task to the first of several models when $fails fails", async ({ fails, restored }) => {
   using _environment = installFakeEnvironment([]);
   const task = todoContextRecord({
-    id: TodoId.make("todo:several-models"),
+    id: TodoId.make(`todo:several-models-${fails}`),
     projectId: PROJECT_ID,
     text: "/goal Fix the export",
   });
@@ -1112,13 +1116,13 @@ it("gives a task to the first of several models, and to the others as a copy", a
     ORCHESTRATION_V2_WS_METHODS.launchThread,
     (input: OrchestrationV2ThreadLaunchInput) => {
       launches.push(input);
-      return input.modelSelection?.model === "gpt-5.5"
+      return input.modelSelection.model === fails
         ? Effect.fail(new LaunchRefused())
         : Effect.succeed({ threadId: input.threadId, sequence: 1 });
     },
   );
-  const draftId = DraftId.make("draft-several-models");
-  const threadId = ThreadId.make("thread-several-models");
+  const draftId = DraftId.make(`draft-several-models-${fails}`);
+  const threadId = ThreadId.make(`thread-several-models-${fails}`);
   const store = useComposerDraftStore.getState();
   store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
     threadId,
@@ -1152,13 +1156,14 @@ it("gives a task to the first of several models, and to the others as a copy", a
     [task],
     [{ ...task, copy: true }],
   ]);
-  // The first thread has the task, so the draft put back for the failed model holds a copy.
+  // The draft is put back for the failed model.
   await vi.waitFor(() =>
     expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.environmentContexts).toEqual(
-      [{ ...task, copy: true }],
+      [{ ...task, ...restored }],
     ),
   );
-  await expect.element(editor).toHaveTextContent(task.text);
+  const name = "copy" in restored ? "Task copy, " : "Task, ";
+  await expect.element(editor.getByLabelText(`${name}${task.text}`, { exact: true })).toBeVisible();
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

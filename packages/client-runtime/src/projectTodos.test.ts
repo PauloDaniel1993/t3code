@@ -1,5 +1,6 @@
 import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { Todo, TodoListResult, TodoStatus } from "@t3tools/contracts/todo";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Atom from "effect/reactivity/Atom";
@@ -7,6 +8,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  heldTodoRecords,
   liveTodos,
   sentTodosInput,
   TODO_PAGE,
@@ -56,6 +58,16 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
     reason: "other-thread",
     holder: here,
   });
+  // A copy goes to one more thread whoever has the task, but never with words the list lost.
+  const copy = { ...chip(taken), copy: true };
+  expect(unsendableTodo([copy], here, known(taken))).toBeNull();
+  expect(unsendableTodo([copy], here, known())).toMatchObject({ reason: "deleted" });
+  const newer = { ...taken, text: "b, reworded" };
+  expect(unsendableTodo([copy], here, known(newer))).toMatchObject({ reason: "reworded" });
+  const record = { ...todoContextRecord(taken), copy: true };
+  expect(heldTodoRecords({ todos: [newer], completedCount: 0 }, [record])).toEqual([
+    { ...todoContextRecord(newer), copy: true },
+  ]);
   // A finished task may be sent again, however many were finished after it.
   expect(unsendableTodo([chip(old)], here, known(old))).toBeNull();
   const gone = chip(task("gone", "todo"));

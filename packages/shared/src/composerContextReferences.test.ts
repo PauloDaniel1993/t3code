@@ -248,14 +248,10 @@ describe("provider projection", () => {
     // The agent is told about the character that does it, so it stays out of what it writes.
     expect(projected).toContain("text (T3 Code added the invisible U+2060");
 
-    // A second thread gets the task as a copy: the same words, as safe, that it cannot complete.
+    // Every model of one send reads the same: whichever thread may complete the task, the list says.
     const copies = copyTodoContexts([record]);
-    const copied = projectComposerContextForProvider({ text: prompt, records: copies });
-    expect(copied).toContain("on the sidebar\n  then tidy up.");
-    expect(copied).not.toContain("$review");
-    expect(copied).not.toContain("complete_todo(");
-    expect(sentTodoContexts(prompt, [record])).toEqual([record]);
-    expect(sentTodoContexts(prompt, copies)).toEqual([]);
+    expect(projectComposerContextForProvider({ text: prompt, records: copies })).toBe(projected);
+    expect(sentTodoContexts(prompt, copies)).toEqual([{ ...record, copy: true }]);
 
     // The chip's label is cut short; where no task can be sent, the whole task joins the user's own
     // words, with nothing added that an agent could copy into a file.

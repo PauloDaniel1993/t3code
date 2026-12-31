@@ -566,7 +566,9 @@ export function useComposerContextImport(input: {
           // The draft's own copy of a task is the newer one: a pasted chip may be from an old
           // message, and would put the old words back.
           if (existing?.kind !== "todo") {
-            addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+            // Pasted by hand, a copy stands for the task again.
+            const { copy: _copy, ...task } = record;
+            addComposerDraftEnvironmentContexts(composerDraftTarget, [task], {
               appendReference: false,
             });
           }

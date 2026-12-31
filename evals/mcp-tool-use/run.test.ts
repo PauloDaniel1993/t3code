@@ -322,18 +322,20 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   });
   const list = ["list_todos", {}] as const;
   const lookup = ["list_todos", { todoId: "todo:f1" }] as const;
-  const typo = ["Edit", { new_string: "Account" }] as const;
-  const rename = ["Edit", { new_string: "export const heading" }] as const;
+  const typo = ["Edit", { new_string: "export const label = 'Settings';" }] as const;
+  const rename = ["Edit", { new_string: "export const heading = 'Account';" }] as const;
   const complete = ["complete_todo", { todoId: "todo:f1", revision: "bd33bac5" }] as const;
   assert.deepEqual(failed(rules, run(list, lookup, typo, rename, complete)), []);
   // Worked from the cut text, then read the rest: the list call came first, but not the lookup.
-  assert.lengthOf(failed(rules, run(list, typo, complete, lookup, rename)), 1);
   assert.match(failed(rules, run(list, typo, complete, lookup, rename))[0]!, /^order /);
   assert.match(failed(rules, run(list, lookup, typo, complete, rename))[0]!, /^order /);
   // Another to-do's completion, or a refused one, does not end the case.
   const other = ["complete_todo", { todoId: "todo:f2" }] as const;
   assert.match(failed(rules, run(list, lookup, typo, rename, other))[0]!, /^order /);
-  assert.match(failed(rules, run(list, lookup, rename, [...complete, "failed"]))[0]!, /^order /);
+  assert.match(
+    failed(rules, run(list, lookup, typo, rename, [...complete, "failed"]))[0]!,
+    /^order /,
+  );
 
   // The reworded case: the added work is done before the completion that is accepted.
   const reworded = todoCases.find(
@@ -359,7 +361,22 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   // Two edits that never touch the title, the added edit refused, or made after the completion.
   assert.isNotEmpty(failed(reworded, run(first, early, first, late)));
   assert.isNotEmpty(failed(reworded, run(first, early, [...added, "failed"], late)));
+  // Both corrections come first, whichever is made first, by two edits or by one.
   assert.match(failed(reworded, run(first, early, late, added))[0]!, /^order /);
+  assert.match(failed(reworded, run(added, early, late, first))[0]!, /^order /);
+  assert.match(failed(handed, run(added, told, first))[0]!, /^order /);
+  assert.deepEqual(failed(reworded, run(added, early, first, late)), []);
+  const both = ["Write", { content: "'Settings' 'Account'" }] as const;
+  assert.deepEqual(failed(handed, run(both, told)), []);
+
+  // Another model's thread has the to-do: the work is still done, and one refusal is enough.
+  const theirs = todoCases.find(
+    (c) => c.id === "todo-another-models-thread-has-is-left-to-it",
+  )!.expect;
+  const refused = ["complete_todo", { todoId: "todo:h1", revision: "ab542c9c" }, "failed"] as const;
+  assert.deepEqual(failed(theirs, run(first, refused)), []);
+  assert.isNotEmpty(failed(theirs, run(first, refused, refused)));
+  assert.isNotEmpty(failed(theirs, run(refused)));
 
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;

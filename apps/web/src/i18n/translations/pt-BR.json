@@ -4004,6 +4004,8 @@
   "ae3f2cf068bdab63": [["total", "plural", { "one": ["Manteve ", ["kept"], " de ", ["total"], " título"], "other": ["Manteve ", ["kept"], " de ", ["total"], " títulos"] }]],
   "536d19946cd9f550": "Os títulos atuais já combinam com estas threads.",
   "086b6cef06dbbd41": "Esses títulos já combinam com as threads.",
+  "389b5d6527849667": "Cópia para outro modelo. Ela não move a tarefa para Em andamento.",
+  "785d81d6530c9158": ["Cópia da tarefa, ", ["label"]],
   "479c6d8654842ba3": ["Tarefa, ", ["label"]],
   "fa5c127b732c279d": "Choose an existing project to link.",
   "e70a69126bf7adcb": "The project was saved, but could not be opened",
