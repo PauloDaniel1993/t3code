@@ -7,7 +7,11 @@ import {
   type TodoStatus,
 } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import type * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
@@ -88,6 +92,54 @@ export function unsendableTodo(
   const now = tasks.read();
   return now === null ? tasks.wait().then(judge) : judge(now);
 }
+
+/**
+ * A message's tasks as they are now, for `unsendableTodo`, from the subscription its draft
+ * follows. A failed subscription keeps its last answer, which is no longer the list as it is: it
+ * is asked again, and the wait ends without an answer if it fails again or takes `timeoutMs`.
+ */
+export const liveTodos = (
+  registry: AtomRegistry.AtomRegistry,
+  tasks: Atom.Atom<AsyncResult.AsyncResult<TodoListResult, unknown>>,
+  timeout: Duration.Input = "3 seconds",
+) => ({
+  read: () => {
+    const now = registry.get(tasks);
+    return AsyncResult.isSuccess(now) ? now.value : null;
+  },
+  wait: () =>
+    Effect.runPromise(
+      Effect.callback<TodoListResult | null>((resume) => {
+        if (AsyncResult.isFailure(registry.get(tasks))) registry.refresh(tasks);
+        let stopped = false;
+        let stop = () => {
+          stopped = true;
+        };
+        const cancel = registry.subscribe(
+          tasks,
+          (now) => {
+            // A failure that is still waiting is the subscription being asked again.
+            const settled =
+              AsyncResult.isSuccess(now) || (AsyncResult.isFailure(now) && !now.waiting);
+            if (stopped || !settled) return;
+            stop();
+            resume(Effect.succeed(AsyncResult.isSuccess(now) ? now.value : null));
+          },
+          { immediate: true },
+        );
+        // The first value comes during `subscribe`, before there is anything to cancel.
+        if (stopped) cancel();
+        stop = () => {
+          stopped = true;
+          cancel();
+        };
+        return Effect.sync(() => stop());
+      }).pipe(
+        Effect.timeout(timeout),
+        Effect.orElseSucceed(() => null),
+      ),
+    ),
+});
 
 /** The records of the tasks a draft holds, with the words those tasks have now. */
 export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>

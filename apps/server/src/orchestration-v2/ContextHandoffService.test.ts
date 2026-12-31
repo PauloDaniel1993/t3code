@@ -9,6 +9,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TodoId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
@@ -17,6 +18,11 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { todoRevision } from "@t3tools/contracts/todo";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -234,10 +240,17 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         const contextId = ComposerContextId.make(
           "thread_mcp-launch-0123456789abcdef0123456789abcd-1a2b3c4d5e6f7890",
         );
+        // A task sent with the message, longer than the label its chip keeps.
+        const words = `Fix the export. ${"Check every format. ".repeat(20)}Then rename it to heading.`;
+        const task = todoContextRecord({
+          id: TodoId.make("todo:export"),
+          projectId: ProjectId.make("project:app"),
+          text: words,
+        });
         const followUp = importedItem({
           role: "user",
           id: "attached-thread",
-          text: `Coordinate with [Example attached thread](t3-context://v1/thread/${contextId}).`,
+          text: `Coordinate with [Example attached thread](t3-context://v1/thread/${contextId}), then do ${formatComposerContextReference(task)}.`,
           ordinal: 1,
         });
         if (followUp.type !== "user_message") return assert.fail("Expected a user message");
@@ -258,7 +271,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         const items = [
           {
             ...followUp,
-            context: { version: 1, records: [attached, attached, unreferenced] } as const,
+            context: { version: 1, records: [attached, attached, unreferenced, task] } as const,
           },
         ];
         const handoff = yield* service.prepareProviderHandoff({
@@ -289,8 +302,11 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         });
         const expected = [
           followUp.text +
-            `\n[Thread ${contextId}: t3_thread_read({"threadId":"${attachedThreadId}","environmentId":"env-remote"})]`,
+            `\n[Thread ${contextId}: t3_thread_read({"threadId":"${attachedThreadId}","environmentId":"env-remote"})]` +
+            `\n[To-do ${task.contextId}: list_todos({"todoId":"todo:export"}) reads it in full; if it is still open once its work is finished and checked, complete_todo({"todoId":"todo:export","revision":"${todoRevision(words)}"})]`,
         ];
+        // The label alone would have lost the task's last instruction.
+        assert.notInclude(followUp.text, "rename it to heading");
         assert.deepEqual(
           handoff.history?.messages.map((message) => message.text),
           expected,

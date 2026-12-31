@@ -33,6 +33,7 @@ import {
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { todoRevision } from "@t3tools/contracts/todo";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   collectComposerContextReferences,
@@ -469,7 +470,7 @@ function withContextSources(
 
   const referenced = new Set(
     collectComposerContextReferences(item.text)
-      .filter((ref) => ref.kind === "response" || ref.kind === "thread")
+      .filter((ref) => ref.kind === "response" || ref.kind === "thread" || ref.kind === "todo")
       .map((ref) => `${ref.kind}:${ref.contextId}`),
   );
 
@@ -487,6 +488,12 @@ function withContextSources(
       const { threadId, environmentId } = record;
       const source = escapeHandoffJson({ threadId, environmentId });
       text += `\n[Thread ${record.contextId}: t3_thread_read(${source})]`;
+      emitted.add(key);
+    } else if (record.kind === "todo" && "todoId" in record) {
+      // The chip keeps only a cut label: the task's words are read from the list as they are now.
+      const { todoId } = record;
+      const done = escapeHandoffJson({ todoId, revision: todoRevision(record.text) });
+      text += `\n[To-do ${record.contextId}: list_todos(${escapeHandoffJson({ todoId })}) reads it in full; if it is still open once its work is finished and checked, complete_todo(${done})]`;
       emitted.add(key);
     }
   }

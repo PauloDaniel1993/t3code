@@ -1,8 +1,13 @@
 import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
-import type { Todo, TodoStatus } from "@t3tools/contracts/todo";
+import type { Todo, TodoListResult, TodoStatus } from "@t3tools/contracts/todo";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  liveTodos,
   sentTodosInput,
   TODO_PAGE,
   todoRefusal,
@@ -92,6 +97,38 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
     throw new Error("asked for the tasks of a message without one");
   };
   expect(unsendableTodo([], here, { read: unasked, wait: unasked })).toBeNull();
+});
+
+it("never checks a send against the last answer of a subscription that failed", async () => {
+  const registry = AtomRegistry.make();
+  const mine = task("a", "todo");
+  const chip = { todoId: mine.id, text: mine.text };
+  const answers: Array<Stream.Stream<TodoListResult, string>> = [
+    Stream.succeed({ todos: [mine], completedCount: 0 }).pipe(Stream.concat(Stream.fail("lost"))),
+    // The second answer takes a moment, as a server's does: asked again is not yet answered.
+    Stream.fromEffect(Effect.promise(async () => ({ todos: [], completedCount: 0 }))).pipe(
+      Stream.concat(Stream.never),
+    ),
+  ];
+  const asked = Atom.make(() => answers.shift() ?? Stream.fail("lost again"));
+  using _mounted = { [Symbol.dispose]: registry.mount(asked) };
+  const tasks = liveTodos(registry, asked, "50 millis");
+  // The subscription answered once, then broke: what it said then may no longer be so.
+  expect(registry.get(asked)).toMatchObject({ _tag: "Failure" });
+  expect(tasks.read()).toBeNull();
+  // Asked again, the task turns out to be gone meanwhile.
+  expect(await unsendableTodo([chip], here, tasks)).toEqual({ reason: "deleted", text: "a" });
+  expect(tasks.read()).toEqual({ todos: [], completedCount: 0 });
+
+  // A subscription that keeps failing ends the wait at once, and one that says nothing in time.
+  registry.refresh(asked);
+  expect(registry.get(asked)).toMatchObject({ _tag: "Failure" });
+  expect(await unsendableTodo([chip], here, tasks)).toEqual({ reason: "unchecked", text: "a" });
+  const silent = Atom.make(() => Stream.never as Stream.Stream<TodoListResult, string>);
+  expect(await unsendableTodo([chip], here, liveTodos(registry, silent, "50 millis"))).toEqual({
+    reason: "unchecked",
+    text: "a",
+  });
 });
 
 it("pages the sections and keeps a row being edited where it was opened", () => {

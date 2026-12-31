@@ -324,6 +324,10 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     createdBy: thread.providerSubagentOf ? "agent" : "user",
     creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
+    // As the server sends them: without these a local sending state ends at once.
+    latestRunRequestedAt: latest?.requestedAt ?? null,
+    latestRunStartedAt: latest?.startedAt ?? null,
+    latestRunCompletedAt: latest?.completedAt ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",

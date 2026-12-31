@@ -2,6 +2,7 @@ import * as Equal from "effect/Equal";
 import { recoverFailedSendDraft, removeFailedOptimisticMessage } from "./failedSendRecovery";
 import { type M, useMessages, msg } from "gt-react";
 import {
+  liveTodos,
   sentTodosInput,
   type UnsendableTodo,
   unsendableTodo,
@@ -64,9 +65,7 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -779,16 +778,7 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: sentTodosInput(activeProject.id, sent),
       });
-      const refused = unsendableTodo(sent, threadId, {
-        read: () => AsyncResult.getOrElse(appAtomRegistry.get(tasks), () => null),
-        wait: () =>
-          Effect.runPromise(
-            AtomRegistry.getResult(appAtomRegistry, tasks).pipe(
-              Effect.timeout("3 seconds"),
-              Effect.orElseSucceed(() => null),
-            ),
-          ),
-      });
+      const refused = unsendableTodo(sent, threadId, liveTodos(appAtomRegistry, tasks));
       return refused instanceof Promise ? refused.then(warn) : warn(refused);
     };
     /**
@@ -804,9 +794,15 @@ export function useComposerSend(input: ComposerSendInput) {
         {
           onScreen: isCurrentRouteThread,
           setSending: (sending) => {
-            // A send that queues behind a setup leaves the setup's own state on screen.
-            if (sendQueuesBehindSetup) return;
+            // A send that queues behind a setup shows through the flag that queue shows with.
+            if (sendQueuesBehindSetup) {
+              return setSetupQueueSendThreadKey((current) =>
+                sending ? activeThreadKey : current === activeThreadKey ? null : current,
+              );
+            }
             if (!sending) return resetLocalDispatch();
+            // An error left by an earlier try reads as the server's answer and ends the state.
+            if (activeThread) setThreadError(activeThread.id, null);
             beginLocalDispatch({
               submissionIntent:
                 submissionIntent === "background" && !isLocalDraftThread

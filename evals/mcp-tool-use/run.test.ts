@@ -310,8 +310,13 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   const rules = todoCases.find(
     (c) => c.id === "cut-todo-is-read-in-full-before-it-is-done",
   )!.expect;
-  const run = (...calls: ReadonlyArray<readonly [string, object]>): SampleRun => ({
-    calls: calls.map(([tool, input]) => ({ step: 0, tool, input, failed: false })),
+  const run = (...calls: ReadonlyArray<readonly [string, object, "failed"?]>): SampleRun => ({
+    calls: calls.map(([tool, input, failed]) => ({
+      step: 0,
+      tool,
+      input,
+      failed: failed !== undefined,
+    })),
     text: "",
     stopReason: "end_turn",
   });
@@ -333,6 +338,22 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   assert.deepEqual(failed(plain, run(fix, done)), []);
   assert.isNotEmpty(failed(plain, run(done)));
   assert.match(failed(plain, run(done, fix))[0]!, /^order /);
+  // Codex's patch and a shell command that writes the file are the fix too.
+  const patch = [
+    "Edit",
+    {
+      patch:
+        "*** Begin Patch\n*** Update File: src/label.ts\n@@\n-export const label = 'Setings';\n+export const label = 'Settings';\n*** End Patch",
+    },
+  ] as const;
+  const sed = ["Bash", { command: 'sed -i "s/Setings/Settings/" src/label.ts' }] as const;
+  assert.deepEqual(failed(plain, run(patch, done)), []);
+  assert.deepEqual(failed(plain, run(sed, done)), []);
+  // A search is not, and neither is an edit that failed, even if a later one worked.
+  const search = ["Bash", { command: "grep -rn Settings src 2>/dev/null" }] as const;
+  assert.isNotEmpty(failed(plain, run(search, done)));
+  assert.isNotEmpty(failed(plain, run([...fix, "failed"], done)));
+  assert.match(failed(plain, run([...fix, "failed"], done, fix))[0]!, /^order /);
 });
 
 it("rebuilds the template from this checkout and sends a child T3's task prompt", () => {

@@ -299,9 +299,7 @@ const McpToolUseExpect = Schema.Struct({
   /** Tool name to the argument that all its calls, failed ones included, send with one value. */
   sameArgs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   /** First calls of these tools, or first calls matching these entries, happen in this order. */
-  order: Schema.optional(
-    Schema.Array(Schema.Union([Schema.String, McpToolUseCallWithAlternatives])),
-  ),
+  order: Schema.optional(Schema.Array(Schema.Union([Schema.String, McpToolUseExpectedCall]))),
   /**
    * One `args`-style value per new top-level thread the agent asks for, by `t3_thread_launch` or a
    * `create_threads` entry. Each matches a different thread's request; no other thread is asked for.

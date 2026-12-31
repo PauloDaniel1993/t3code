@@ -1016,8 +1016,7 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
 });
 
 it("holds a message until its attached task is checked against the list as it is now", async () => {
-  // A thread without a run: the fake shell leaves out a run's times, which ends a sending state.
-  const thread = threadWithHistory("stale-task", 0);
+  const thread = threadWithHistory("stale-task", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   const todo = {
