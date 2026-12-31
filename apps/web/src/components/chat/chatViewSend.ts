@@ -76,8 +76,11 @@ const draftSendStateByRouteKey = new Map<
   {
     readonly sendInFlight: { current: boolean };
     readonly uncertainSubmissions: { current: Map<string, ThreadId> };
-    /** Threads the draft's message went to, kept while it stays for the models that failed. */
-    readonly sentTo: Set<ThreadId>;
+    /**
+     * The threads a message went to, by its text, while some of its models failed. Sending it
+     * again for those is not stopped by one of the others doing its task.
+     */
+    readonly sentTo: Map<string, Set<ThreadId>>;
   }
 >();
 export function draftSendState(routeKey: string) {
@@ -86,7 +89,7 @@ export function draftSendState(routeKey: string) {
     state = {
       sendInFlight: { current: false },
       uncertainSubmissions: { current: new Map() },
-      sentTo: new Set(),
+      sentTo: new Map(),
     };
     draftSendStateByRouteKey.set(routeKey, state);
   }

@@ -1167,6 +1167,12 @@ it("sends a task to every model, and again for one that failed beside the one do
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
   expect(launches[2]!.initialMessage?.context?.records).toEqual([task]);
+  // It failed again. With more words it is another message, which must not go beside that thread.
+  await expect.element(chip).toBeVisible();
+  await userEvent.click(editor);
+  await userEvent.keyboard("{End}now{Enter}");
+  await expect.element(page.getByText("Attached task is with another thread")).toBeVisible();
+  expect(launches).toHaveLength(3);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

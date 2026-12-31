@@ -44,8 +44,16 @@ export interface TodoCaller {
 }
 
 export interface TodoCarrier {
+  readonly threadId: ThreadId;
   readonly messageId: MessageId;
   readonly todoIds: ReadonlyArray<TodoId>;
+}
+
+/** An item in Doing, with the message that holds it. */
+export interface HeldTodo {
+  readonly id: TodoId;
+  readonly projectId: ProjectId;
+  readonly messageId: MessageId;
 }
 
 export class ProjectTodos extends Context.Service<
@@ -90,14 +98,18 @@ export class ProjectTodos extends Context.Service<
       messageId: MessageId,
       stillCarries?: ReadonlyArray<TodoId>,
       undone?: boolean,
-    ) => Effect.Effect<ReadonlyArray<TodoId>, TodoError>;
+    ) => Effect.Effect<ReadonlyArray<HeldTodo>, TodoError>;
+    /** The items a thread is doing, without those of the project it `stays` in. */
+    readonly heldByThread: (
+      threadId: ThreadId,
+      stays?: ProjectId,
+    ) => Effect.Effect<ReadonlyArray<HeldTodo>, TodoError>;
     /**
-     * Takes `held` items from a message that was discarded or no longer carries them. Each goes
-     * to the first of `heirs` that carries it, and otherwise back to To do, in one write.
+     * Takes `held` items from their messages. Each goes to the first of `heirs` that carries it,
+     * and otherwise back to To do, in one write.
      */
-    readonly releaseMessage: (input: {
-      readonly messageId: MessageId;
-      readonly held: ReadonlyArray<TodoId>;
+    readonly release: (input: {
+      readonly held: ReadonlyArray<HeldTodo>;
       readonly heirs: ReadonlyArray<TodoCarrier>;
       readonly at: DateTime.Utc;
       readonly undone?: boolean;
@@ -107,14 +119,6 @@ export class ProjectTodos extends Context.Service<
      * which the rewind then releases if that message is part of it, and otherwise to To do.
      */
     readonly reopenCompletedBy: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
-    /**
-     * Returns to To do the items a thread is doing: all of them when it was deleted or archived,
-     * or those of other projects when it moved to `stays`.
-     */
-    readonly releaseThread: (
-      threadId: ThreadId,
-      stays?: ProjectId,
-    ) => Effect.Effect<void, TodoError>;
     /** The threads that have an item in Doing. */
     readonly heldThreads: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
   }
@@ -413,30 +417,46 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const heldByMessage: ProjectTodos["Service"]["heldByMessage"] = Effect.fn(
-    "ProjectTodos.heldByMessage",
-  )(function* (messageId, stillCarries = [], undone = false) {
-    const rows = yield* sql<{ id: TodoId }>`
-      SELECT todo_id AS "id" FROM project_todos
-      WHERE message_id = ${messageId} AND (status = 'doing'
-        OR (${undone ? 1 : 0} = 1 AND status = 'done' AND done_run_id IS NOT NULL))
+  /** In Doing or, for a turn that was rewound, finished by an agent. */
+  const unfinished = (undone: boolean) =>
+    undone
+      ? sql`(status = 'doing' OR (status = 'done' AND done_run_id IS NOT NULL))`
+      : sql`status = 'doing'`;
+  const heldWhere = (condition: Statement.Fragment) =>
+    sql<HeldTodo>`
+      SELECT todo_id AS "id", project_id AS "projectId", message_id AS "messageId"
+      FROM project_todos WHERE ${condition}
     `.pipe(
       Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
     );
-    return rows.map((row) => row.id).filter((id) => !stillCarries.includes(id));
+
+  const heldByMessage: ProjectTodos["Service"]["heldByMessage"] = Effect.fn(
+    "ProjectTodos.heldByMessage",
+  )(function* (messageId, stillCarries = [], undone = false) {
+    const rows = yield* heldWhere(sql`message_id = ${messageId} AND ${unfinished(undone)}`);
+    return rows.filter((row) => !stillCarries.includes(row.id));
   });
 
-  const releaseMessage: ProjectTodos["Service"]["releaseMessage"] = Effect.fn(
-    "ProjectTodos.releaseMessage",
-  )(function* ({ messageId, held, heirs, at, undone = false }) {
+  const heldByThread: ProjectTodos["Service"]["heldByThread"] = Effect.fn(
+    "ProjectTodos.heldByThread",
+  )((threadId, stays) =>
+    heldWhere(
+      sql`thread_id = ${threadId} AND ${unfinished(false)} AND project_id IS NOT ${stays ?? null}`,
+    ),
+  );
+
+  const release: ProjectTodos["Service"]["release"] = Effect.fn("ProjectTodos.release")(function* ({
+    held,
+    heirs,
+    at,
+    undone = false,
+  }) {
     const now = DateTime.formatIso(at);
     yield* write(
-      "Could not release the message's tasks.",
-      Effect.forEach(held, (id) => {
+      "Could not release the tasks.",
+      Effect.forEach(held, ({ id, messageId }) => {
         const heir = heirs.find((carrier) => carrier.todoIds.includes(id));
-        const mine = sql`todo_id = ${id} AND message_id = ${messageId}
-          AND (status = 'doing' OR (${undone ? 1 : 0} = 1 AND status = 'done'
-            AND done_run_id IS NOT NULL))`;
+        const mine = sql`todo_id = ${id} AND message_id = ${messageId} AND ${unfinished(undone)}`;
         return heir === undefined
           ? sql`
               UPDATE project_todos SET
@@ -446,7 +466,8 @@ const make = Effect.gen(function* () {
             `
           : sql`
               UPDATE project_todos SET
-                message_id = ${heir.messageId}, status = 'doing', done_run_id = NULL,
+                thread_id = ${heir.threadId}, message_id = ${heir.messageId}, status = 'doing',
+                done_run_id = NULL,
                 status_at = CASE WHEN status = 'done' THEN ${now} ELSE status_at END
               WHERE ${mine} RETURNING ${columns}
             `;
@@ -474,22 +495,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const releaseThread: ProjectTodos["Service"]["releaseThread"] = Effect.fn(
-    "ProjectTodos.releaseThread",
-  )(function* (threadId, stays) {
-    const now = yield* nowIso;
-    yield* write(
-      "Could not release the thread's tasks.",
-      sql`
-        UPDATE project_todos SET
-          status = 'todo', thread_id = NULL, message_id = NULL, done_run_id = NULL,
-          status_at = ${now}
-        WHERE thread_id = ${threadId} AND status = 'doing' AND project_id IS NOT ${stays ?? null}
-        RETURNING ${columns}
-      `,
-    );
-  });
-
   const heldThreads: ProjectTodos["Service"]["heldThreads"] = sql<{ threadId: ThreadId }>`
     SELECT DISTINCT thread_id AS "threadId" FROM project_todos
     WHERE status = 'doing' AND thread_id IS NOT NULL
@@ -508,9 +513,9 @@ const make = Effect.gen(function* () {
     complete,
     linkFromMessage,
     heldByMessage,
-    releaseMessage,
+    heldByThread,
+    release,
     reopenCompletedBy,
-    releaseThread,
     heldThreads,
   });
 });

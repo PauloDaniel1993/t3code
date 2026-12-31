@@ -1010,6 +1010,7 @@ it("says when the thread that holds a Doing task is not at work", async () => {
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
     Atom.make((get) => ({
       title: "Fix the build",
+      modelSelection: { instanceId: "codex", model: "gpt-5.5" },
       runtime: get(running) ? { status: "running", activeRunId: "run" } : null,
     })) as never,
   );

@@ -169,6 +169,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const threads: TodoThreadLinks.Threads<never> = {
       projectOf: () => Effect.succeed(own),
       carrying: () => Effect.succeed([]),
+      liveIn: () => Effect.succeed([]),
       runMessages: () => Effect.succeed([]),
     };
     for (const runId of [RunId.make("run:mcp-test"), ended]) {

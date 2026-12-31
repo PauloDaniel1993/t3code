@@ -129,6 +129,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let releasedComposer = false;
     let canRestoreDraft = () => false;
     let startedCount = 0;
+    const threadsSentTo = sentTo.get(sendSnapshot.messageText) ?? new Set();
+    sentTo.set(sendSnapshot.messageText, threadsSentTo);
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
@@ -179,7 +181,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
-              sentTo.add(targetThreadId);
+              threadsSentTo.add(targetThreadId);
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -261,7 +263,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       failedSelections.push(...selections);
       setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg("Failed to send messages.")));
     }
-    if (failedSelections.length === 0) sentTo.clear();
+    if (failedSelections.length === 0) sentTo.delete(sendSnapshot.messageText);
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {

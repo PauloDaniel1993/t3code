@@ -11,6 +11,7 @@ import {
   type EnvironmentThreadShell,
   threadFollowsConnection,
 } from "@t3tools/client-runtime/state/models";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -73,6 +74,7 @@ import {
   encodeTodoDragPayload,
   TODO_REFUSAL_MESSAGES,
 } from "./composerMentionDrag";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const SECTIONS = [
@@ -97,6 +99,8 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
 const NO_TODOS = { todos: [], completedCount: 0 };
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
+const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
+  shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellIdle = (shell: EnvironmentThreadShell | null) =>
   shell !== null && !threadFollowsConnection(shell) && shell.remoteWorking !== true;
 
@@ -269,6 +273,10 @@ function TodoThreadLink(props: {
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useAtomValue(shell, selectShellTitle);
   const idle = useAtomValue(shell, selectShellIdle);
+  const instanceId = useAtomValue(shell, selectShellProvider);
+  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
+    (candidate) => candidate.instanceId === instanceId,
+  );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
   // The thread keeps a task it was sent until the task is completed or given back, so Doing
@@ -299,7 +307,21 @@ function TodoThreadLink(props: {
       draggable={false}
       className={cn(className, "hover:text-foreground hover:underline")}
     >
-      {icon}
+      {/* The threads of one send to several models share their title, so this tells them apart. */}
+      {provider ? (
+        <>
+          <ProviderInstanceIcon
+            driverKind={provider.driver}
+            displayName={resolveProviderInstanceDisplayName(provider)}
+            acpRegistryIconUrl={provider.iconUrl}
+            className="z-auto"
+            iconClassName="size-3"
+          />
+          <span className="sr-only">{resolveProviderInstanceDisplayName(provider)}</span>
+        </>
+      ) : (
+        icon
+      )}
       <span className="min-w-0 truncate" dir={textDirection(title)}>
         {title}
       </span>
@@ -354,8 +376,8 @@ function TodoStatusMark(props: {
 }
 
 /**
- * Where keyboard focus goes when a row leaves its list: the row after it, the one before, or the
- * block's own toggle (the only one on screen: a short card has no heading). Without this the page would take the focus and the user would lose their place.
+ * Where keyboard focus goes when a row leaves its list, so the page does not take it: the row
+ * after it, the one before, or the toggle on screen (a short card has no heading).
  */
 function focusAfterLeaving(row: HTMLElement | null): () => void {
   const mark = (neighbour: Element | null | undefined) =>

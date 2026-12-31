@@ -61,7 +61,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, trimMessageText } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
@@ -778,7 +778,12 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: sentTodosInput(activeProject.id, sent),
       });
-      const refused = unsendableTodo(sent, threadId, liveTodos(appAtomRegistry, tasks), sentTo);
+      const refused = unsendableTodo(
+        sent,
+        threadId,
+        liveTodos(appAtomRegistry, tasks),
+        sentTo.get(trimMessageText(text)),
+      );
       return refused instanceof Promise ? refused.then(warn) : warn(refused);
     };
     /**

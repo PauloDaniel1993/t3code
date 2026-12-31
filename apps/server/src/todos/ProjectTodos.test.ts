@@ -39,6 +39,7 @@ const projects = new Map([
 const threads: TodoThreadLinks.Threads<string> = {
   projectOf: (threadId) => Effect.succeed(projects.get(threadId) ?? null),
   carrying: () => Effect.succeed([]),
+  liveIn: () => Effect.succeed([]),
   runMessages: () => Effect.succeed([]),
 };
 const handle = (event: unknown, asked = threads) =>
@@ -232,7 +233,9 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     const retried = {
       ...threads,
       runMessages: () =>
-        Effect.succeed([{ messageId: MessageId.make("setup"), todoIds: [second.id] }]),
+        Effect.succeed([
+          { threadId: threadA, messageId: MessageId.make("setup"), todoIds: [second.id] },
+        ]),
     };
     yield* discarded("setup", yield* tick, retried, "preparing");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
@@ -262,7 +265,9 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     const turn = {
       ...threads,
       runMessages: () =>
-        Effect.succeed([{ messageId: MessageId.make("into the turn"), todoIds: [first.id] }]),
+        Effect.succeed([
+          { threadId: threadA, messageId: MessageId.make("into the turn"), todoIds: [first.id] },
+        ]),
     };
     yield* discarded("steered", yield* tick, turn, "rolled_back");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
@@ -342,7 +347,7 @@ it.effect("keeps an item with a thread while one of its messages carries it", ()
     // the item over, whether it waits or already runs, even if reading it fails the first time.
     yield* sent("first", threadA, [todo], yield* tick);
     yield* sent("second", threadA, [todo], yield* tick);
-    const second = { messageId: MessageId.make("second"), todoIds: [todo.id] };
+    const second = { threadId: threadA, messageId: MessageId.make("second"), todoIds: [todo.id] };
     let reads = 0;
     const handedOver = yield* discarded("first", yield* tick, {
       ...threads,
@@ -386,6 +391,71 @@ it.effect("keeps an item with a thread while one of its messages carries it", ()
       occurredAt: yield* tick,
       payload: { projectId: app, handoff: { state: "departed" } },
     });
+    assert.deepStrictEqual(yield* status, ["todo", undefined]);
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("passes an item on to another thread that is still working on it", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const status = todos
+      .list({ projectId: app })
+      .pipe(Effect.map(({ todos }) => [todos[0]?.status, todos[0]?.threadId]));
+    const todo = yield* todos.add({ projectId: app, text: "Fix the sidebar" });
+    const carrier = (threadId: ThreadId, messageId: string) => ({
+      threadId,
+      messageId: MessageId.make(messageId),
+      todoIds: [todo.id],
+    });
+    // One send to two models: both threads are live, and the first one's message has the item.
+    const messages = [carrier(threadA, "to a"), carrier(threadB, "to b")];
+    const both: TodoThreadLinks.Threads<string> = {
+      ...threads,
+      liveIn: (projectId: ProjectId) => Effect.succeed(projectId === app ? [threadA, threadB] : []),
+      carrying: (threadId: ThreadId) =>
+        Effect.succeed(messages.filter((message) => message.threadId === threadId)),
+    };
+    yield* sent("to a", threadA, [todo], yield* tick);
+    yield* sent("to b", threadB, [todo], yield* tick);
+
+    // The first fails to start: the other has the item, and may complete it.
+    yield* discarded("to a", yield* tick, both, "failed");
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    const runB = { threadId: threadB, projectId: app, runId: RunId.make("run-b") };
+    yield* todos.complete(todo.id, runB, todoRevision(todo.text));
+    assert.deepStrictEqual(yield* status, ["done", threadB]);
+
+    // The same when the one that has it is archived, or is gone when the server starts.
+    yield* sent("again", threadB, [todo], yield* tick);
+    yield* tick;
+    yield* handle({ type: "thread.archived", threadId: threadB }, both);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* TodoThreadLinks.releaseGone({ ...both, projectOf: () => Effect.succeed(null) });
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+
+    // The user stops the one that has it, which leaves the other at work. With none at work, a
+    // stopped thread keeps its item: the user may go on there.
+    const stopped = (threadId: ThreadId, messageId: string, at: DateTime.Utc, asked = both) =>
+      handle(
+        {
+          ...discardedRun(messageId, at, "interrupted"),
+          threadId,
+          payload: {
+            id: "run-1",
+            userMessageId: MessageId.make(messageId),
+            status: "interrupted",
+            startedAt: at,
+          },
+        },
+        asked,
+      );
+    yield* stopped(threadB, "to b", yield* tick);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* stopped(threadA, "to a", yield* tick, threads);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+
+    // With no other thread at work on it, it goes back to To do.
+    yield* handle({ type: "thread.deleted", threadId: threadA }, threads);
     assert.deepStrictEqual(yield* status, ["todo", undefined]);
   }).pipe(Effect.provide(layer())),
 );
@@ -437,6 +507,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
         ),
       getThreadRecords: () =>
         Effect.succeed({ runs: [{ id: "run-1", status: "running" }], messages: [steered] }),
+      listActiveThreads: () => Effect.succeed([{ id: threadA }]),
     };
     const store = {
       latestApplicationSequence: Effect.succeed(4),
