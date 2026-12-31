@@ -47,11 +47,11 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
     { linkedCallers },
   ),
   complete_todo: McpToolAccess.writes(
-    ({ todoId }) =>
+    ({ todoId, revision }) =>
       Effect.gen(function* () {
         const caller = yield* readCaller;
         const todos = yield* ProjectTodos.ProjectTodos;
-        return yield* todos.complete(todoId, caller).pipe(Effect.mapError(toFailure));
+        return yield* todos.complete(todoId, caller, revision).pipe(Effect.mapError(toFailure));
       }),
     { linkedCallers },
   ),

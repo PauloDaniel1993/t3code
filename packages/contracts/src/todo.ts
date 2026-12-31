@@ -16,6 +16,18 @@ export const TODO_TEXT_MAX_CHARS = 2_000;
 
 export const TodoText = TrimmedNonEmptyString.check(Schema.isMaxLength(TODO_TEXT_MAX_CHARS));
 
+/**
+ * A short stamp of a task's words. A task sent to a thread carries it, and the thread passes it
+ * back when it completes the task, which tells whether the task was reworded in between.
+ */
+export const todoRevision = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+};
+
 export const TodoStatus = Schema.Literals(["todo", "doing", "done"]);
 export type TodoStatus = typeof TodoStatus.Type;
 

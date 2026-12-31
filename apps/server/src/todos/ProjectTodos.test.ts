@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { Todo } from "@t3tools/contracts/todo";
+import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -57,16 +57,18 @@ const message = (
 });
 const sent = (...input: Parameters<typeof message>) => handle(message(...input));
 
-const discarded = (messageId: string, occurredAt: DateTime.Utc, asked = threads) =>
-  handle(
-    {
-      type: "run.updated",
-      threadId: threadA,
-      occurredAt,
-      payload: { userMessageId: MessageId.make(messageId), status: "cancelled", startedAt: null },
-    },
-    asked,
-  );
+const discardedRun = (messageId: string, occurredAt: DateTime.Utc, status = "cancelled") => ({
+  type: "run.updated",
+  threadId: threadA,
+  occurredAt,
+  payload: { userMessageId: MessageId.make(messageId), status, startedAt: null },
+});
+const discarded = (
+  messageId: string,
+  occurredAt: DateTime.Utc,
+  asked = threads,
+  status = "cancelled",
+) => handle(discardedRun(messageId, occurredAt, status), asked);
 
 const tick = TestClock.adjust("1 second").pipe(Effect.andThen(DateTime.now));
 
@@ -131,15 +133,19 @@ it.effect("follows an item from message to completion", () =>
     ]) {
       assert.include((yield* Effect.flip(refused)).message, "Another thread");
     }
-    // The user rewords it while the thread works: the thread hears the new words once, and only
-    // then completes. Its own rewording needs no such round.
+    // The user rewords it while the thread works. The thread says which words it worked from, so
+    // its completion is refused, however often it tries, until it names the new ones.
     const holder = { threadId: threadA, projectId: app };
-    yield* todos.update({ id: todo.id, text: "Fix the sidebar and the header" });
-    const stale = yield* todos.complete(todo.id, holder).pipe(Effect.flip);
-    assert.include(stale.message, "Fix the sidebar and the header");
-    assert.deepStrictEqual(yield* status, ["doing", threadA]);
-    yield* todos.update({ id: todo.id, text: "Fix both bars" }, holder);
-    const done = yield* todos.complete(todo.id, holder);
+    const reworded = yield* todos.update({ id: todo.id, text: "Fix the sidebar and the header" });
+    for (const _attempt of [1, 2]) {
+      const stale = yield* todos
+        .complete(todo.id, holder, todoRevision(todo.text))
+        .pipe(Effect.flip);
+      assert.include(stale.message, `${reworded.text}\n`);
+      assert.include(stale.message, todoRevision(reworded.text));
+      assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    }
+    const done = yield* todos.complete(todo.id, holder, todoRevision(reworded.text));
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
 
@@ -174,9 +180,12 @@ it.effect("follows an item from message to completion", () =>
       assert.deepStrictEqual(yield* status, ["todo", undefined]);
     }
 
-    // A chip that still holds older words counts the same: told once, the thread may complete.
+    // A chip that still holds older words is the same case, and so is an item the user took back
+    // while its thread was working. A completion that names no words is not checked.
     yield* sent("stale chip", threadB, [todo], yield* tick);
-    assert.include((yield* Effect.flip(todos.complete(todo.id, other))).message, "Fix both bars");
+    yield* todos.update({ id: todo.id, status: "todo" });
+    const stale = todos.complete(todo.id, other, todoRevision(todo.text)).pipe(Effect.flip);
+    assert.include((yield* stale).message, reworded.text);
     assert.strictEqual((yield* todos.complete(todo.id, other)).status, "done");
   }).pipe(Effect.provide(layer())),
 );
@@ -209,6 +218,10 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     yield* todos.update({ id: second.id, status: "todo" });
     yield* sent("steered", threadA, [second], yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
+
+    // Rewinding the turn undoes its work, so its unfinished item goes back as well.
+    yield* discarded("steered", yield* tick, threads, "rolled_back");
+    assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
   }).pipe(Effect.provide(layer())),
 );
 
@@ -224,7 +237,7 @@ it.effect("keeps an item with a thread while one of its messages carries it", ()
     // the item over, whether it waits or already runs, even if reading it fails the first time.
     yield* sent("first", threadA, [todo], yield* tick);
     yield* sent("second", threadA, [todo], yield* tick);
-    const second = { messageId: MessageId.make("second"), todos: [todo] };
+    const second = { messageId: MessageId.make("second"), todoIds: [todo.id] };
     let reads = 0;
     const handedOver = yield* discarded("first", yield* tick, {
       ...threads,
@@ -273,25 +286,35 @@ it.effect("follows the stored events, and comes back after the last one it handl
       threadId: threadB,
       projectId: app,
       messageId: MessageId.make("before the restart"),
-      todos: [orphan],
+      todoIds: [orphan.id],
       at: yield* tick,
     });
 
+    const next = yield* todos.add({ projectId: app, text: "next" });
     const at = yield* tick;
     const log = [
       { sequence: 5, event: { type: "message.updated", payload: { role: "assistant" } } },
       { sequence: 6, event: message("m1", threadA, [kept], at) },
-      { sequence: 7, event: { type: "thread.archived", threadId: threadA } },
+      { sequence: 7, event: discardedRun("m1", at) },
+      { sequence: 8, event: message("m2", threadA, [next], at) },
+      { sequence: 9, event: { type: "thread.archived", threadId: threadA } },
     ];
     const asked: Array<number | undefined> = [];
     const broke = yield* Deferred.make<void>();
+    const archive = yield* Deferred.make<void>();
+    // The thread's running turn, with a message that was steered into it and carries the item too.
+    const steered = {
+      id: MessageId.make("steered"),
+      runId: "run-1",
+      context: { version: 1, records: [todoContextRecord(kept)] },
+    };
     const engine = {
       getThreadShell: (threadId: ThreadId) =>
         Effect.succeed(
           threadId === threadA ? { projectId: app, archivedAt: null, deletedAt: null } : null,
         ),
-      getThreadRecords: () => Effect.succeed({ runs: [] }),
-      getMessagesById: () => Effect.succeed(new Map()),
+      getThreadRecords: () =>
+        Effect.succeed({ runs: [{ id: "run-1", status: "running" }], messages: [steered] }),
     };
     const store = {
       latestApplicationSequence: Effect.succeed(4),
@@ -313,7 +336,11 @@ it.effect("follows the stored events, and comes back after the last one it handl
                 Deferred.succeed(broke, undefined).pipe(Effect.andThen(Effect.fail("broke"))),
               ),
             )
-          : Stream.concat(Stream.fromIterable(rest), Stream.never);
+          : Stream.fromIterable(rest.slice(0, -1)).pipe(
+              Stream.concat(Stream.fromEffect(Deferred.await(archive)).pipe(Stream.drain)),
+              Stream.concat(Stream.fromIterable(rest.slice(-1))),
+              Stream.concat(Stream.never),
+            );
       },
     };
     yield* Layer.build(
@@ -328,12 +355,15 @@ it.effect("follows the stored events, and comes back after the last one it handl
     );
 
     // The start-up sweep gives the orphan back, and the first event links the other.
-    yield* until(["kept:doing", "orphan:todo"]);
+    yield* until(["kept:doing", "next:todo", "orphan:todo"]);
     yield* Deferred.await(broke);
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    yield* until(["kept:todo", "orphan:todo"]);
+    // m1's run was discarded, but the steered message of the running turn keeps its item.
+    yield* until(["kept:doing", "next:doing", "orphan:todo"]);
+    yield* Deferred.succeed(archive, undefined);
+    yield* until(["kept:todo", "next:todo", "orphan:todo"]);
     // The second connection starts after the last event the first one handled.
     assert.deepStrictEqual(asked, [4, 6]);
   }).pipe(Effect.provide(layer())),

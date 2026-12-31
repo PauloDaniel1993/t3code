@@ -954,20 +954,25 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   const projectId = ProjectId.make("project");
   const sidebarDone = Atom.make(false);
   const notes = Atom.make("Write the notes");
+  const offline = Atom.make(false);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(() => {
     return Atom.make((get) =>
-      AsyncResult.success({
-        todos: [...(get(sidebarDone) ? [] : ["Fix the sidebar"]), get(notes), "Tidy the tests"].map(
-          (text, index) => ({
-            id: TodoId.make(text.startsWith("Write") ? "todo:notes" : `todo:${index}`),
-            projectId,
-            text,
-            status: "todo" as const,
-            createdAt: "2026-12-31T00:00:00.000Z",
+      get(offline)
+        ? AsyncResult.fail("offline")
+        : AsyncResult.success({
+            todos: [
+              ...(get(sidebarDone) ? [] : ["Fix the sidebar"]),
+              get(notes),
+              "Tidy the tests",
+            ].map((text, index) => ({
+              id: TodoId.make(text.startsWith("Write") ? "todo:notes" : `todo:${index}`),
+              projectId,
+              text,
+              status: "todo" as const,
+              createdAt: "2026-12-31T00:00:00.000Z",
+            })),
+            completedCount: get(sidebarDone) ? 1 : 0,
           }),
-        ),
-        completedCount: get(sidebarDone) ? 1 : 0,
-      }),
     ) as never;
   });
   using _canEdit = vi
@@ -1007,6 +1012,8 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   saves[0]!();
   await expect.element(page.getByRole("checkbox", { name: "Fix the sidebar" })).toBeVisible();
   await expect.element(editing).toHaveValue("Write the notes");
+  // Nor does it take the keyboard from that edit.
+  await expect.element(editing).toHaveFocus();
 
   // The agent rewords the task under an untouched edit: Enter keeps the agent's words.
   appAtomRegistry.set(notes, "Write the release notes");
@@ -1026,5 +1033,12 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await userEvent.keyboard("{Escape}");
   await expect.element(editing).not.toBeInTheDocument();
   expect(document.activeElement?.getAttribute("role")).toBe("checkbox");
+
+  // The list stops loading: it says so, and the tasks already here stay on screen.
+  appAtomRegistry.set(offline, true);
+  await expect.element(page.getByText(/^Could not load project tasks/)).toBeVisible();
+  await expect.element(page.getByRole("checkbox", { name: "Tidy the tests" })).toBeVisible();
+  appAtomRegistry.set(offline, false);
+  await expect.element(page.getByText(/^Could not load project tasks/)).not.toBeInTheDocument();
   state.answerCommand = null;
 });

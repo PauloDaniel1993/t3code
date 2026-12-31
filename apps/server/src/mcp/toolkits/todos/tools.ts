@@ -51,7 +51,12 @@ const CompleteTodoTool = Tool.make("complete_todo", {
   ...shared,
   description:
     "Mark a to-do of the user's Project tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
-  parameters: Schema.Struct({ todoId: TodoId }),
+  parameters: Schema.Struct({
+    todoId: TodoId,
+    revision: Schema.optional(Schema.String.check(Schema.isMaxLength(16))).annotate({
+      description: "The revision given with a to-do that was sent to you.",
+    }),
+  }),
   success: Todo,
 })
   .annotate(Tool.Title, "Complete a project to-do")

@@ -10,6 +10,7 @@ import {
   TodoError,
   type TodoListInput,
   type TodoListResult,
+  todoRevision,
   type TodoUpdateInput,
 } from "@t3tools/contracts/todo";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -37,15 +38,9 @@ export interface TodoCaller {
   readonly projectId: ProjectId;
 }
 
-/** An item as a message carries it: the words are the ones its thread was given. */
-export interface CarriedTodo {
-  readonly id: TodoId;
-  readonly text: string;
-}
-
 export interface TodoCarrier {
   readonly messageId: MessageId;
-  readonly todos: ReadonlyArray<CarriedTodo>;
+  readonly todoIds: ReadonlyArray<TodoId>;
 }
 
 export class ProjectTodos extends Context.Service<
@@ -67,10 +62,15 @@ export class ProjectTodos extends Context.Service<
       caller?: TodoCaller,
     ) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
     /**
-     * Marks an item of the caller's project as done, unless another thread is working on it, or
-     * its wording changed after it was sent to the caller: that is refused once, with the new words.
+     * Marks an item of the caller's project as done, unless another thread is working on it. A
+     * `revision` other than the item's is refused with the item's current words and revision:
+     * the caller worked from words the user has changed since.
      */
-    readonly complete: (id: TodoId, caller: TodoCaller) => Effect.Effect<Todo, TodoError>;
+    readonly complete: (
+      id: TodoId,
+      caller: TodoCaller,
+      revision?: string,
+    ) => Effect.Effect<Todo, TodoError>;
     /**
      * Moves the items a message carries to Doing, if they belong to the thread's project. An item
      * that is already being done stays with the message that started it. A message moves an item
@@ -80,7 +80,7 @@ export class ProjectTodos extends Context.Service<
       readonly threadId: ThreadId;
       readonly projectId: ProjectId;
       readonly messageId: MessageId;
-      readonly todos: ReadonlyArray<CarriedTodo>;
+      readonly todoIds: ReadonlyArray<TodoId>;
       readonly at: DateTime.Utc;
     }) => Effect.Effect<void, TodoError>;
     /** The unfinished items a message holds in Doing, without those it `stillCarries`. */
@@ -149,6 +149,10 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM project_todos WHERE project_id = ${projectId}`;
 });
+
+/** What a thread hears when it completes a task from words the user has changed since. */
+const reworded = (id: TodoId, text: string) =>
+  `The user changed this to-do after it was sent to you. It now reads:\n${text}\nDo what it says now. Once that is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -291,7 +295,6 @@ const make = Effect.gen(function* () {
       sql`
           UPDATE project_todos SET
             text = COALESCE(${text ?? null}, text),
-            sent_text = ${caller === undefined ? sql`sent_text` : sql`COALESCE(${text ?? null}, sent_text)`},
             thread_id = CASE WHEN ${status ?? null} = 'todo' THEN NULL ELSE thread_id END,
             message_id = CASE WHEN ${status ?? null} = 'todo' THEN NULL ELSE message_id END,
             status_at = CASE WHEN ${status ?? null} IS NULL OR ${status ?? null} = status
@@ -331,48 +334,53 @@ const make = Effect.gen(function* () {
   );
 
   const complete: ProjectTodos["Service"]["complete"] = Effect.fn("ProjectTodos.complete")(
-    function* (id, caller) {
+    function* (id, caller, revision) {
       const now = yield* nowIso;
-      // The thread worked from other words than the item has now. Telling it counts as sending
-      // the new words, so its next call completes.
-      const reworded = sql`(status = 'doing' AND sent_text IS NOT NULL AND sent_text <> text)`;
       const [row] = yield* write(
         "Could not complete the task.",
-        sql`
-          UPDATE project_todos SET
-            thread_id = COALESCE(thread_id, ${caller.threadId}),
-            status_at = CASE WHEN status = 'done' OR ${reworded} THEN status_at ELSE ${now} END,
-            status = CASE WHEN ${reworded} THEN status ELSE 'done' END,
-            sent_text = text
-          WHERE todo_id = ${id} AND ${allowed(caller)}
-          RETURNING ${columns}
-        `,
+        // One transaction, so the words cannot change between the check and the write.
+        Effect.gen(function* () {
+          const open = yield* sql<{ text: string }>`
+            SELECT text FROM project_todos
+            WHERE todo_id = ${id} AND ${allowed(caller)} AND status <> 'done'
+          `;
+          const current = open[0]?.text;
+          if (
+            revision !== undefined &&
+            current !== undefined &&
+            todoRevision(current) !== revision
+          ) {
+            return yield* new TodoError({ message: reworded(id, current), todoId: id });
+          }
+          return yield* sql`
+            UPDATE project_todos SET
+              thread_id = COALESCE(thread_id, ${caller.threadId}),
+              status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
+              status = 'done'
+            WHERE todo_id = ${id} AND ${allowed(caller)}
+            RETURNING ${columns}
+          `;
+        }).pipe(sql.withTransaction),
         id,
       );
-      if (row === undefined) return yield* refused(id, refusal(id, caller), unknownTo(id));
-      if (row.status === "done") return row;
-      return yield* new TodoError({
-        message: `The user changed this to-do after it was sent to you. It now reads: "${row.text}". Finish what it says now, then call complete_todo again.`,
-        todoId: id,
-      });
+      return row ?? (yield* refused(id, refusal(id, caller), unknownTo(id)));
     },
   );
 
   const linkFromMessage: ProjectTodos["Service"]["linkFromMessage"] = Effect.fn(
     "ProjectTodos.linkFromMessage",
-  )(function* ({ threadId, projectId, messageId, todos, at: sentAt }) {
-    if (todos.length === 0) return;
+  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt }) {
+    if (todoIds.length === 0) return;
     const at = DateTime.formatIso(sentAt);
     yield* write(
       "Could not link the task to its thread.",
       // One statement per item, so each reopened one counts against the limit for the next.
       Effect.forEach(
-        todos,
-        (todo) => sql`
+        todoIds,
+        (todoId) => sql`
           UPDATE project_todos SET
-            status = 'doing', thread_id = ${threadId}, message_id = ${messageId},
-            sent_text = ${todo.text}, status_at = ${at}
-          WHERE todo_id = ${todo.id} AND project_id = ${projectId}
+            status = 'doing', thread_id = ${threadId}, message_id = ${messageId}, status_at = ${at}
+          WHERE todo_id = ${todoId} AND project_id = ${projectId}
             AND message_id IS NOT ${messageId} AND status_at <= ${at} AND status <> 'doing'
             AND (status <> 'done' OR ${openCount(projectId)} < ${MAX_OPEN_TODOS})
           RETURNING ${columns}
@@ -402,9 +410,7 @@ const make = Effect.gen(function* () {
     yield* write(
       "Could not release the message's tasks.",
       Effect.forEach(held, (id) => {
-        const [heir] = heirs.flatMap(({ messageId: heirId, todos }) =>
-          todos.filter((todo) => todo.id === id).map(({ text }) => ({ messageId: heirId, text })),
-        );
+        const heir = heirs.find((carrier) => carrier.todoIds.includes(id));
         const mine = sql`todo_id = ${id} AND message_id = ${messageId} AND status = 'doing'`;
         return heir === undefined
           ? sql`
@@ -414,7 +420,7 @@ const make = Effect.gen(function* () {
               WHERE ${mine} RETURNING ${columns}
             `
           : sql`
-              UPDATE project_todos SET message_id = ${heir.messageId}, sent_text = ${heir.text}
+              UPDATE project_todos SET message_id = ${heir.messageId}
               WHERE ${mine} RETURNING ${columns}
             `;
       }).pipe(

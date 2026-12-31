@@ -28,6 +28,7 @@ import {
   todoContextRecord,
   unlinkTodoContexts,
 } from "./composerContextReferences.ts";
+import { todoRevision } from "@t3tools/contracts/todo";
 
 const ctx = (value: string) => value as ComposerContextId;
 
@@ -224,7 +225,10 @@ describe("provider projection", () => {
       text: `Please do ${formatComposerContextReference(record)}`,
       records: [record],
     });
-    expect(projected).toContain('complete_todo({"todoId":"todo:1"})');
+    // The revision says which words the agent got, so a later rewording is noticed.
+    expect(projected).toContain(
+      `complete_todo({"todoId":"todo:1","revision":"${todoRevision(record.text)}"})`,
+    );
     expect(projected).toContain("Fix the sidebar");
     expect(projected.split("</t3_context>")).toHaveLength(2);
   });

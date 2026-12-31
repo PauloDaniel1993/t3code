@@ -131,6 +131,7 @@ import {
   type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts/settings";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
+import { TodoError } from "@t3tools/contracts/todo";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import { WorkflowRequestError } from "@t3tools/contracts/workflow";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
@@ -4267,7 +4268,18 @@ const layerWsRpc = (
               Effect.andThen(homeWidgets.delete(input.id)),
             ),
           [WS_METHODS.todosSubscribe]: (input) => todos.subscribeList(input),
-          [WS_METHODS.todosAdd]: (input) => todos.add(input),
+          // A card left open on a project that another device removed adds to a list nobody sees.
+          [WS_METHODS.todosAdd]: (input) =>
+            projectService.getById(input.projectId).pipe(
+              Effect.mapError(
+                (cause) => new TodoError({ message: "Could not add the task.", cause }),
+              ),
+              Effect.filterOrFail(
+                Option.isSome,
+                () => new TodoError({ message: "This project no longer exists." }),
+              ),
+              Effect.andThen(todos.add(input)),
+            ),
           [WS_METHODS.todosUpdate]: (input) => todos.update(input),
           [WS_METHODS.todosDelete]: (input) => todos.delete(input.id),
           [WS_METHODS.scheduledTasksDelete]: (input) =>

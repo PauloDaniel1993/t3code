@@ -37,6 +37,7 @@ import {
   draftSendState,
   type MultipleModelTarget,
   multipleModelMessage,
+  multipleModelRetryIdentity,
   type prepareTurnAttachments,
   restoreComposerDraft,
   startFanoutThread,
@@ -165,6 +166,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         draftId ? useComposerDraftStore.getState().getDraftSession(draftId)?.group : undefined,
         environmentId,
       );
+      const retryIdentity = multipleModelRetryIdentity(sendSnapshot.messageText, context);
       const starts = Promise.all(
         targets.map(async (target, index) => {
           const message = multipleModelMessage(target.text, context, index === 0);
@@ -173,9 +175,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
               routeThreadKey,
               target.selection.instanceId,
               target.selection.model,
-              sendSnapshot.messageText,
-              // Context IDs survive draft restoration and attachment re-uploads.
-              context?.records.map((record) => record.contextId) ?? [],
+              ...retryIdentity,
             ]),
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,

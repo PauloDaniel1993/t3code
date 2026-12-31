@@ -552,6 +552,19 @@ export function multipleModelMessage(
   });
 }
 
+/**
+ * What tells a retry of one model's start from a new message. It leaves the task links out: the
+ * draft a retry is sent from no longer has them.
+ */
+export function multipleModelRetryIdentity(
+  messageText: string,
+  context: OrchestrationMessageContext | undefined,
+) {
+  const copy = unlinkTodoContexts(messageText, context?.records ?? []);
+  // Context IDs survive draft restoration and attachment re-uploads.
+  return [copy.text, copy.records.map((record) => record.contextId)] as const;
+}
+
 /** The draft a failed multiple-model send puts back once a thread has taken its tasks. */
 export function withoutTaskLinks(snapshot: ComposerSendSnapshot): ComposerSendSnapshot {
   const copy = unlinkTodoContexts(snapshot.draftText, snapshot.environmentContexts);

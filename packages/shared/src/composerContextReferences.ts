@@ -11,7 +11,7 @@ import {
   type TodoContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { Todo } from "@t3tools/contracts/todo";
+import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
@@ -552,7 +552,7 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
         `todoId: ${record.todoId}`,
         "text:",
         indent(separateSkillSigils(record.text)),
-        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId })}). If it is unfinished, failing or waiting on the user, leave it open.`,
+        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
     case "environment":
       return [
@@ -673,19 +673,23 @@ export function threadContextsOutsideEnvironment(input: {
   );
 }
 
-/** A task that cannot go where its chip is going reads there as its own words, in full. */
+/**
+ * A task that cannot go where its chip is going reads there as its own words, in full. They are
+ * quoted words, so a `$name` in them must not start a skill.
+ */
 export function todoReferenceText(
   reference: { readonly contextId: string; readonly label: string },
   records: ReadonlyArray<ComposerContextRecord>,
 ): string {
   const record = records.find((candidate) => candidate.contextId === reference.contextId);
-  return record?.kind === "todo" && "todoId" in record ? record.text : reference.label;
+  return separateSkillSigils(
+    record?.kind === "todo" && "todoId" in record ? record.text : reference.label,
+  );
 }
 
 /**
  * A message without its linked tasks, each chip replaced by the task's words: for a copy of the
- * message that goes to a second thread, since only one thread holds a task. The words are quoted,
- * so a `$name` in them must not start a skill.
+ * message that goes to a second thread, since only one thread holds a task.
  */
 export function unlinkTodoContexts<Record extends ComposerContextRecord>(
   text: string,
@@ -693,9 +697,7 @@ export function unlinkTodoContexts<Record extends ComposerContextRecord>(
 ): { text: string; records: Record[] } {
   return {
     text: replaceComposerContextReferences(text, (reference) =>
-      reference.kind === "todo"
-        ? separateSkillSigils(todoReferenceText(reference, records))
-        : reference.source,
+      reference.kind === "todo" ? todoReferenceText(reference, records) : reference.source,
     ),
     records: records.filter((record) => record.kind !== "todo"),
   };

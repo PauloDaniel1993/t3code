@@ -24,6 +24,7 @@ import {
   CircleIcon,
   CornerDownLeftIcon,
   EllipsisIcon,
+  GripVerticalIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   PencilIcon,
@@ -174,7 +175,8 @@ function TodoField(props: {
     } else if (event.key === "Escape" && props.onCancel) {
       event.preventDefault();
       event.stopPropagation();
-      cancel();
+      // A save on its way ends the edit itself; cancelling now would let it close a later one.
+      if (!saving) cancel();
     }
   };
   const cancel = () => {
@@ -219,6 +221,7 @@ function TodoField(props: {
             variant="ghost-muted"
             size="icon-xs"
             aria-label={gt`Cancel`}
+            disabled={saving}
             onClick={cancel}
           >
             <XIcon />
@@ -395,7 +398,10 @@ function TodoRow(props: {
   const stopEditing = () => {
     // A held row leaves this list when its edit ends, so focus goes to a neighbour, not its menu.
     const refocus = props.held ? focusAfterLeaving(rowRef.current) : null;
-    refocusMenu.current = !props.held;
+    // Only if focus is still here: a save that lands late must not take it from another edit.
+    const active = document.activeElement;
+    const here = active === document.body || rowRef.current?.contains(active) === true;
+    refocusMenu.current = !props.held && here;
     flushSync(() => props.onEditingChange(false));
     refocus?.();
   };
@@ -414,7 +420,8 @@ function TodoRow(props: {
   };
   if (editingFrom !== undefined) {
     return (
-      <li ref={rowRef} className="px-2.5 py-1">
+      // Indented so the words stay in the column they have in the row.
+      <li ref={rowRef} className="py-1 ps-6 pe-2.5">
         <TodoField
           environmentId={props.environmentId}
           projectId={todo.projectId}
@@ -497,6 +504,11 @@ function TodoRow(props: {
         ) : null}
       </div>
       <div className="flex h-5 shrink-0 items-center opacity-0 group-focus-within/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+        {/* Says the row can be dragged; the whole row is the handle. */}
+        <GripVerticalIcon
+          aria-hidden
+          className="size-3 text-muted-foreground/70 pointer-coarse:hidden"
+        />
         <Menu>
           <MenuTrigger
             render={
@@ -722,7 +734,7 @@ export function ThreadDetailsTodos(props: {
             variant="ghost-muted"
             size="micro"
             aria-expanded={open.tasks}
-            aria-label={toggleLabel(open.tasks)}
+            aria-label={list ? toggleLabel(open.tasks) : gt`Project tasks`}
             onClick={() => toggle("tasks")}
           >
             <span className="text-2xs tabular-nums">{list ? openCount : null}</span>
@@ -736,7 +748,7 @@ export function ThreadDetailsTodos(props: {
           key="compact"
           type="button"
           aria-expanded={compactOpen}
-          aria-label={toggleLabel(compactOpen)}
+          aria-label={list ? toggleLabel(compactOpen) : gt`Project tasks`}
           className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
           onClick={() => setCompactOpen(!compactOpen)}
         >
@@ -768,6 +780,12 @@ export function ThreadDetailsTodos(props: {
               onSubmit={(text) => commands.add(projectId, text)}
             />
           </div>
+        ) : null}
+        {/* A page of Complete that fails to load leaves the rows already here on screen. */}
+        {error !== null ? (
+          <p className="px-2.5 pb-1 text-2xs text-destructive">
+            {gt`Could not load project tasks: ${{ error }}`}
+          </p>
         ) : null}
         {total === 0
           ? null

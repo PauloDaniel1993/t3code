@@ -1,7 +1,12 @@
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
-import { multipleModelMessage, rewindToMessage, withoutTaskLinks } from "./chat/chatViewSend";
+import {
+  multipleModelMessage,
+  multipleModelRetryIdentity,
+  rewindToMessage,
+  withoutTaskLinks,
+} from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
   attachmentContextRecord,
@@ -1484,10 +1489,15 @@ describe("snapshotComposerSend", () => {
     expect(multipleModelMessage(text, context, false)).toEqual({ text: "Do Fix the sidebar now" });
 
     const sent = snapshotComposerSend({ ...contents(text), environmentContexts: [record] });
-    expect(withoutTaskLinks(sent)).toMatchObject({
+    const restored = withoutTaskLinks(sent);
+    expect(restored).toMatchObject({
       draftText: "Do Fix the sidebar now",
       environmentContexts: [],
     });
+    // The retry is still known as the same message, so a start that may have happened is not repeated.
+    expect(multipleModelRetryIdentity(restored.draftText, undefined)).toEqual(
+      multipleModelRetryIdentity(text, context),
+    );
   });
 });
 

@@ -2,7 +2,7 @@ import type {
   ApplicationProjectEvent,
   ApplicationStoredEvent,
 } from "@t3tools/contracts/applicationEvent";
-import type { MessageId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
+import type { MessageId, ProjectId, RunId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -33,7 +33,11 @@ const follows = (event: FollowedEvent): boolean => {
     case "run.updated":
       // A queued message that was discarded. One that is steered into a running turn instead is
       // cancelled the same way, and its message is published again right after, which links it back.
-      return event.payload.status === "cancelled" && event.payload.startedAt === null;
+      // A rewound turn gives its unfinished items back too: its work is undone.
+      return (
+        (event.payload.status === "cancelled" && event.payload.startedAt === null) ||
+        event.payload.status === "rolled_back"
+      );
     case "thread.deleted":
     case "thread.archived":
     // Moving a thread to another project is one of these.
@@ -54,9 +58,9 @@ export interface Threads<E> {
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
 }
 
-const todosOf = (context: OrchestrationMessageContext | undefined): ProjectTodos.CarriedTodo[] =>
+const todoIdsOf = (context: OrchestrationMessageContext | undefined): TodoId[] =>
   context?.records.flatMap((record) =>
-    record.kind === "todo" && "todoId" in record ? [{ id: record.todoId, text: record.text }] : [],
+    record.kind === "todo" && "todoId" in record ? [record.todoId] : [],
   ) ?? [];
 
 /**
@@ -103,16 +107,10 @@ export const handle = Effect.fnUntraced(
       case "message.updated": {
         const { id, role, context } = event.payload;
         if (role !== "user" || context === undefined) return;
-        const carried = todosOf(context);
+        const todoIds = todoIdsOf(context);
         // An edited queued message may have lost a chip it was sent with.
-        yield* release(
-          threads,
-          event.threadId,
-          id,
-          event.occurredAt,
-          carried.map((todo) => todo.id),
-        );
-        if (carried.length === 0) return;
+        yield* release(threads, event.threadId, id, event.occurredAt, todoIds);
+        if (todoIds.length === 0) return;
         // A thread only takes on its own project's items, so lists never mix.
         const projectId = yield* threads.projectOf(event.threadId);
         if (projectId === null) return;
@@ -120,7 +118,7 @@ export const handle = Effect.fnUntraced(
           threadId: event.threadId,
           projectId,
           messageId: id,
-          todos: carried,
+          todoIds,
           at: event.occurredAt,
         });
         return;
@@ -179,18 +177,20 @@ export const layer = Layer.effectDiscard(
           ),
       carrying: Effect.fn("TodoThreadLinks.carrying")(function* (threadId: ThreadId) {
         const { runs } = yield* engine.getThreadRecords(threadId, ["runs"]);
-        // A started run comes first: its message was read by the agent, a waiting one may yet go.
+        // A started run comes first: its messages were read by the agent, a waiting one may yet go.
         const live = runs
           .filter((run) => LIVE_RUN_STATUSES.has(run.status))
-          .sort((a, b) => (a.queuePosition ?? -1) - (b.queuePosition ?? -1));
-        const messages = yield* engine.getMessagesById(
-          threadId,
-          live.map((run) => run.userMessageId),
-        );
-        return live.map((run) => ({
-          messageId: run.userMessageId,
-          todos: todosOf(messages.get(run.userMessageId)?.context),
-        }));
+          .sort((a, b) => (a.queuePosition ?? -1) - (b.queuePosition ?? -1))
+          .map((run) => run.id);
+        // By run, not by the run's first message: one steered into a running turn counts too.
+        const { messages } = yield* engine.getThreadRecords(threadId, ["messages"], {
+          messageRunIds: live,
+          messageRoles: ["user"],
+        });
+        const order = (runId: RunId | null) => (runId === null ? -1 : live.indexOf(runId));
+        return messages
+          .toSorted((a, b) => order(a.runId) - order(b.runId))
+          .map((message) => ({ messageId: message.id, todoIds: todoIdsOf(message.context) }));
       }),
     };
     // A failed stream comes back after the last event handled, so no change is skipped.
