@@ -471,6 +471,8 @@ export function useComposerContextImport(input: {
         if (record.kind === "preview-annotation" && record.screenshotContextId) {
           skippedDependentAttachmentIds.add(record.screenshotContextId);
         }
+        // A task the draft already holds is kept as a chip; an unaccepted one becomes its words.
+        if (record.kind === "todo") rewritten.set(record.contextId, record.contextId);
         continue;
       }
       const conflicts = existing !== undefined;

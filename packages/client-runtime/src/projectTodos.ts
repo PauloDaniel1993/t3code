@@ -62,19 +62,20 @@ export function todoSections(
     };
   };
   const done = inSection("done");
+  // A task completed during its edit is still counted where the edit holds it, not here as well.
+  const heldOpen = list.todos.filter(
+    (todo) => todo.status === "done" && (opened.get(todo.id) ?? "done") !== "done",
+  ).length;
+  const completed = list.completedCount - heldOpen;
   return {
     todo: open("todo"),
     doing: open("doing"),
     done: {
       rows: done,
-      count: Math.max(list.completedCount, done.length),
+      count: Math.max(completed, done.length),
       more: Math.max(
         0,
-        Math.min(
-          TODO_PAGE,
-          list.completedCount - done.length,
-          TODO_COMPLETED_LIMIT_MAX - shown.completed,
-        ),
+        Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.completed),
       ),
     },
   };

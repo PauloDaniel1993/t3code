@@ -38,7 +38,9 @@ const state = vi.hoisted(() => ({
   switchWorktreeSetBranch: vi.fn(),
   commitHook: Promise.withResolvers<{ createdBranch?: string }>(),
   /** Lets a test answer a command itself, to hold a save open. */
-  answerCommand: null as ((command: unknown) => Promise<unknown> | undefined) | null,
+  answerCommand: null as
+    | ((command: unknown, value: unknown) => Promise<unknown> | undefined)
+    | null,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -152,7 +154,8 @@ vi.mock(import("~/state/use-atom-command"), async (importOriginal) => {
     ...actual,
     useAtomCommand: ((command: never, options: never) => {
       const run = actual.useAtomCommand(command, options);
-      return (value: never, call: never) => state.answerCommand?.(command) ?? run(value, call);
+      return (value: never, call: never) =>
+        state.answerCommand?.(command, value) ?? run(value, call);
     }) as never,
   };
 });
@@ -263,6 +266,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
@@ -908,7 +912,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
     .getByRole("textbox", { name: "Edit task" });
   await edit.fill("Fix the sidebar today");
   appAtomRegistry.set(firstStatus, "done");
-  await expect.element(page.getByRole("button", { name: /^Complete\s*2/ })).toBeVisible();
+  // It stays where its edit holds it, and is counted there only.
+  await expect.element(page.getByRole("button", { name: /^Complete\s*1/ })).toBeVisible();
   await expect.element(edit).toHaveValue("Fix the sidebar today");
 
   // A second row can be reworded at the same time; the first keeps its words.
@@ -979,10 +984,12 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
     .spyOn(serverEnvironment.addTodo, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   const saves: Array<() => void> = [];
-  state.answerCommand = (command) =>
-    command === serverEnvironment.updateTodo
-      ? new Promise((resolve) => saves.push(() => resolve({ _tag: "Success" })))
-      : undefined;
+  const saved: unknown[] = [];
+  state.answerCommand = (command, value) => {
+    if (command !== serverEnvironment.updateTodo) return undefined;
+    saved.push((value as { input: unknown }).input);
+    return new Promise((resolve) => saves.push(() => resolve({ _tag: "Success" })));
+  };
   await using _screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <ThreadDetailsTodos
@@ -1015,8 +1022,17 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   // Nor does it take the keyboard from that edit.
   await expect.element(editing).toHaveFocus();
 
-  // The agent rewords the task under an untouched edit: Enter keeps the agent's words.
+  // The agent rewords the task under an untouched edit: Enter keeps the agent's words, and the
+  // task's chip in the message being written takes them too.
+  const drafts = useComposerDraftStore.getState();
+  drafts.addEnvironmentContexts(threadRef, [
+    todoContextRecord({ id: TodoId.make("todo:notes"), projectId, text: "Write the notes" }),
+  ]);
   appAtomRegistry.set(notes, "Write the release notes");
+  await expect
+    .poll(() => drafts.getComposerDraft(threadRef)?.environmentContexts)
+    .toMatchObject([{ text: "Write the release notes" }]);
+  drafts.setEnvironmentContexts(threadRef, []);
   await editing.click();
   await userEvent.keyboard("{Enter}");
   await expect
@@ -1026,11 +1042,19 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
 
   // The agent completes a task while it is being reworded. Complete is closed, so the row is
   // on screen only for its edit: when that ends, the keyboard stays in the list.
+  // Nobody did the new words, so saving them opens the task again.
   await openEdit("Fix the sidebar");
   appAtomRegistry.set(sidebarDone, true);
   await expect.element(page.getByText(/^Complete\s*1/)).toBeVisible();
-  await editing.click();
-  await userEvent.keyboard("{Escape}");
+  await editing.fill("Fix the sidebar and the header");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saved.at(-1)).toEqual({
+    id: "todo:0",
+    text: "Fix the sidebar and the header",
+    status: "todo",
+  });
+  saves[1]!();
   await expect.element(editing).not.toBeInTheDocument();
   expect(document.activeElement?.getAttribute("role")).toBe("checkbox");
 

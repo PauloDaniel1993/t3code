@@ -54,7 +54,7 @@ const CompleteTodoTool = Tool.make("complete_todo", {
   parameters: Schema.Struct({
     todoId: TodoId,
     revision: Schema.optional(Schema.String.check(Schema.isMaxLength(16))).annotate({
-      description: "The revision given with a to-do that was sent to you.",
+      description: "The revision given with a to-do that was sent to you; such a to-do needs it.",
     }),
   }),
   success: Todo,

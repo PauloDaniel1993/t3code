@@ -547,13 +547,20 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
       );
       return lines.join("\n");
     }
-    case "todo":
+    case "todo": {
+      const quoted = separateSkillSigils(record.text);
+      // The words are an instruction: what they name may be written into files as it reads here.
+      const note =
+        quoted === record.text
+          ? ""
+          : " (T3 Code added the invisible U+2060 after each currency sign; the to-do does not have it, so leave it out of what you write and do not mention it)";
       return [
         `todoId: ${record.todoId}`,
-        "text:",
-        indent(separateSkillSigils(record.text)),
+        `text${note}:`,
+        indent(quoted),
         `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
+    }
     case "environment":
       return [
         `label: ${record.label}`,

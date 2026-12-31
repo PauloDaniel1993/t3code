@@ -42,7 +42,8 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   const live = { ...doing, text: "reworded", status: "done" as const };
   const moved = todoSections({ todos: [live], completedCount: 1 }, shown, [doing]);
   expect(moved.doing.rows).toEqual([live]);
-  expect(moved.done.rows).toEqual([]);
+  // It is counted there only, not in Complete as well.
+  expect(moved.done).toEqual({ rows: [], count: 0, more: 0 });
 
   // Two rows are being edited, and a new task pushes the last one off the first page.
   const [first, last] = [open[0]!, open[TODO_PAGE - 1]!];

@@ -243,6 +243,8 @@ describe("provider projection", () => {
     const prompt = `Please do ${formatComposerContextReference(record)} today`;
     const projected = projectComposerContextForProvider({ text: prompt, records: [record] });
     expect(projected).not.toContain("$review");
+    // The agent is told about the character that does it, so it stays out of what it writes.
+    expect(projected).toContain("text (T3 Code added the invisible U+2060");
 
     // The chip's label is cut short; a copy without the link carries the whole task, and its
     // skill name is still only words.

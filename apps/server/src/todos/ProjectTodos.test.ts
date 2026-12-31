@@ -36,6 +36,7 @@ const projects = new Map([
 const threads: TodoThreadLinks.Threads<string> = {
   projectOf: (threadId) => Effect.succeed(projects.get(threadId) ?? null),
   carrying: () => Effect.succeed([]),
+  runMessages: () => Effect.succeed([]),
 };
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
@@ -61,7 +62,7 @@ const discardedRun = (messageId: string, occurredAt: DateTime.Utc, status = "can
   type: "run.updated",
   threadId: threadA,
   occurredAt,
-  payload: { userMessageId: MessageId.make(messageId), status, startedAt: null },
+  payload: { id: "run-1", userMessageId: MessageId.make(messageId), status, startedAt: null },
 });
 const discarded = (
   messageId: string,
@@ -145,6 +146,10 @@ it.effect("follows an item from message to completion", () =>
       assert.include(stale.message, todoRevision(reworded.text));
       assert.deepStrictEqual(yield* status, ["doing", threadA]);
     }
+    // Leaving the revision out is no way around it for a task the thread was sent.
+    const bare = yield* todos.complete(todo.id, holder).pipe(Effect.flip);
+    assert.include(bare.message, todoRevision(reworded.text));
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
     const done = yield* todos.complete(todo.id, holder, todoRevision(reworded.text));
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
@@ -181,12 +186,16 @@ it.effect("follows an item from message to completion", () =>
     }
 
     // A chip that still holds older words is the same case, and so is an item the user took back
-    // while its thread was working. A completion that names no words is not checked.
+    // while its thread was working. A task no thread holds completes without a revision.
     yield* sent("stale chip", threadB, [todo], yield* tick);
     yield* todos.update({ id: todo.id, status: "todo" });
     const stale = todos.complete(todo.id, other, todoRevision(todo.text)).pipe(Effect.flip);
     assert.include((yield* stale).message, reworded.text);
-    assert.strictEqual((yield* todos.complete(todo.id, other)).status, "done");
+    assert.strictEqual((yield* todos.complete(todo.id, other)).threadId, threadB);
+    // One the user ticked off stays theirs when a thread completes it again.
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* todos.update({ id: todo.id, status: "done" });
+    assert.isUndefined((yield* todos.complete(todo.id, holder)).threadId);
   }).pipe(Effect.provide(layer())),
 );
 
@@ -219,8 +228,15 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     yield* sent("steered", threadA, [second], yield* tick);
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:doing"]);
 
-    // Rewinding the turn undoes its work, so its unfinished item goes back as well.
-    yield* discarded("steered", yield* tick, threads, "rolled_back");
+    // Rewinding the turn undoes its work, so its unfinished items go back as well: its first
+    // message's, and those of a message steered into it.
+    yield* sent("into the turn", threadA, [first], yield* tick);
+    assert.deepStrictEqual(yield* statuses, ["a:doing", "b:doing"]);
+    const turn = {
+      ...threads,
+      runMessages: () => Effect.succeed([MessageId.make("into the turn")]),
+    };
+    yield* discarded("steered", yield* tick, turn, "rolled_back");
     assert.deepStrictEqual(yield* statuses, ["a:todo", "b:todo"]);
   }).pipe(Effect.provide(layer())),
 );

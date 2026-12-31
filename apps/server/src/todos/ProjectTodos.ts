@@ -19,6 +19,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -64,7 +65,7 @@ export class ProjectTodos extends Context.Service<
     /**
      * Marks an item of the caller's project as done, unless another thread is working on it. A
      * `revision` other than the item's is refused with the item's current words and revision:
-     * the caller worked from words the user has changed since.
+     * the caller worked from words the user has changed since. An item sent to the caller needs one.
      */
     readonly complete: (
       id: TodoId,
@@ -150,9 +151,30 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
   yield* sql`DELETE FROM project_todos WHERE project_id = ${projectId}`;
 });
 
-/** What a thread hears when it completes a task from words the user has changed since. */
-const reworded = (id: TodoId, text: string) =>
-  `The user changed this to-do after it was sent to you. It now reads:\n${text}\nDo what it says now. Once that is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
+/** An add from a client, whose window may still show a project that was removed in another. */
+export const inProject = <P, PE, PR, A, E, R>(
+  project: Effect.Effect<Option.Option<P>, PE, PR>,
+  add: Effect.Effect<A, E, R>,
+) =>
+  project.pipe(
+    Effect.mapError((cause) => new TodoError({ message: "Could not add the task.", cause })),
+    Effect.filterOrFail(
+      Option.isSome,
+      () => new TodoError({ message: "This project no longer exists." }),
+    ),
+    Effect.andThen(add),
+  );
+
+/**
+ * What a thread hears when it completes a task it was sent from words the user has `changed`
+ * since, or without saying which words it worked from.
+ */
+const unconfirmed = (id: TodoId, text: string, changed: boolean) =>
+  `${
+    changed
+      ? "The user changed this to-do after it was sent to you. It now reads:"
+      : "This to-do was sent to you with a revision, and completing it needs one. It reads:"
+  }\n${text}\n${changed ? "Do what it says now." : "Make sure that is what you did."} Once that is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -340,21 +362,24 @@ const make = Effect.gen(function* () {
         "Could not complete the task.",
         // One transaction, so the words cannot change between the check and the write.
         Effect.gen(function* () {
-          const open = yield* sql<{ text: string }>`
-            SELECT text FROM project_todos
+          const [open] = yield* sql<{ text: string; sent: number }>`
+            SELECT text, (status = 'doing' AND message_id IS NOT NULL) AS "sent"
+            FROM project_todos
             WHERE todo_id = ${id} AND ${allowed(caller)} AND status <> 'done'
           `;
-          const current = open[0]?.text;
-          if (
-            revision !== undefined &&
-            current !== undefined &&
-            todoRevision(current) !== revision
-          ) {
-            return yield* new TodoError({ message: reworded(id, current), todoId: id });
+          // A task the thread was sent needs its revision; any other is checked if one is given.
+          const changed = revision !== undefined && todoRevision(open?.text ?? "") !== revision;
+          if (open !== undefined && (changed || (revision === undefined && open.sent === 1))) {
+            return yield* new TodoError({
+              message: unconfirmed(id, open.text, changed),
+              todoId: id,
+            });
           }
+          // Whoever finished a task keeps it when another thread completes it again.
           return yield* sql`
             UPDATE project_todos SET
-              thread_id = COALESCE(thread_id, ${caller.threadId}),
+              thread_id = CASE WHEN status = 'done' THEN thread_id
+                ELSE COALESCE(thread_id, ${caller.threadId}) END,
               status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
               status = 'done'
             WHERE todo_id = ${id} AND ${allowed(caller)}

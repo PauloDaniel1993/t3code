@@ -33,7 +33,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
@@ -160,10 +160,12 @@ function TodoField(props: {
     const trimmed = value.trim();
     if (trimmed.length === 0 || saving) return;
     setSaving(true);
+    const kept = unsaved.text.get(props.ownerKey);
     const submitted = await props.onSubmit(trimmed);
     setSaving(false);
     if (!submitted) return;
-    unsaved.text.delete(props.ownerKey);
+    // Unless the card closed and came back meanwhile, and its new field holds newer words.
+    if (unsaved.text.get(props.ownerKey) === kept) unsaved.text.delete(props.ownerKey);
     setText("");
   };
   const submitAfterDictation = () => speech.submitAfterDictation((value) => void submit(value));
@@ -367,15 +369,17 @@ function TodoRow(props: {
   threadId: ThreadId;
   canEdit: boolean;
   /**
-   * The task's words when its edit began, while it is being edited. The list owns this, so the
+   * The task as it was when its edit began, while it is being edited. The list owns this, so the
    * edit outlives the row moving to another section.
    */
-  editingFrom: string | undefined;
+  editingFrom: Todo | undefined;
   /** The user has just opened this edit; one that came back with the card leaves focus alone. */
   focusEdit: boolean;
   onEditingChange: (editing: boolean) => void;
   /** On screen only for its edit: the task moved, left the page or is no longer sent. */
   held: boolean;
+  /** Completed since its edit began. The list stops sending such a task while Complete is closed. */
+  completedSince: boolean;
   commands: ReturnType<typeof useTodoCommands>;
   onAddToMessage: (todo: Todo) => void;
 }) {
@@ -426,15 +430,17 @@ function TodoRow(props: {
           environmentId={props.environmentId}
           projectId={todo.projectId}
           ownerKey={JSON.stringify(["project-todo-edit", props.environmentId, todo.id])}
-          initialText={editingFrom}
+          initialText={editingFrom.text}
           autoFocus={props.focusEdit}
           label={gt`Edit task`}
           action={<CornerDownLeftIcon />}
           actionLabel={gt`Save task`}
           onSubmit={async (text) => {
             // Untouched words are not saved: the task may have been reworded since the edit began.
-            const unchanged = text === editingFrom || text === todo.text;
-            if (!unchanged && !(await commands.update(todo.id, { text }))) return false;
+            const unchanged = text === editingFrom.text || text === todo.text;
+            // Completed while it was being reworded: nobody did the new words, so it opens again.
+            const change = props.completedSince ? { text, status: "todo" as const } : { text };
+            if (!unchanged && !(await commands.update(todo.id, change))) return false;
             // Shorter words may no longer need "Show less".
             if (!unchanged) setExpanded(false);
             stopEditing();
@@ -472,9 +478,12 @@ function TodoRow(props: {
       />
       <div className="min-w-0 flex-1">
         <p
+          // New words are measured again for "Show more".
+          key={todo.text}
           id={textId}
           ref={measure}
           dir={textDirection(todo.text)}
+          onDoubleClick={props.canEdit ? () => props.onEditingChange(true) : undefined}
           className={cn(
             "text-xs/5 whitespace-pre-line wrap-anywhere",
             !expanded && "line-clamp-3",
@@ -667,6 +676,25 @@ export function ThreadDetailsTodos(props: {
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
+  const { composerTarget } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the draft lives in a store outside React: a task reworded in the list, by anyone, must not be sent with the words its chip was given
+  useEffect(() => {
+    if (!live) return;
+    const drafts = useComposerDraftStore.getState();
+    const held = new Set(
+      drafts
+        .getComposerDraft(composerTarget)
+        ?.environmentContexts.flatMap((record) =>
+          record.kind === "todo" ? [record.contextId] : [],
+        ),
+    );
+    if (held.size === 0) return;
+    // Adding a task the draft already holds changes nothing but its words.
+    drafts.addEnvironmentContexts(
+      composerTarget,
+      live.todos.map(todoContextRecord).filter((record) => held.has(record.contextId)),
+    );
+  }, [live, composerTarget]);
   if (!list && error !== null) {
     return (
       <ThreadDetailsSection
@@ -705,7 +733,7 @@ export function ThreadDetailsTodos(props: {
     }
     useComposerDraftStore
       .getState()
-      .addEnvironmentContexts(props.composerTarget, [todoContextRecord(todo)]);
+      .addEnvironmentContexts(composerTarget, [todoContextRecord(todo)]);
     props.onComposerFocusRequest();
   };
 
@@ -810,21 +838,31 @@ export function ThreadDetailsTodos(props: {
                       hidden={!open[status]}
                       className="flex flex-col"
                     >
-                      {rows.map((todo) => (
-                        <TodoRow
-                          key={todo.id}
-                          todo={todo}
-                          environmentId={environmentId}
-                          threadId={props.threadId}
-                          canEdit={canEdit}
-                          editingFrom={editing.find((row) => row.id === todo.id)?.text}
-                          focusEdit={focusedEdit === todo.id}
-                          onEditingChange={(on) => setEditing(todo, on)}
-                          held={!settled[status].rows.some((row) => row.id === todo.id)}
-                          commands={commands}
-                          onAddToMessage={addToMessage}
-                        />
-                      ))}
+                      {rows.map((todo) => {
+                        const from = editing.find((row) => row.id === todo.id);
+                        return (
+                          <TodoRow
+                            key={todo.id}
+                            todo={todo}
+                            environmentId={environmentId}
+                            threadId={props.threadId}
+                            canEdit={canEdit}
+                            editingFrom={from}
+                            focusEdit={focusedEdit === todo.id}
+                            onEditingChange={(on) => setEditing(todo, on)}
+                            held={!settled[status].rows.some((row) => row.id === todo.id)}
+                            completedSince={
+                              from !== undefined &&
+                              from.status !== "done" &&
+                              !list?.todos.some(
+                                (row) => row.id === todo.id && row.status !== "done",
+                              )
+                            }
+                            commands={commands}
+                            onAddToMessage={addToMessage}
+                          />
+                        );
+                      })}
                       {open[status] && more > 0 ? (
                         <li className="px-2.5 py-1 text-2xs/4">
                           <InlineButton

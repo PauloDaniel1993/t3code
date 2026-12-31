@@ -56,6 +56,11 @@ export interface Threads<E> {
   readonly carrying: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectTodos.TodoCarrier>, E>;
+  /** A run's user messages: the one that started it and those steered into it. */
+  readonly runMessages: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<ReadonlyArray<MessageId>, E>;
 }
 
 const todoIdsOf = (context: OrchestrationMessageContext | undefined): TodoId[] =>
@@ -123,11 +128,17 @@ export const handle = Effect.fnUntraced(
         });
         return;
       }
-      case "run.updated":
-        if (follows(event)) {
-          yield* release(threads, event.threadId, event.payload.userMessageId, event.occurredAt);
+      case "run.updated": {
+        if (!follows(event)) return;
+        const { id, status, userMessageId } = event.payload;
+        // A rewind undoes the whole turn, the messages steered into it included.
+        const steered =
+          status === "rolled_back" ? yield* threads.runMessages(event.threadId, id) : [];
+        for (const messageId of new Set([userMessageId, ...steered])) {
+          yield* release(threads, event.threadId, messageId, event.occurredAt);
         }
         return;
+      }
       case "thread.deleted":
       case "thread.archived":
         return yield* todos.releaseThread(event.threadId);
@@ -145,10 +156,6 @@ export const handle = Effect.fnUntraced(
         Effect.logWarning("following a to-do's thread failed", { type: event.type, cause }),
       ),
     ),
-);
-
-const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set(
-  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
 );
 
 const backoff = Schedule.exponential("5 seconds").pipe(
@@ -176,11 +183,12 @@ export const layer = Layer.effectDiscard(
             ),
           ),
       carrying: Effect.fn("TodoThreadLinks.carrying")(function* (threadId: ThreadId) {
-        const { runs } = yield* engine.getThreadRecords(threadId, ["runs"]);
+        const { runs } = yield* engine.getThreadRecords(threadId, ["runs"], {
+          runStatuses: ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+        });
         // A started run comes first: its messages were read by the agent, a waiting one may yet go.
         const live = runs
-          .filter((run) => LIVE_RUN_STATUSES.has(run.status))
-          .sort((a, b) => (a.queuePosition ?? -1) - (b.queuePosition ?? -1))
+          .toSorted((a, b) => (a.queuePosition ?? -1) - (b.queuePosition ?? -1))
           .map((run) => run.id);
         // By run, not by the run's first message: one steered into a running turn counts too.
         const { messages } = yield* engine.getThreadRecords(threadId, ["messages"], {
@@ -192,6 +200,13 @@ export const layer = Layer.effectDiscard(
           .toSorted((a, b) => order(a.runId) - order(b.runId))
           .map((message) => ({ messageId: message.id, todoIds: todoIdsOf(message.context) }));
       }),
+      runMessages: (threadId, runId) =>
+        engine
+          .getThreadRecords(threadId, ["messages"], {
+            messageRunIds: [runId],
+            messageRoles: ["user"],
+          })
+          .pipe(Effect.map(({ messages }) => messages.map((message) => message.id))),
     };
     // A failed stream comes back after the last event handled, so no change is skipped.
     let handled: number | undefined;
