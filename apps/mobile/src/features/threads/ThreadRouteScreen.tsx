@@ -14,6 +14,10 @@ import {
   backgroundWorkRefusedRunId,
   isBackgroundWorkRefusal,
 } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  canContinueTaskAsThread,
+  isSidebarTaskThread,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import {
@@ -175,6 +179,7 @@ import {
 } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
+import { useForkFromRun } from "./useForkFromRun";
 import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
@@ -1735,6 +1740,10 @@ function ThreadRouteContent(
   const hasSubagents = useThreadHasSubagents(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
+  const { fork: continueAsThread, busy: continuing } = useForkFromRun(
+    selectedThread?.environmentId ?? null,
+    selectedThread?.title ?? "",
+  );
   const activityItems: AppBarMenuItem[] = [];
   if (hasSubagents && !props.inspectorPresentation) {
     activityItems.push({
@@ -1742,6 +1751,15 @@ function ThreadRouteContent(
       title: gt`Agents`,
       icon: "person.2",
       onPress: handleOpenAgentsInspector,
+    });
+  }
+  if (selectedThread && isSidebarTaskThread(selectedThread)) {
+    activityItems.push({
+      id: "thread-continue-as-thread",
+      title: gt`Continue as thread`,
+      icon: "arrow.triangle.branch",
+      disabled: !canOperateThread || continuing || !canContinueTaskAsThread(selectedThread),
+      onPress: () => continueAsThread({ sourceThreadId: selectedThread.id }),
     });
   }
   if (canShowSideChats) {

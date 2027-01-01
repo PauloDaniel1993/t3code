@@ -8156,6 +8156,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchThreadFork = Effect.fn("orchestrationV2.dispatch.threadFork")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    taskHost: OrchestrationV2AppThread | undefined,
   ) {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.command_id": command.commandId,
@@ -8264,16 +8265,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
     // A fork the user sees as its own thread stays with its source's group, and an ungrouped
-    // source joins a new one with it. A side chat does not, nor does a fork of a thread that is
-    // deleted or listed under another, whose group may be stale. The source's lock is held here.
+    // source joins a new one with it. A fork of a task does the same with `taskHost`, the thread
+    // the task is listed under. A side chat does not, nor does a fork of a deleted thread, whose
+    // group may be stale. The source's lock is held here, and an ungrouped host's.
+    const groupWith = canShareGroup(sourceProjection.thread) ? sourceProjection.thread : taskHost;
     const groupsFork =
       command.sideChat !== true &&
       !sourceDeleted &&
-      canShareGroup(sourceProjection.thread) &&
+      groupWith !== undefined &&
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled;
-    const sourceGroup = sourceProjection.thread.group ?? undefined;
-    const madeGroup =
-      groupsFork && sourceGroup === undefined ? newGroupFor(sourceProjection.thread) : undefined;
+    const sourceGroup = groupWith?.group ?? undefined;
+    const madeGroup = groupsFork && sourceGroup === undefined ? newGroupFor(groupWith) : undefined;
     const group = groupsFork ? (sourceGroup ?? madeGroup) : undefined;
     const { targetThread, transfer } = yield* threadForkService
       .plan({
@@ -8306,13 +8308,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: targetThread,
     });
-    if (madeGroup !== undefined) {
+    if (madeGroup !== undefined && groupWith !== undefined) {
       yield* emitEvent({
         type: "thread.tags-updated",
-        threadId: sourceProjection.thread.id,
-        providerInstanceId: sourceProjection.thread.providerInstanceId,
+        threadId: groupWith.id,
+        providerInstanceId: groupWith.providerInstanceId,
         occurredAt: now,
-        payload: { ...sourceProjection.thread, group: madeGroup },
+        payload: { ...groupWith, group: madeGroup },
       });
     }
     yield* emitEvent({
@@ -21141,7 +21143,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchInterruptUnresponsive(command, events);
         break;
       case "thread.fork":
-        yield* dispatchThreadFork(command, events);
+        yield* dispatchThreadFork(command, events, launcher);
         break;
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
@@ -21298,7 +21300,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   /**
    * `cascadeIds` are the live threads a command cascades to, read under their locks: side chats and
    * subagents for a delete, side chats for an archive or unarchive. `launcher` is the thread whose
-   * group a new thread shares; an ungrouped one is read under its lock.
+   * group a new thread shares, or a fork of one of its tasks; an ungrouped one is read under its
+   * lock.
    */
   const dispatchCommandWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: DispatchCommand,
@@ -21888,6 +21891,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : undefined;
   });
 
+  // A fork of a task is a thread of its own, so it groups with the thread the task is listed under.
+  const taskForkGroupHost = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
+  ) {
+    if (
+      command.sideChat === true ||
+      !(yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
+    )
+      return undefined;
+    let thread = yield* findThread(command.sourceThreadId);
+    if (thread?.lineage.relationshipToParent !== "subagent") return undefined;
+    const visited = new Set<ThreadId>();
+    while (
+      thread !== null &&
+      thread.lineage.relationshipToParent === "subagent" &&
+      thread.lineage.parentThreadId !== null &&
+      !visited.has(thread.id)
+    ) {
+      visited.add(thread.id);
+      thread = yield* findThread(thread.lineage.parentThreadId);
+    }
+    return thread !== null && thread.deletedAt === null && canShareGroup(thread)
+      ? thread
+      : undefined;
+  });
+
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     if (command.type === "thread.archive" || command.type === "thread.delete") {
@@ -21947,9 +21976,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         target !== null ||
         (command.sideChat === true && source.lineage.sideChat === true);
       if (skipsSourceLock) return yield* dispatch;
-      const locked = threadDispatch.withLock(command.sourceThreadId, dispatch);
+      if (command.sideChat === true) {
+        return yield* threadDispatch.withLock(command.sourceThreadId, dispatch);
+      }
+      // A fork of a task groups with the thread the task is listed under. Joining that thread's
+      // group writes only the fork. An ungrouped one joins a new group, which rewrites its row, so
+      // it is read again under its lock, taken before its task's.
+      const readHost = taskForkGroupHost(command);
+      const fork = (host: OrchestrationV2AppThread | undefined) =>
+        threadDispatch.withLock(
+          command.sourceThreadId,
+          threadDispatch.withLock(
+            command.targetThreadId,
+            dispatchWithReceiptEffect(command, [], undefined, undefined, host),
+          ),
+        );
+      const host = yield* readHost;
       // A deleted source keeps its files only for its live forks, so none may be deleted meanwhile.
-      return yield* command.sideChat === true ? locked : threadDispatch.withDeletionLock(locked);
+      return yield* threadDispatch.withDeletionLock(
+        host === undefined || host.group
+          ? fork(host)
+          : threadDispatch.withLock(host.id, Effect.flatMap(readHost, fork)),
+      );
     }
     if (
       command.type === "thread.delete" ||

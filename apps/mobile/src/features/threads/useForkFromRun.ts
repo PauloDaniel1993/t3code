@@ -12,13 +12,14 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { waitForThreadShell, watchShownPage } from "./threadForkNavigation";
 
-export function useForkFromRun(environmentId: EnvironmentId, sourceTitle: string) {
+/** Without a run, the fork starts from the thread's latest finished response. */
+export function useForkFromRun(environmentId: EnvironmentId | null, sourceTitle: string) {
   const gt = useGT();
   const forkFromRun = useAtomCommand(threadEnvironment.forkFromRun, "fork from response");
   const selectDetail = useSelectWorkspaceDetail();
   const [busy, setBusy] = useState(false);
-  const fork = ({ sourceThreadId, runId }: { sourceThreadId: ThreadId; runId: RunId }) => {
-    if (busy) return;
+  const fork = ({ sourceThreadId, runId }: { sourceThreadId: ThreadId; runId?: RunId }) => {
+    if (busy || environmentId === null) return;
     const targetThreadId = ThreadId.make(uuidv4());
     const stillOnSourcePage = watchShownPage();
     setBusy(true);
@@ -28,7 +29,7 @@ export function useForkFromRun(environmentId: EnvironmentId, sourceTitle: string
       input: {
         sourceThreadId,
         targetThreadId,
-        runId,
+        ...(runId === undefined ? {} : { runId }),
         title: gt`${{ title: sourceTitle }} fork`,
         creationSource: "mobile",
       },

@@ -1,3 +1,7 @@
+import {
+  canContinueTaskAsThread,
+  isSidebarTaskThread,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -177,6 +181,7 @@ import {
   useComposerQuoteLocked,
 } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
+import { useForkFromRun } from "./ForkButton.tsx";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
@@ -784,7 +789,19 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   }
   const showBackgroundWork = useCallback(() => setAccessory("background"), []);
   const hideAccessory = useCallback(() => setAccessory(null), []);
+  const { fork: continueAsThread, busy: continuing } = useForkFromRun(threadRef);
   const activityMenuItems = [
+    ...(shell !== null && isSidebarTaskThread(shell)
+      ? [
+          {
+            id: "thread-continue-as-thread",
+            title: m(msg("Continue as thread")),
+            icon: "arrow.triangle.branch",
+            disabled: !canOperate || continuing || !canContinueTaskAsThread(shell),
+            onPress: () => void continueAsThread({ sourceThreadId: shell.id }),
+          },
+        ]
+      : []),
     ...(canShowSideChats
       ? [
           {

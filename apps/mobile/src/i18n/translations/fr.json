@@ -2512,6 +2512,7 @@
   "62c7726581979402": [["term", "select", { "cr": "Aucune demande de modification associée.", "mr": "Aucune merge request associée.", "other": "Aucune pull request associée." }]],
   "62f99ca5873199c0": [["open"], " ouvertes · ", ["linked"], " associées"],
   "e24e37b097fc521a": ["Ouvrir dans ", ["editor"]],
+  "f720c80ca861ca0f": "Continuer comme fil",
   "6e1ce29c65b7790b": [["count", "plural", { "other": [["count"], " associés"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Voir l’appareil", "one": ["Voir ", ["count"], " appareil"], "other": ["Voir ", ["count"], " appareils"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Voir le navigateur", "one": ["Voir ", ["count"], " onglet du navigateur"], "other": ["Voir ", ["count"], " onglets du navigateur"] }]],

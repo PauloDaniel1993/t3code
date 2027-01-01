@@ -31,6 +31,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "continue-as-thread"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -145,6 +146,8 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** A task whose latest run finished, so a thread of its own can start from that response. */
+  readonly canContinueAsThread?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
 }
@@ -386,6 +389,12 @@ function buildTaskMenuItems(
       label: resolve(msg("Rename task")),
       icon: "pencil",
       disabled: state.canRename === false,
+    },
+    {
+      id: "continue-as-thread",
+      label: resolve(msg("Continue as thread")),
+      icon: "git-branch",
+      disabled: state.canContinueAsThread !== true,
     },
     { id: "copy-thread-id", label: resolve(msg("Copy thread ID")), icon: "hash" },
     {

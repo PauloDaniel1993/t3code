@@ -2515,6 +2515,7 @@
   "62c7726581979402": [["term", "select", { "cr": "Brak powiązanych zgłoszeń zmian.", "mr": "Brak powiązanych merge requestów.", "other": "Brak powiązanych pull requestów." }]],
   "62f99ca5873199c0": [["open"], " otwartych · ", ["linked"], " powiązanych"],
   "e24e37b097fc521a": ["Otwórz w ", ["editor"]],
+  "f720c80ca861ca0f": "Kontynuuj jako wątek",
   "6e1ce29c65b7790b": [["count", "plural", { "one": [["count"], " powiązany"], "few": [["count"], " powiązane"], "many": [["count"], " powiązanych"], "other": [["count"], " powiązanych"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Pokaż urządzenie", "other": ["Pokaż urządzenia (", ["count"], ")"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Pokaż przeglądarkę", "other": ["Pokaż karty przeglądarki (", ["count"], ")"] }]],

@@ -2512,6 +2512,7 @@
   "62c7726581979402": [["term", "select", { "cr": "Inga länkade ändringsbegäranden.", "mr": "Inga länkade merge requests.", "other": "Inga länkade pull requests." }]],
   "62f99ca5873199c0": [["open"], " öppna · ", ["linked"], " länkade"],
   "e24e37b097fc521a": ["Öppna i ", ["editor"]],
+  "f720c80ca861ca0f": "Fortsätt som tråd",
   "6e1ce29c65b7790b": [["count", "plural", { "other": [["count"], " länkade"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Visa enheten", "one": ["Visa ", ["count"], " enhet"], "other": ["Visa ", ["count"], " enheter"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Visa webbläsaren", "one": ["Visa ", ["count"], " webbläsarflik"], "other": ["Visa ", ["count"], " webbläsarflikar"] }]],
