@@ -1052,6 +1052,36 @@ describe("isSidebarThreadCalling", () => {
       false,
     );
   });
+
+  it("keeps a failed or limited row until the user opens it", () => {
+    const runtime = {
+      status: "failed" as const,
+      providerName: "Codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      activeRunId: null,
+      lastError: "Provider turn failed.",
+      updatedAt: "2026-03-09T10:05:00.000Z",
+    };
+    const failed = {
+      hasActionableProposedPlan: false,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      interactionMode: "default" as const,
+      latestRun: { ...makeLatestRun(), status: "failed" as const },
+      lastVisitedAt: "2026-03-09T10:04:00.000Z",
+      runtime,
+      settledOverride: null,
+    };
+    const limited = { ...failed, runtime: { ...runtime, lastErrorClass: "usage_limit" as const } };
+
+    expect(isSidebarThreadCalling(failed, null)).toBe(true);
+    expect(isSidebarThreadCalling(limited, null)).toBe(true);
+    expect(
+      isSidebarThreadCalling({ ...limited, lastVisitedAt: "2026-03-09T10:06:00.000Z" }, null),
+    ).toBe(false);
+    // Nothing dates a failure without a failed run, so it would never leave.
+    expect(isSidebarThreadCalling({ ...failed, latestRun: makeLatestRun() }, null)).toBe(false);
+  });
 });
 
 describe("shouldCreateNewThreadInCurrentProject", () => {

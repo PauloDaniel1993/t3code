@@ -1673,10 +1673,15 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.sidebarTone;
   preloadRowIcons(theme, tone);
   const inFolder = variant === "folder";
-  const folderCard = inFolder ? threadCardStatus(thread, item.item.wokeAt, context) : null;
-  const syncDimmed =
-    context.syncing === true &&
-    (folderCard?.syncDimmed ?? resolveThreadListRowStatus(thread) === "ready");
+  // A settled thread stays settled while one of its tasks asks; its row then reads as a live one.
+  const rowStatus = resolveThreadListRowStatus(thread);
+  const slimAsks =
+    variant === "slim" &&
+    !snoozedRow &&
+    (rowStatus === "input" || rowStatus === "approval" || rowStatus === "request");
+  const folderCard =
+    inFolder || slimAsks ? threadCardStatus(thread, item.item.wokeAt, context) : null;
+  const syncDimmed = context.syncing === true && (folderCard?.syncDimmed ?? rowStatus === "ready");
   const syncStyle = syncDimmed ? OPACITY_SYNC_STYLE : OPACITY_FULL_STYLE;
   const usesCustomLayout =
     variant === "card" &&
@@ -1777,7 +1782,7 @@ function ThreadListRowView(props: ThreadRowData) {
                 faviconPath={project.faviconPath}
                 projectIcon={project.projectIcon}
                 size={PROJECT_ICON_SIZE}
-                opacity={context.selected && snoozedRow ? 1 : SLIM_ICON_OPACITY}
+                opacity={(context.selected && snoozedRow) || slimAsks ? 1 : SLIM_ICON_OPACITY}
                 {...(context.projectIconFallbacks === undefined
                   ? {}
                   : { fallbackProjects: context.projectIconFallbacks })}
@@ -1791,7 +1796,8 @@ function ThreadListRowView(props: ThreadRowData) {
               fontSize={16}
               lineHeight={TITLE_LINE_HEIGHT}
               color={
-                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                tone.status ??
+                ((inFolder || slimAsks) && !folderCard?.muteTitle ? tone.foreground : tone.muted)
               }
               numberOfLines={1}
               iosRenderer="core-text"
@@ -1803,7 +1809,8 @@ function ThreadListRowView(props: ThreadRowData) {
             <HighlightedTitle
               parts={folderTitleParts}
               color={
-                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                tone.status ??
+                ((inFolder || slimAsks) && !folderCard?.muteTitle ? tone.foreground : tone.muted)
               }
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             />

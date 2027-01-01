@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  NodeId,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
@@ -16,6 +23,7 @@ import {
   sidebarTaskCountLabel,
   sidebarHasUnreadTaskResults,
   sidebarRowKeyForThread,
+  sidebarTaskRequest,
 } from "./sidebarTaskSubthreads.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(time);
@@ -45,6 +53,18 @@ function child(id: string, overrides: Partial<EnvironmentThreadShell> = {}) {
     },
     ...overrides,
   });
+}
+/** The task with a request its own run raised, as the server's shell carries it. */
+function asking(row: EnvironmentThreadShell, kind: "command" | "user_input" = "command") {
+  return {
+    ...row,
+    source: {
+      ...row.source,
+      lineage: row.lineage,
+      activityRunStatus: "running" as const,
+      pendingRuntimeRequest: { id: RuntimeRequestId.make("request"), kind, createdAt: at(epoch) },
+    },
+  };
 }
 function agent(overrides: Partial<OrchestrationV2Subagent> = {}): OrchestrationV2Subagent {
   return {
@@ -318,6 +338,19 @@ describe("sidebar delegated task grouping", () => {
       supportsTasks: () => true,
     });
     expect(second.tasksByParent.get("local:parent")).toBe(first.tasksByParent.get("local:parent"));
+    // A request changes nothing else the row draws, and the kept row must still show it.
+    const requested = group({
+      threads: [thread("parent"), ...rows.map((row, index) => (index === 44 ? asking(row) : row))],
+      scopedProjectKeys: null,
+      supportsTasks: () => true,
+    });
+    expect(sidebarTaskRequest(requested.tasksByParent.get("local:parent")![0]!)).toBe("approval");
+    const answered = group({
+      threads: [thread("parent"), ...rows],
+      scopedProjectKeys: null,
+      supportsTasks: () => true,
+    });
+    expect(sidebarTaskRequest(answered.tasksByParent.get("local:parent")![0]!)).toBeNull();
     const removed = group({
       threads: [
         thread("parent"),
@@ -434,6 +467,16 @@ describe("task status and run duration", () => {
     expect(formatSidebarTaskStatus(live, agent(), Date.parse("2026-09-29T01:01:59Z"))).toBe(
       "Working · 1m",
     );
+    expect(formatSidebarTaskStatus(asking(live), agent(), Date.parse("2026-09-29T01:01:59Z"))).toBe(
+      "Needs approval · 1m",
+    );
+    expect(
+      formatSidebarTaskStatus(
+        asking(live, "user_input"),
+        agent(),
+        Date.parse("2026-09-29T01:01:59Z"),
+      ),
+    ).toBe("Needs your input · 1m");
   });
   it.each([
     [59, "59s"],

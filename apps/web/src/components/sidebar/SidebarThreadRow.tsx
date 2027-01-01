@@ -934,6 +934,8 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  /** Outline rows: the group is collapsed and keeps this row. */
+  inCollapsedGroup?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -1124,6 +1126,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         onRenameTitleChange={props.onRenameTitleChange}
         renamingThreadKey={props.taskRenamingThreadKey ?? null}
         openThreadKey={props.taskOpenThreadKey ?? null}
+        startsClosed={props.inCollapsedGroup === true}
         renamingTitle={props.taskRenamingTitle ?? ""}
         onNewTask={props.onNewTask}
       />
@@ -1204,6 +1207,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isSelected,
   });
   const isWokeStatus = topStatus?.icon === "woke";
+  // A settled thread stays settled while one of its tasks asks; its row then reads as a live one.
+  const settledAsks =
+    variantAction === "unsettle" &&
+    (status === "input" || status === "approval" || status === "request");
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1397,6 +1404,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
+      !settledAsks &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
     props.isActive
@@ -1532,6 +1540,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       tasks={taskThreads}
       nativeThreads={nativeThreads}
       openThreadKey={props.taskOpenThreadKey ?? null}
+      startsClosed={props.inCollapsedGroup === true}
     />
   ) : null;
   const workspaceFoldersChip = props.preview ? null : (
@@ -1674,6 +1683,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         "size-4 shrink-0",
         variant === "outline" &&
           variantAction === "unsettle" &&
+          !settledAsks &&
           `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
       )}
     />
@@ -2103,6 +2113,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
                   (!props.isActive || variantAction === "unsettle") &&
+                    !settledAsks &&
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
@@ -2171,7 +2182,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder || isWokeStatus || settledAsks) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span

@@ -5,8 +5,10 @@ import {
 import * as DateTime from "effect/DateTime";
 import { type M, msg, mSource } from "gt-i18n";
 
-import type { EnvironmentThreadShell } from "./models.ts";
+import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { arrayElementsEqual } from "./entities.ts";
+import { THREAD_STATUS_TEXT } from "./threadActivityAnnouncement.ts";
+import { subagentRequest } from "./threadShell.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 
 type Thread = EnvironmentThreadShell;
@@ -28,6 +30,19 @@ export function isSidebarTaskThread(thread: Pick<Thread, "lineage" | "source">):
       creationSource: thread.source.creationSource,
     })
   );
+}
+
+/** What the task itself waits on the user for. Its parent's row shows the same request. */
+export function sidebarTaskRequest(thread: Pick<Thread, "source">): PendingSubagentRequest | null {
+  return subagentRequest(thread.source);
+}
+
+/** The words for a task's request, as its parent thread's status says them. */
+export function sidebarTaskRequestWord(
+  request: PendingSubagentRequest,
+  resolve: M = mSource,
+): string {
+  return resolve(request === "approval" ? THREAD_STATUS_TEXT.approval : THREAD_STATUS_TEXT.input);
 }
 
 /** Filter first, then join within one environment. Reuse unchanged child arrays on shell updates. */
@@ -216,7 +231,8 @@ function sidebarTaskDisplayEqual(left: Thread, right: Thread) {
     left.latestRun?.runId === right.latestRun?.runId &&
     left.latestRun?.requestedAt === right.latestRun?.requestedAt &&
     left.latestRun?.startedAt === right.latestRun?.startedAt &&
-    left.latestRun?.completedAt === right.latestRun?.completedAt
+    left.latestRun?.completedAt === right.latestRun?.completedAt &&
+    sidebarTaskRequest(left) === sidebarTaskRequest(right)
   );
 }
 
@@ -324,13 +340,18 @@ export function formatSidebarTaskStatus(
 ): string {
   const state = resolveSidebarTaskState(thread, task);
   const elapsed = formatSidebarTaskElapsed(thread, task, nowMs);
+  const request = sidebarTaskRequest(thread);
   const label =
-    state === "queued"
-      ? resolve(msg("Queued"))
-      : state === "running"
-        ? resolve(msg("Working"))
-        : sidebarTaskStatusWord(state, resolve);
-  if (elapsed === "") return label;
+    request !== null
+      ? sidebarTaskRequestWord(request, resolve)
+      : state === "queued"
+        ? resolve(msg("Queued"))
+        : state === "running"
+          ? resolve(msg("Working"))
+          : sidebarTaskStatusWord(state, resolve);
+  // A request can outlive its run, and then the run's ending is not the news.
+  if (elapsed === "" || (request !== null && state !== "queued" && state !== "running"))
+    return label;
   if (state === "finished") return resolve(msg`Done in ${{ elapsed }}`);
   if (state === "failed") return resolve(msg`Failed after ${{ elapsed }}`);
   if (state === "cancelled") return resolve(msg`Cancelled after ${{ elapsed }}`);

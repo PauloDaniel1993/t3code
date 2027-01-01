@@ -7437,6 +7437,8 @@
   "3399ff8d8652ca56": "Los hilos se quedan en sus listas actuales.",
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " hilo"], "other": [["shown"], " hilos"] }]],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " subagente en ejecución"], "other": [["count"], " subagentes en ejecución"] }]],
+  "efaf8b561247d789": ["Esperándote: ", ["count"]],
   "3e9a8eef15d24479": "Muestra los hilos del grupo.",
   "5de57696f3ecc2e5": "Oculta los hilos del grupo.",
   "1055bdbfa8f7525f": "Los hilos de un grupo aparecen juntos, también entre proyectos y máquinas.",

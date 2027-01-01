@@ -134,6 +134,25 @@ describe("buildThreadListItems", () => {
         settledOpen!.id,
       ],
     );
+
+    // A settled thread stays settled while one of its tasks asks, so the closed shelf lists it.
+    const closedSettled = (request: "approval" | null) =>
+      buildThreadListItems({
+        threads: threads.map((thread) =>
+          thread.id === settledOther!.id ? { ...thread, pendingSubagentRequest: request } : thread,
+        ),
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        settledShelfExpanded: false,
+        selectedThreadKey: `${settledOpen!.environmentId}:${settledOpen!.id}`,
+      })
+        .items.filter((item) => item.variant === "slim")
+        .map((item) => item.thread.id);
+    expect(closedSettled(null)).toEqual([settledOpen!.id]);
+    expect(closedSettled("approval").toSorted()).toEqual(
+      [settledOpen!.id, settledOther!.id].toSorted(),
+    );
   });
 
   it("lays out collapsible group headings and shares snooze wake labels", () => {
@@ -214,7 +233,7 @@ describe("buildThreadListItems", () => {
     });
     expect(threadGroupHeadingsEqual(heading, { ...heading, group: groupA })).toBe(false);
     expect(rows[0]).toMatchObject({ heading: { pullRequestCount: 2 } });
-    // Active groupA is toggled collapsed (no selected thread -> 0 rows under its heading).
+    // Active groupA is toggled collapsed, keeping only its thread that waits on the user.
     // Snoozed groupB starts collapsed, keeping only the selected thread with groupEnd/groupActive.
     expect(
       rows.map((row) =>
@@ -226,11 +245,35 @@ describe("buildThreadListItems", () => {
       ),
     ).toEqual([
       "group:active:group-a:true:false",
+      `${active!.id}:end=true:active=false:wake=false:div=true`,
       `${pinned!.id}:end=false:active=false:wake=false:div=false`,
       "list-snoozed-shelf",
       "group:snoozed:group-b:true:true",
       `${settledOpen!.id}:end=true:active=true:wake=false:div=false`,
     ]);
+
+    // A member whose task asks for approval also stays, ends the line, and the question outranks it.
+    const asking = buildThreadListItems({
+      threads: threads.map((thread) =>
+        thread.id === working!.id && thread.group
+          ? { ...thread, pendingSubagentRequest: "approval" as const, runningSubagentCount: 2 }
+          : thread,
+      ),
+      environmentId: active!.environmentId,
+      searchQuery: "",
+      now: NOW,
+      toggledGroupKeys: new Set([groupA.id]),
+    });
+    expect(asking.groupHeadings![0]!.heading.activity).toEqual({
+      runningSubagents: 2,
+      waiting: 2,
+      waitingFor: "input",
+    });
+    expect(
+      asking.items
+        .filter((item) => item.thread.group?.id === groupA.id)
+        .map((item) => `${item.thread.id}:end=${item.groupEnd === true}`),
+    ).toEqual([`${working!.id}:end=false`, `${active!.id}:end=true`]);
   });
 
   it("sorts pinned and active threads once per shell update for move order and layout", () => {
