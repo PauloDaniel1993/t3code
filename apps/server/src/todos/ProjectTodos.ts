@@ -30,6 +30,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
+import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+
 import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 
 const COMPLETED_SHOWN = 100;
@@ -51,7 +53,7 @@ export interface TodoClaim {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   /** One with `completedAt` was finished when it was sent: that completion is asked for again. */
-  readonly todos: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "completedAt">>;
+  readonly todos: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "completedAt" | "shared">>;
   /** Threads that are not at work, and so do not keep what they are doing from this one. */
   readonly idle?: ReadonlyArray<ThreadId>;
 }
@@ -98,6 +100,8 @@ export class ProjectTodos extends Context.Service<
      * `stays` in.
      */
     readonly release: (threadId: ThreadId, stays?: ProjectId) => Effect.Effect<void, TodoError>;
+    /** What a deleted thread finished no longer links to it. */
+    readonly forget: (threadId: ThreadId) => Effect.Effect<void, TodoError>;
     /** The threads that have an item in Doing. */
     readonly holders: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
   }
@@ -110,6 +114,7 @@ const Row = Schema.Struct({
   status: Todo.fields.status,
   threadId: Schema.NullOr(Schema.String),
   threadTitle: Schema.NullOr(Schema.String),
+  shared: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   statusAt: Schema.String,
 });
@@ -124,6 +129,7 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   status: row.status,
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
   ...(row.threadTitle === null ? {} : { threadTitle: row.threadTitle }),
+  ...(row.shared === null ? {} : { shared: row.shared as ThreadId }),
   createdAt: row.createdAt,
   ...(row.status === "done" ? { completedAt: row.statusAt } : {}),
 });
@@ -151,12 +157,11 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
  * be read goes as it was sent, but never without knowing which project the thread is in.
  */
 export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(function* <
-  // A steer's item has no time it was sent at. Only a message to several models, never one, needs it.
-  Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId"> &
-    Partial<Pick<OrchestrationV2ConversationMessage, "createdAt">>,
+  Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId">,
 >(
   todos: Option.Option<ProjectTodos["Service"]>,
   threads: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getThreadShell">,
+  session: Pick<ProviderAdapterSessionRuntime, "providerSession">,
   message: Message,
 ) {
   const { context, threadId } = message;
@@ -165,17 +170,18 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
   }
   const { find } = todos.value;
   const { thread } = yield* threads.getThreadRecords(threadId, []);
-  const sentAt = message.createdAt && DateTime.formatIso(message.createdAt);
+  const { supportsMcpTools } = session.providerSession.capabilities.tools;
   const current = Effect.fnUntraced(function* (record: TodoContextRecord) {
     // Before any read, which could fail. The words it has by now are not for this thread's agent.
     if (record.projectId !== thread.projectId) return { ...record, gone: "moved" as const };
     const todo = yield* find(record.projectId, record.todoId);
-    const other = todo?.threadId === threadId ? undefined : todo?.threadId;
+    const other =
+      todo?.status !== "doing" || todo.threadId === threadId ? undefined : todo.threadId;
     const holder =
       other === undefined
         ? null
         : yield* threads.getThreadShell(other).pipe(Effect.orElseSucceed(() => null));
-    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder), sentAt);
+    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder));
     const { label, text } = todo === null ? record : todoContextRecord(todo);
     return { ...record, label, text, ...(gone === null ? {} : { gone }) };
   });
@@ -183,7 +189,10 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
     context.records,
     (record): Effect.Effect<ComposerContextRecord | DeliveredTodoRecord> =>
       isTodoRecord(record)
-        ? current(record).pipe(Effect.orElseSucceed(() => record))
+        ? current(record).pipe(
+            Effect.orElseSucceed(() => record),
+            Effect.map((now) => (supportsMcpTools ? now : { ...now, toolless: true as const })),
+          )
         : Effect.succeed(record),
   );
   return { ...message, context: { ...context, records } };
@@ -211,7 +220,10 @@ const make = Effect.gen(function* () {
   const columns = sql`todo_id AS "id", project_id AS "projectId", text, status,
     thread_id AS "threadId", created_at AS "createdAt", status_at AS "statusAt",
     (SELECT title FROM orchestration_v2_projection_threads AS thread
-      WHERE thread.thread_id = project_todos.thread_id AND deleted_at IS NULL) AS "threadTitle"`;
+      WHERE thread.thread_id = project_todos.thread_id) AS "threadTitle", shared`;
+  /** Back in To do, with nothing left of the thread that had it. */
+  const reopened = (at: string) => sql`
+    status = 'todo', status_at = ${at}, thread_id = NULL, run_id = NULL, shared = NULL`;
 
   const list = Effect.fn("ProjectTodos.list")(function* (input: TodoListInput) {
     const { projectId } = input;
@@ -366,6 +378,7 @@ const make = Effect.gen(function* () {
             text = COALESCE(${text ?? null}, text),
             thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
             run_id = CASE WHEN ${next} IS NULL THEN run_id END,
+            shared = CASE WHEN ${next} = 'todo' THEN NULL ELSE shared END,
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${next}, status)
@@ -449,7 +462,8 @@ const make = Effect.gen(function* () {
       "Could not link the task to its thread.",
       sql`
         UPDATE project_todos SET
-          status = 'doing', thread_id = ${input.threadId}, run_id = ${input.runId}, status_at = ${at}
+          status = 'doing', thread_id = ${input.threadId}, run_id = ${input.runId}, status_at = ${at},
+          shared = ${input.todos[0]?.shared ?? null}
         WHERE ${claimed(input)} AND status_at <= ${at}
           AND (status <> 'doing' OR thread_id IN ${sql.in(input.idle ?? [])})
         RETURNING ${columns}
@@ -462,8 +476,7 @@ const make = Effect.gen(function* () {
       yield* write(
         "Could not undo the turn's tasks.",
         sql`
-          UPDATE project_todos SET
-            status = 'todo', status_at = ${DateTime.formatIso(at)}, thread_id = NULL, run_id = NULL
+          UPDATE project_todos SET ${reopened(DateTime.formatIso(at))}
           WHERE run_id = ${runId}
           RETURNING ${columns}
         `,
@@ -483,9 +496,21 @@ const make = Effect.gen(function* () {
       yield* write(
         "Could not release the thread's tasks.",
         sql`
-          UPDATE project_todos SET status = 'todo', status_at = ${now}, thread_id = NULL, run_id = NULL
+          UPDATE project_todos SET ${reopened(now)}
           WHERE ${held}
           RETURNING ${columns}
+        `,
+      );
+    },
+  );
+
+  const forget: ProjectTodos["Service"]["forget"] = Effect.fn("ProjectTodos.forget")(
+    function* (threadId) {
+      yield* write(
+        "Could not unlink the thread's tasks.",
+        sql`
+          UPDATE project_todos SET thread_id = NULL
+          WHERE thread_id = ${threadId} AND status = 'done' RETURNING ${columns}
         `,
       );
     },
@@ -509,6 +534,7 @@ const make = Effect.gen(function* () {
     take,
     undo,
     release,
+    forget,
     holders,
   });
 });

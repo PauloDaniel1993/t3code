@@ -82,7 +82,13 @@ const message = (id: string, todos: ReadonlyArray<Todo>, { into, text }: Sent = 
   runId: into ?? runOf(id),
   role: "user",
   text: text ?? chips(todos),
-  context: { version: 1, records: todos.map(todoContextRecord) },
+  context: {
+    version: 1,
+    records: todos.map((todo) => ({
+      ...todoContextRecord(todo),
+      ...(todo.shared === undefined ? {} : { shared: todo.shared }),
+    })),
+  },
 });
 /** An agent gets a message, as its turn begins or while it runs, or is yet to read it. */
 const send = Effect.fnUntraced(function* (
@@ -222,20 +228,19 @@ it.effect("follows an item from message to completion", () =>
 
     // A thread that moves to another project gives back what it was doing in the one it left. So
     // does one that continues on another machine, is archived or is deleted.
-    const renamed = { type: "thread.metadata-updated", payload: { projectId: app } };
-    yield* handle({ ...renamed, threadId: threadB });
+    // One of those events that is read again at start says nothing of the thread as it is now.
+    const types = ["thread.metadata-updated", "thread.archived", "thread.deleted"];
+    for (const type of types) yield* handle({ type, threadId: threadB });
     yield* shows("a, and b:doing thread-b");
-    for (const event of [
-      { ...renamed, payload: { projectId: game } },
-      { ...renamed, payload: { projectId: app, handoff: { state: "departed" } } },
-      { type: "thread.archived" },
-      { type: "thread.deleted" },
-    ]) {
-      yield* send("before it goes", threadB, [todo]);
-      yield* shows("a, and b:doing thread-b");
-      yield* tick;
-      yield* handle({ ...event, threadId: threadB });
-      yield* shows("a, and b:todo");
+    for (const type of types) {
+      for (const now of [game, null]) {
+        yield* send("before it goes", threadB, [todo]);
+        yield* shows("a, and b:doing thread-b");
+        yield* tick;
+        const gone = { ...threads, projectOf: () => Effect.succeed(now) };
+        yield* handle({ type, threadId: threadB }, gone);
+        yield* shows("a, and b:todo");
+      }
     }
 
     // A chip that still holds older words is refused too, and so is an item the user took back
@@ -430,10 +435,11 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const asked: Array<number | undefined> = [];
     const broke = yield* Deferred.make<void>();
     const archive = yield* Deferred.make<void>();
+    let archivedAt: string | null = null;
     const engine = {
       getThreadShell: (threadId: ThreadId) =>
         Effect.succeed(
-          threadId === threadA ? { projectId: app, archivedAt: null, deletedAt: null } : null,
+          threadId === threadA ? { projectId: app, archivedAt, deletedAt: null } : null,
         ),
       getThreadRecords: () =>
         Effect.succeed({
@@ -448,7 +454,8 @@ it.effect("follows the stored events, and comes back after the last one it handl
         Effect.succeed(new Map([[id, message(id!, [resumed])]])),
     };
     const store = {
-      latestApplicationSequence: Effect.succeed(4),
+      // The server stopped before it handled the last of these.
+      latestApplicationSequence: Effect.succeed(7),
       streamProjectedApplicationEvents: (input: {
         afterSequence?: number;
         filter: (event: never) => boolean;
@@ -493,10 +500,11 @@ it.effect("follows the stored events, and comes back after the last one it handl
     yield* until("late:doing thread-a", "orphan:todo", "resumed:doing thread-a", "sent:todo").pipe(
       Effect.timeout("10 seconds"),
     );
+    archivedAt = DateTime.formatIso(at);
     yield* Deferred.succeed(archive, undefined);
     yield* until("late:todo", "orphan:todo", "resumed:todo", "sent:todo");
     // The second connection starts after the last event the first one handled.
-    assert.deepStrictEqual(asked, [4, 6]);
+    assert.deepStrictEqual(asked, [0, 6]);
   }).pipe(Effect.provide(layer())),
 );
 
@@ -659,16 +667,25 @@ it.live("follows a thread's own turns, queue and steers", () =>
         assert.include(text, "for another project, which this thread was in");
       assert.deepStrictEqual((yield* todos.find(game, dragon.id))?.status, "todo");
       // The list names the thread of a task, for a client that has not loaded it, until it is gone.
+      // A list that is on screen hears of that, also when all the thread has is finished.
       assert.strictEqual((yield* todos.find(app, b!.id))?.threadTitle, "A");
-      yield* todos.update({ id: b!.id, status: "done" });
+      for (const todo of [a, b, c, d, e]) {
+        if (todo !== c) yield* todos.update({ id: todo!.id, status: "done" });
+      }
+      const unlinked = yield* todos.subscribeList({ projectId: app }).pipe(
+        Stream.filter((list) => list.todos.every((todo) => todo.threadId === undefined)),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.timeout("25 seconds"),
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* engine.dispatch({
         type: "thread.delete",
         commandId: CommandId.make("delete thread-a"),
         threadId: threadA,
       });
-      const left = yield* todos.find(app, b!.id);
-      assert.strictEqual(left?.threadId, threadA);
-      assert.notProperty(left, "threadTitle");
+      yield* Fiber.join(unlinked);
+      assert.notProperty(yield* todos.find(app, b!.id), "threadTitle");
     });
     const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
       { name: "project-todos" },
@@ -703,13 +720,13 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       {
         mine = Effect.succeed(app),
         list = todos,
-        sentAt,
+        supportsMcpTools = true,
         ...extra
       }: {
         mine?: Effect.Effect<ProjectId, string>;
         list?: typeof todos;
-        sentAt?: number;
-        shared?: true;
+        supportsMcpTools?: boolean;
+        shared?: ThreadId;
       } = {},
     ) =>
       ProjectTodos.withCurrentTodos(
@@ -719,9 +736,9 @@ it.effect("tells a late message's agent what another thread has taken since", ()
           getThreadRecords: (id) =>
             Effect.map(mine, (projectId) => ({ thread: { id, projectId } })) as never,
         },
+        { providerSession: { capabilities: { tools: { supportsMcpTools } } } } as never,
         {
           threadId: threadA,
-          ...(sentAt === undefined ? {} : { createdAt: DateTime.makeUnsafe(sentAt) }),
           context: {
             version: 1,
             records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
@@ -731,7 +748,7 @@ it.effect("tells a late message's agent what another thread has taken since", ()
         Effect.map(({ context }) =>
           context!.records.map(
             (record) =>
-              `${"text" in record ? record.text : ""}${"gone" in record ? ` ${record.gone}` : ""}`,
+              `${"text" in record ? record.text : ""}${"gone" in record ? ` ${record.gone}` : ""}${"toolless" in record ? " toolless" : ""}`,
           ),
         ),
       );
@@ -741,8 +758,14 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     assert.deepStrictEqual(yield* delivers(shell("running")), ["taken, reworded taken", "own"]);
     // One whose thread stopped is this thread's to take.
     assert.deepStrictEqual(yield* delivers(shell(null)), asSent);
-    // Each of several models it was sent to does it.
-    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: true }), asSent);
+    assert.deepStrictEqual(yield* delivers(shell(null), { supportsMcpTools: false }), [
+      "taken, reworded toolless",
+      "own toolless",
+    ]);
+    // Sent to several models, it still is the other thread's, which has it from another message.
+    const draft = ThreadId.make("draft");
+    const left = ["taken, reworded taken", "own"];
+    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), left);
     // In another project since, it is told to skip them, in the words they were sent with.
     const moved = { mine: Effect.succeed(game) };
     assert.deepStrictEqual(yield* delivers(shell(null), moved), ["taken moved", "own moved"]);
@@ -761,11 +784,17 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       yield* delivers(shell(null), { mine: busy }).pipe(Effect.flip, Effect.map(String)),
       "database is busy",
     );
-    // Finished by another of the models since it was sent to them all, or before that.
+    // Another of the models has it, or has finished it: each of them does it.
+    yield* todos.update({ id: taken!.id, status: "todo" });
+    yield* send("one of several", threadB, [{ ...taken!, shared: draft }]);
+    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
     yield* todos.update({ id: taken!.id, status: "done" });
-    assert.deepStrictEqual(yield* delivers(shell(null), { shared: true, sentAt: 0 }), asSent);
-    const sentAt = DateTime.toEpochMillis(yield* tick);
-    assert.deepStrictEqual(yield* delivers(shell(null), { shared: true, sentAt }), [
+    assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), asSent);
+    assert.deepStrictEqual(yield* delivers(shell(null)), ["taken, reworded finished", "own"]);
+    // Open again, nothing is left of that: once the user finishes it, none of them does it.
+    yield* todos.update({ id: taken!.id, status: "todo" });
+    yield* todos.update({ id: taken!.id, status: "done" });
+    assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), [
       "taken, reworded finished",
       "own",
     ]);

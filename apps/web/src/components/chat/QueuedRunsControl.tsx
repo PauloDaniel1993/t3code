@@ -586,7 +586,6 @@ function QueuedMessageText(props: {
           thread={{ id: props.threadId, projectId }}
           record={task}
           list={list}
-          sentAt={message ? DateTime.formatIso(message.createdAt) : undefined}
         />
       ) : (
         <TodoContextChip key={start} record={{ label, text: label }} />

@@ -2,6 +2,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   keepsTodos,
+  TODO_FIRST_PAGE,
   TODO_PAGE,
   todoEditingRowsAtom,
   todoFieldAtom,
@@ -12,7 +13,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { type Todo, TODO_TEXT_MAX_CHARS, type TodoStatus } from "@t3tools/contracts/todo";
+import {
+  type Todo,
+  TODO_COMPLETED_LIMIT_MAX,
+  TODO_TEXT_MAX_CHARS,
+  type TodoStatus,
+} from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import { Link } from "@tanstack/react-router";
@@ -44,6 +50,7 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { namedClipboardTarget, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { observeResize } from "../../lib/observeResize";
+import { useSideChatLinkClick } from "../../lib/useSideChatLinkClick";
 import { cn } from "../../lib/utils";
 import {
   TextFieldDictationCover,
@@ -119,15 +126,18 @@ function useHolder(environmentId: EnvironmentId, threadId: ThreadId | undefined)
   );
 }
 
-/** How many of these threads have stopped, each counted once for every task it has. */
-const idleCountAtom = Atom.family((key: string) => {
+/** How many of these threads wait for the user or have stopped, once for every task each has. */
+const holderCountsAtom = Atom.family((key: string) => {
   const [environmentId, threadIds] = JSON.parse(key) as [EnvironmentId, Array<ThreadId>];
   return Atom.make((get) => {
     const live = get(environmentShell.statusAtom(environmentId)) === "live";
-    return threadIds.filter((threadId) => {
+    const holders = threadIds.map((threadId) => {
       const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
-      return holderState(get(shell), live) === "idle";
-    }).length;
+      return holderState(get(shell), live);
+    });
+    const idle = holders.filter((holder) => holder === "idle").length;
+    const working = holders.filter((holder) => holder === "working").length;
+    return { idle, waiting: holders.length - idle - working };
   });
 });
 
@@ -263,7 +273,7 @@ function TodoField(props: {
 function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
-  /** As the list gives it, for a thread this client has not loaded. Missing once it is deleted. */
+  /** As the list gives it, for a thread this client has not loaded. */
   listedTitle: string | undefined;
   current: boolean;
   /** Null when it finished the task. */
@@ -273,6 +283,7 @@ function TodoThreadLink(props: {
   const { environmentId, threadId, holder } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useAtomValue(shell, selectShellTitle) ?? props.listedTitle;
+  const openSideChat = useSideChatLinkClick({ environmentId, threadId });
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
@@ -303,12 +314,11 @@ function TodoThreadLink(props: {
       </span>
     );
   }
-  // One that finished the task and was deleted since has nothing to open.
-  if (title === undefined && holder === null) return null;
   const link = (
     <Link
       to="/$environmentId/$threadId"
       params={{ environmentId, threadId }}
+      onClick={openSideChat}
       draggable={false}
       className={cn(className, "hover:text-foreground hover:underline")}
     />
@@ -332,7 +342,7 @@ function TodoThreadLink(props: {
       ) : (
         icon
       )}
-      <span className="sr-only">{agent}</span>
+      {agent === "" ? null : <span className="sr-only">{agent}, </span>}
       <span className="min-w-0 truncate" dir={title ? textDirection(title) : undefined}>
         {title || gt`Another thread`}
       </span>
@@ -542,7 +552,7 @@ function TodoRow(props: {
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        "group/todo flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-1.5 hover:bg-foreground/4 active:cursor-grabbing",
+        "group/todo relative flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-2.5 hover:bg-foreground/4 active:cursor-grabbing",
         dragging && "opacity-50",
       )}
     >
@@ -562,7 +572,7 @@ function TodoRow(props: {
           dir={textDirection(todo.text)}
           onDoubleClick={props.canEdit ? () => props.onEditingChange(true) : undefined}
           className={cn(
-            "text-xs/5 whitespace-pre-line wrap-anywhere",
+            "text-xs/5 whitespace-pre-line wrap-anywhere group-hover/todo:fade-under-row-controls group-has-focus-visible/todo:fade-under-row-controls group-has-data-popup-open/todo:fade-under-row-controls",
             !expanded && "line-clamp-3",
             done ? "text-muted-foreground" : "text-foreground/90",
           )}
@@ -591,7 +601,8 @@ function TodoRow(props: {
           />
         )}
       </div>
-      <div className="flex h-5 shrink-0 items-center opacity-0 group-has-focus-visible/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+      {/* Over the end of the words, which have the row's whole width; beside them on a touch screen. */}
+      <div className="absolute end-1.5 top-1 flex h-5 shrink-0 items-center opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:static pointer-coarse:opacity-100">
         {/* Says the row can be dragged; the whole row is the handle. */}
         <GripVerticalIcon
           aria-hidden
@@ -657,8 +668,8 @@ function TodoRow(props: {
 function TodoSectionHeader(props: {
   id: string;
   label: string;
-  /** How many of them have stopped, which a closed section would hide. */
-  idle: string | null;
+  /** What a closed section would hide: how many wait for the user, and how many have stopped. */
+  notes?: ReadonlyArray<string>;
   count: number;
   /** Nothing to open: no task, and no row kept on screen for its edit. */
   empty: boolean;
@@ -686,7 +697,11 @@ function TodoSectionHeader(props: {
       <span id={props.id} className="truncate">
         {props.label}
       </span>
-      {props.idle === null ? null : <span className="-ms-0.5 shrink-0">· {props.idle}</span>}
+      {props.notes?.map((note) => (
+        <span key={note} className="-ms-0.5 truncate">
+          · {note}
+        </span>
+      ))}
       <span className="ms-auto tabular-nums">{props.count}</span>
     </>
   );
@@ -746,17 +761,16 @@ export function ThreadDetailsTodos(props: {
     });
     setFocusedEdit(on ? todo.id : null);
   };
-  const [openLimit, setOpenLimit] = useState(TODO_PAGE);
-  const [completedLimit, setCompletedLimit] = useState(TODO_PAGE);
-  // Completed tasks are only sent while they are on screen; their count always is.
-  const completedShown = shown && open.done ? completedLimit : 0;
+  const [limits, setLimits] = useState({
+    todo: TODO_FIRST_PAGE,
+    doing: TODO_FIRST_PAGE,
+    done: TODO_FIRST_PAGE,
+  });
   const { data: live, error } = useEnvironmentQuery(
     serverEnvironment.todosLive({
       environmentId,
-      input:
-        completedShown === TODO_PAGE
-          ? { projectId }
-          : { projectId, completedLimit: completedShown },
+      // Completed tasks are only sent while they are on screen; their count always is.
+      input: { projectId, completedLimit: shown && open.done ? limits.done : 0 },
     }),
   );
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
@@ -765,7 +779,13 @@ export function ThreadDetailsTodos(props: {
   const doingThreads = (list ?? NO_TODOS).todos.flatMap((todo) =>
     todo.status === "doing" && todo.threadId !== undefined ? [todo.threadId] : [],
   );
-  const idleCount = useAtomValue(idleCountAtom(JSON.stringify([environmentId, doingThreads])));
+  const { waiting, idle } = useAtomValue(
+    holderCountsAtom(JSON.stringify([environmentId, doingThreads])),
+  );
+  const doingNotes = [
+    ...(waiting > 0 ? [gt`${{ count: waiting }} waiting on you`] : []),
+    ...(idle > 0 ? [gt`${{ count: idle }} idle`] : []),
+  ];
   const { composerTarget } = props;
   if (!list && error !== null) {
     return (
@@ -783,7 +803,6 @@ export function ThreadDetailsTodos(props: {
   }
 
   // Until the list arrives the block shows its heading and the add field, so nothing below jumps.
-  const limits = { open: openLimit, completed: completedLimit };
   const sections = todoSections(list ?? NO_TODOS, limits, editing);
   const openCount = sections.todo.count + sections.doing.count;
   const total = openCount + sections.done.count;
@@ -901,9 +920,7 @@ export function ThreadDetailsTodos(props: {
                   <TodoSectionHeader
                     id={`${sectionId}-${status}`}
                     label={m(label)}
-                    idle={
-                      status === "doing" && idleCount > 0 ? gt`${{ count: idleCount }} idle` : null
-                    }
+                    {...(status === "doing" ? { notes: doingNotes } : {})}
                     count={count}
                     empty={count === 0 && sections[status].rows.length === 0}
                     expanded={open[status]}
@@ -939,8 +956,13 @@ export function ThreadDetailsTodos(props: {
                             tone="muted"
                             onClick={(event) => {
                               focusFirstAdded(event.currentTarget);
-                              if (status === "done") setCompletedLimit(completedLimit + TODO_PAGE);
-                              else setOpenLimit(openLimit + TODO_PAGE);
+                              setLimits((current) => ({
+                                ...current,
+                                [status]: Math.min(
+                                  current[status] + TODO_PAGE,
+                                  TODO_COMPLETED_LIMIT_MAX,
+                                ),
+                              }));
                             }}
                           >
                             {gt`Show ${{ count: more }} more`}

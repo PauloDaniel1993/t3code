@@ -864,9 +864,14 @@ it("keeps the project's tasks reachable on a short card", async () => {
         // Completed tasks are only sent when asked for.
         todos: [
           task("todo:1", "Fix the sidebar", get(firstStatus)),
-          task("todo:2", "Write the notes", "done"),
-        ].filter((todo) => todo.status === "todo" || input.completedLimit !== 0),
-        completedCount: get(firstStatus) === "done" ? 2 : 1,
+          ...[
+            task("todo:2", "Write the notes", "done"),
+            ...Array.from({ length: 11 }, (_, index) =>
+              task(`old:${index}`, `Old ${index}`, "done"),
+            ),
+          ].slice(0, input.completedLimit),
+        ],
+        completedCount: get(firstStatus) === "done" ? 13 : 12,
       }),
     ) as never;
   });
@@ -899,7 +904,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   // The mark is a checkbox named by its task, inside a list named by its section.
   const list = page.getByRole("list", { name: "To do" });
   await expect.element(list.getByRole("checkbox", { name: "Fix the sidebar" })).not.toBeChecked();
-  expect(requested).toEqual([0]);
+  expect([...new Set(requested)]).toEqual([0]);
 
   await page.getByRole("button", { name: /^Complete/ }).click();
   await expect
@@ -909,7 +914,12 @@ it("keeps the project's tasks reachable on a short card", async () => {
       }),
     )
     .toBeChecked();
-  expect(requested).toEqual([0, undefined]);
+  // A section opens with a few, so the rest of the card stays near.
+  const completed = page.getByRole("list", { name: "Complete" }).getByRole("checkbox");
+  await expect.element(completed).toHaveLength(10);
+  await page.getByRole("button", { name: "Show 2 more" }).click();
+  await expect.element(completed).toHaveLength(12);
+  expect([...new Set(requested)]).toEqual([0, 10, 110]);
 
   // A row drags as a whole, so its words are copied from its menu.
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -934,7 +944,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   appAtomRegistry.set(firstStatus, "done");
   // It stays on screen where its edit holds it, and is counted once, where it is now.
   await expect.element(page.getByRole("button", { name: /^To do\s*0/ })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /^Complete\s*2/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Complete\s*13/ })).toBeVisible();
   await expect.element(edit).toHaveValue("Fix the sidebar today");
 
   // A second row can be reworded at the same time; the first keeps its words.
@@ -1139,6 +1149,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   ] as const) {
     appAtomRegistry.set(asking, request);
     await expect.element(page.getByText(words)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Doing · 1 waiting on you/ }))
+      .toBeVisible();
   }
   appAtomRegistry.set(asking, {});
   // The turn ended or was stopped without completing the task: it is still this thread's.
@@ -1149,7 +1162,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
   // From another thread the link names the model: threads of one send share their title.
   await screen.rerender(listIn(ThreadId.make("other")));
-  await expect.element(page.getByText("Codex · GPT-5.5")).toBeInTheDocument();
+  await expect
+    .element(page.getByRole("link", { name: "Codex · GPT-5.5, Fix the build · Idle" }))
+    .toBeInTheDocument();
 
   // One that settled long ago is not in the list of threads, which says so only once it is live.
   appAtomRegistry.set(listed, false);
@@ -1159,14 +1174,14 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const old = { threadTitle: "Fix the old build" };
   appAtomRegistry.set(held, { ...doing, ...old });
   await expect.element(link("Fix the old build · Idle")).toBeVisible();
-  // One that finished the task is named too, unless it was deleted.
+  // One that finished the task is named too, and one that was deleted is not with the task.
   appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
   await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();
   // An earlier test may have left it open.
   const closed = page.getByRole("button", { name: /^Complete/, expanded: false });
   if (closed.query() !== null) await closed.click();
   await expect.element(link("Fix the old build")).toBeVisible();
-  appAtomRegistry.set(held, { ...doing, status: "done" });
+  appAtomRegistry.set(held, { status: "done" });
   await expect.element(page.getByRole("link")).not.toBeInTheDocument();
   await expect.element(page.getByText("Fix the sidebar")).toBeVisible();
   appAtomRegistry.set(held, doing);

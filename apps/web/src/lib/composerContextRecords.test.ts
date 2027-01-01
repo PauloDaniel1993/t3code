@@ -119,7 +119,7 @@ describe("composerContextRecords", () => {
       reviewComments: [],
       previewAnnotations: [],
       // Recalled from a message that went to several models.
-      environmentContexts: [{ ...task, shared: true }],
+      environmentContexts: [{ ...task, shared: ThreadId.make("draft") }],
     });
     // Not even as an empty field, which the server refuses.
     expect(context?.records).toStrictEqual([task]);

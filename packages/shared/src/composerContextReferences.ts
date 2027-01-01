@@ -490,7 +490,11 @@ const GONE_TODOS = {
 export type GoneTodo = keyof typeof GONE_TODOS;
 
 /** A task as its message is delivered. */
-export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: GoneTodo };
+export type DeliveredTodoRecord = TodoContextRecord & {
+  readonly gone?: GoneTodo;
+  /** Its agent has no tools of T3 Code, so the user ticks it. */
+  readonly toolless?: true;
+};
 
 /**
  * Whether a thread keeps the tasks it is doing from the others: while it is at work, and not when
@@ -513,22 +517,19 @@ export const holdsTodos = (
 /**
  * Why a message to `thread` will leave a task out, from the task as it is now. `keeps` tells
  * whether another thread keeps it. The client that shows the message and the server that delivers
- * it both ask here, so what is shown is what happens. `sentAt` is missing for a draft.
+ * it both ask here, so what is shown is what happens.
  */
 export function goneTodo(
   record: Pick<TodoContextRecord, "projectId" | "completedAt" | "shared">,
-  todo: Pick<Todo, "status" | "threadId" | "completedAt"> | null,
+  todo: Pick<Todo, "status" | "threadId" | "completedAt" | "shared"> | null,
   thread: { readonly id: ThreadId | null; readonly projectId: ProjectId | null | undefined },
   keeps: (threadId: ThreadId) => boolean,
-  sentAt?: string,
 ): GoneTodo | null {
   if (record.projectId !== (thread.projectId ?? record.projectId)) return "moved";
   if (todo === null) return "deleted";
-  if (todo.status === "done" && todo.completedAt !== record.completedAt) {
-    // After it was sent to several models, it was one of them that finished it.
-    return record.shared && sentAt && (todo.completedAt ?? "") > sentAt ? null : "finished";
-  }
-  if (record.shared) return null;
+  // Another of the models it was sent to has it, or has done it.
+  if (record.shared !== undefined && record.shared === todo.shared) return null;
+  if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
   const holder = todo.status === "doing" ? todo.threadId : undefined;
   return holder !== undefined && holder !== thread.id && keeps(holder) ? "taken" : null;
 }
@@ -635,7 +636,7 @@ export function formatComposerContextProviderPayload(
       }
       return [
         formatTodoContextWords(record),
-        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. Once it is finished and checked, also if that is in a later turn, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the to-do is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
+        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. ${"toolless" in record ? "You have no tool to mark it complete: once it is finished and checked, say so in your reply, and the user does." : `Once it is finished and checked, also if that is in a later turn, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the to-do is finished. If it is unfinished, failing or waiting on the user, leave it open.`}`,
       ].join("\n");
     case "environment":
       return [

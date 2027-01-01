@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import type { TodoListResult } from "@t3tools/contracts/todo";
 import {
@@ -70,10 +70,8 @@ export interface PendingTodos {
   readonly thread: Parameters<typeof goneTodo>[2];
   /** The message's tasks as they are now. */
   readonly list: TodoListResult | null;
-  /** When the message was sent, for one that waits in the queue. */
-  readonly sentAt?: string | undefined;
-  /** The draft goes to several models, each of which gets its tasks. */
-  readonly shared?: true | undefined;
+  /** For a draft, which marks its tasks as it is sent: as it goes to several models, or not. */
+  readonly shared?: ThreadId | null;
 }
 
 /**
@@ -81,8 +79,9 @@ export interface PendingTodos {
  * now: reworded, or to be left out.
  */
 export function PendingTodoChip(props: PendingTodos & { readonly record: TodoContextRecord }) {
-  const { environmentId, thread, list, sentAt } = props;
-  const record = props.shared ? { ...props.record, shared: props.shared } : props.record;
+  const { environmentId, thread, list, shared } = props;
+  const record =
+    shared === undefined ? props.record : { ...props.record, shared: shared ?? undefined };
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
   const holder = todo?.threadId;
   const keeps = useQuietThreadShellSelector(
@@ -92,7 +91,7 @@ export function PendingTodoChip(props: PendingTodos & { readonly record: TodoCon
   return (
     <TodoContextChip
       record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, thread, () => keeps, sentAt) : null}
+      gone={list ? goneTodo(record, todo, thread, () => keeps) : null}
     />
   );
 }

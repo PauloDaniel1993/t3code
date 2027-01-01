@@ -4,11 +4,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   // status_at is when the status last changed. thread_id is the thread that has the item or
-  // finished it, run_id the turn that took or completed it, which a rewind undoes.
+  // finished it, run_id the turn that took or completed it, which a rewind undoes, and shared the
+  // send to several models it came with.
   yield* sql`CREATE TABLE IF NOT EXISTS project_todos (
     todo_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, text TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('todo', 'doing', 'done')), thread_id TEXT, run_id TEXT,
-    created_at TEXT NOT NULL, status_at TEXT NOT NULL
+    shared TEXT, created_at TEXT NOT NULL, status_at TEXT NOT NULL
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_project ON project_todos(project_id, status, status_at)`;
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_thread ON project_todos(thread_id) WHERE status = 'doing'`;

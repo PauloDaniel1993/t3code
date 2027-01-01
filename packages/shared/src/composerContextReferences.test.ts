@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { serializeAssistantCitation } from "./assistantCitations.ts";
 import { SKILL_MENTION_PATTERN } from "./composerInlineTokens.ts";
 import {
+  formatComposerContextProviderPayload,
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   formatComposerContextReference,
@@ -237,6 +238,10 @@ describe("provider projection", () => {
     expect(projected).toContain("search your tools for it before");
     // An agent that asked first finishes in the turn that has the answer.
     expect(projected).toContain("also if that is in a later turn");
+    // One without T3 Code's tools is not sent looking for them.
+    const toolless = formatComposerContextProviderPayload({ ...record, toolless: true });
+    expect(toolless).toContain("say so in your reply, and the user does");
+    expect(toolless).not.toContain("complete_todo");
   });
 
   it("tells which waiting task its thread will leave out", () => {
@@ -248,9 +253,7 @@ describe("provider projection", () => {
       record: Partial<Parameters<typeof goneTodo>[0]> = {},
       atWork = true,
       projectId?: ProjectId,
-      sentAt?: string,
-    ) =>
-      goneTodo({ projectId: app, ...record }, todo, { id: own, projectId }, () => atWork, sentAt);
+    ) => goneTodo({ projectId: app, ...record }, todo, { id: own, projectId }, () => atWork);
     expect(gone({ status: "todo" })).toBeNull();
     expect(gone(null)).toBe("deleted");
     expect(gone({ status: "done", completedAt: at })).toBe("finished");
@@ -261,14 +264,19 @@ describe("provider projection", () => {
     // Nor any once the thread is in another project.
     expect(gone({ status: "todo" }, {}, true, app)).toBeNull();
     expect(gone({ status: "todo" }, {}, true, game)).toBe("moved");
-    // Each of several models does it, also beside or after the others. None does a deleted one, or
-    // one that was finished before they were sent it.
-    const shared = { shared: true } as const;
-    expect(gone({ status: "doing", threadId: other }, shared)).toBeNull();
-    const done = { status: "done", completedAt: at } as const;
-    expect(gone(done, shared, true, app, "2027-01-01T09:00:00.000Z")).toBeNull();
-    expect(gone(done, shared, true, app, "2027-01-01T11:00:00.000Z")).toBe("finished");
-    expect(gone(done, shared)).toBe("finished");
+    // Each of the models it was sent to at once does it, also beside or after the others. None does
+    // one that is deleted, or that a thread of no such send, or the user, has or finished.
+    const shared = { shared: ThreadId.make("draft") };
+    for (const todo of [
+      { status: "doing", threadId: other },
+      { status: "done", completedAt: at },
+    ] as const) {
+      const left = todo.status === "done" ? "finished" : "taken";
+      expect(gone({ ...todo, ...shared }, shared)).toBeNull();
+      expect(gone(todo, shared)).toBe(left);
+      expect(gone({ ...todo, shared: ThreadId.make("earlier draft") }, shared)).toBe(left);
+      expect(gone({ ...todo, ...shared })).toBe(left);
+    }
     expect(gone(null, shared)).toBe("deleted");
   });
 

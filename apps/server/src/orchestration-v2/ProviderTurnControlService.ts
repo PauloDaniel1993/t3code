@@ -436,6 +436,7 @@ export const layer: Layer.Layer<
           const message = yield* ProjectTodos.withCurrentTodos(
             projectTodos,
             projections,
+            loaded.session.value,
             withMessageReferences(storedMessage, loaded.session.value, false),
           );
           const appContext = yield* McpAppModelContext.forProvider(

@@ -1025,9 +1025,17 @@ it("sends a task to every model, and never one from another project's list", asy
     text: "/goal Fix the export",
   });
   // The list is slow to answer: a send does not wait for it.
-  const list = Promise.withResolvers<TodoListResult>();
+  const lists = [
+    Promise.withResolvers<TodoListResult>(),
+    Promise.withResolvers<TodoListResult>(),
+  ] as const;
   using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
-    Stream.concat(Stream.fromEffect(Effect.promise(() => list.promise)), Stream.never),
+    Stream.concat(
+      Stream.fromIterable(lists).pipe(
+        Stream.mapEffect((list) => Effect.promise(() => list.promise)),
+      ),
+      Stream.never,
+    ),
   );
   // A worktree launch waits for the project's layout commands.
   using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
@@ -1089,25 +1097,26 @@ it("sends a task to every model, and never one from another project's list", asy
   for (const { initialMessage } of launches) {
     expect(initialMessage?.text.trim()).toBe(formatComposerContextReference(task));
     // Each is told to do it, whichever is first.
-    expect(initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
+    expect(initialMessage?.context?.records).toEqual([{ ...task, shared: threadId }]);
   }
   // The draft is put back for the failed model, which is told to do it as well.
-  const chip = editor.getByLabelText(`Task, ${task.text}`);
+  const chip = editor.getByLabelText(/^Task, /);
   await expect.element(chip).not.toHaveAccessibleName(/Left out/);
   // What its agent would be told shows before it is sent, and never holds the message back.
-  const todo = {
-    ...task,
-    id: task.todoId,
-    status: "done" as const,
-    createdAt: "2027-01-01T10:00:00.000Z",
-  };
-  list.resolve({ todos: [{ ...todo, completedAt: todo.createdAt }], completedCount: 1 });
+  const createdAt = "2027-01-01T10:00:00.000Z";
+  const todo = { ...task, id: task.todoId, createdAt };
+  const done = { ...todo, status: "done" as const, completedAt: createdAt };
+  // Finished by the other model of this send, then by someone else.
+  const byOther = { ...done, text: "Fix the export now", shared: threadId };
+  lists[0].resolve({ todos: [byOther], completedCount: 1 });
+  await expect.element(chip).toHaveAccessibleName(`Task, ${byOther.text}`);
+  lists[1].resolve({ todos: [done], completedCount: 1 });
   await expect.element(chip).toHaveAccessibleName(/Left out: already complete/);
   await userEvent.click(editor);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
-  expect(launches[2]!.initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
+  expect(launches[2]!.initialMessage?.context?.records).toEqual([{ ...task, shared: threadId }]);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

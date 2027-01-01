@@ -142,9 +142,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       const context = built && {
         ...built,
         records: built.records.map((record) =>
-          record.kind === "todo" && "todoId" in record
-            ? { ...record, shared: true as const }
-            : record,
+          record.kind === "todo" && "todoId" in record ? { ...record, shared: threadId } : record,
         ),
       };
       const title = deriveComposerSendTitle(sendSnapshot, m);

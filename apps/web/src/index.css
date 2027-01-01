@@ -472,6 +472,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Fades the end of a text's first line, where its row's controls come over it. */
+@utility fade-under-row-controls {
+  @media not (pointer: coarse) {
+    mask-image:
+      linear-gradient(to left, transparent 1.75rem, black 2.75rem), linear-gradient(black, black);
+    mask-position: top, bottom;
+    mask-size:
+      100% 1lh,
+      100% calc(100% - 1lh);
+    mask-repeat: no-repeat;
+  }
+}
+
 @utility glass-backdrop {
   -webkit-backdrop-filter: var(
     --glass-backdrop-filter,

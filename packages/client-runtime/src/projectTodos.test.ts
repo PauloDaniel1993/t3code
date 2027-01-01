@@ -94,7 +94,7 @@ it("gives a draft's tasks the words they have now, and asks for each once", () =
 it("pages the sections and keeps a row being edited where it was opened", () => {
   const open = Array.from({ length: TODO_PAGE + 5 }, (_, index) => task(`open-${index}`, "todo"));
   const doing = task("doing", "doing", here);
-  const shown = { open: TODO_PAGE, completed: TODO_PAGE };
+  const shown = { todo: TODO_PAGE, doing: TODO_PAGE, done: TODO_PAGE };
   const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, []);
   expect(sections.todo).toMatchObject({ count: TODO_PAGE + 5, more: 5 });
   expect(sections.todo.rows).toHaveLength(TODO_PAGE);

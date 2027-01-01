@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import { CommandId, ProjectId, RunId, TodoId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, RunId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import {
   SKILL_REQUIRES_NEW_TURN_CODE,
   OrchestrationV2DispatchCommandError,
@@ -413,8 +413,9 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
   }
   // It was sent to several models, and one of the others has finished it since.
-  records[0] = { ...record, shared: true };
-  state.todos = [{ ...task, status: "done", completedAt: "2027-01-01T11:00:00.000Z" }];
+  const shared = { shared: ThreadId.make("thread:draft") };
+  records[0] = { ...record, ...shared };
+  state.todos = [{ ...task, ...shared, status: "done", completedAt: at }];
   await using _shared = await renderQueue();
   await expect.element(page.getByLabelText("Task, Fix the sidebar", { exact: true })).toBeVisible();
   // Its thread was moved to another project, whose agent has another list.

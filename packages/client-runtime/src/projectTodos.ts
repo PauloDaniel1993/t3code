@@ -80,7 +80,8 @@ export const todoEditingRowsAtom = Atom.family((_listKey: string) =>
   Atom.make<ReadonlyArray<Todo>>([]).pipe(Atom.keepAlive),
 );
 
-/** How many more rows one "Show more" brings in. */
+/** How many rows a section opens with, so the rest of the card stays near, and "Show more" adds. */
+export const TODO_FIRST_PAGE = 10;
 export const TODO_PAGE = 100;
 
 export interface TodoSection {
@@ -100,7 +101,7 @@ export interface TodoSection {
  */
 export function todoSections(
   list: TodoListResult,
-  shown: { readonly open: number; readonly completed: number },
+  shown: Readonly<Record<TodoStatus, number>>,
   editing: ReadonlyArray<Todo>,
 ): Record<TodoStatus, TodoSection> {
   const opened = new Map(editing.map((todo) => [todo.id, todo.status]));
@@ -116,18 +117,18 @@ export function todoSections(
         ? []
         : rows.flatMap(({ id }) => (settled[status].rows.some((row) => row.id === id) ? [] : [id])),
     );
-  const open = (status: TodoStatus): TodoSection => {
+  const open = (status: "todo" | "doing"): TodoSection => {
     const all = inSection(status);
     // The page is the list's own; a row kept for its edit is added to it, not counted in it.
     const rows = all.filter((todo, index) =>
       settled === null
-        ? index < shown.open
+        ? index < shown[status]
         : opened.has(todo.id) || settled[status].rows.some((row) => row.id === todo.id),
     );
     return {
       rows,
       count: settled?.[status].count ?? all.length,
-      more: settled?.[status].more ?? Math.max(0, Math.min(TODO_PAGE, all.length - shown.open)),
+      more: settled?.[status].more ?? Math.max(0, Math.min(TODO_PAGE, all.length - shown[status])),
       held: held(status, rows),
     };
   };
@@ -143,7 +144,7 @@ export function todoSections(
         settled?.done.more ??
         Math.max(
           0,
-          Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.completed),
+          Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.done),
         ),
       held: held("done", done),
     },

@@ -83,15 +83,19 @@ const claim = Effect.fnUntraced(function* <E>(
   return { threadId, projectId, todos: records, idle };
 });
 
+/** Gives back what a thread was doing if it is gone, or what is not of the project it is in now. */
+const settle = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: ThreadId) {
+  const todos = yield* ProjectTodos.ProjectTodos;
+  yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
+});
+
 /**
  * Run at start: a thread may have been deleted, archived or moved while the server was down, or an
- * event may have failed every retry. Gives back what such a thread was doing.
+ * event may have failed every retry.
  */
 export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  for (const threadId of yield* todos.holders) {
-    yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
-  }
+  for (const threadId of yield* todos.holders) yield* settle(threads, threadId);
 });
 
 /** Follows threads for the to-do items sent to them. */
@@ -117,15 +121,13 @@ export const handle = Effect.fnUntraced(
         if (event.payload.status !== "rolled_back") return;
         return yield* todos.undo(event.payload.id, event.occurredAt);
       case "thread.deleted":
+        yield* todos.forget(event.threadId);
+        return yield* settle(threads, event.threadId);
+      // Its agent can no longer complete what it was doing in the project it left, or anything once
+      // the thread continues on another machine and only reads here.
       case "thread.archived":
-        return yield* todos.release(event.threadId);
       case "thread.metadata-updated":
-        // Its agent can no longer complete what it was doing in the project it left, or anything
-        // once the thread continues on another machine and only reads here.
-        return yield* todos.release(
-          event.threadId,
-          event.payload.handoff?.state === "departed" ? undefined : event.payload.projectId,
-        );
+        return yield* settle(threads, event.threadId);
     }
   },
   (effect, event) =>
@@ -144,6 +146,12 @@ const backoff = Schedule.exponential("5 seconds").pipe(
     Effect.succeed(Duration.min(duration, Duration.minutes(5))),
   ),
 );
+
+/**
+ * How many events before the last one are read again at start: the server may have stopped before
+ * it handled them. Each changes nothing that was done or changed since.
+ */
+const REPLAYED = 500;
 
 const unwrap = (stored: ApplicationStoredEvent): FollowedEvent =>
   "event" in stored ? stored.event : stored;
@@ -203,7 +211,9 @@ export const layer = Layer.effectDiscard(
         );
     yield* forkParked(
       Effect.suspend(() =>
-        handled === undefined ? events.latestApplicationSequence : Effect.succeed(handled),
+        handled === undefined
+          ? Effect.map(events.latestApplicationSequence, (latest) => Math.max(0, latest - REPLAYED))
+          : Effect.succeed(handled),
       ).pipe(
         Effect.flatMap((afterSequence) => {
           handled = afterSequence;
