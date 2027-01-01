@@ -15,6 +15,7 @@ import { collectModelMentionsOutsideCodeBlocks } from "@t3tools/client-runtime/c
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   collectComposerContextReferences,
+  composerContextReferencesToPlainText,
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
   sentTodoContexts,
@@ -617,7 +618,7 @@ function QueuedMessage(props: {
   const summaryText =
     attribution === "automation" || attribution === "agent"
       ? assistantCitationsToPlainText(
-          replaceComposerContextReferences(props.previewText, (reference) => reference.label),
+          composerContextReferencesToPlainText(props.previewText),
         ).trim()
       : "";
   const fold =

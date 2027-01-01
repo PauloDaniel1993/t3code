@@ -190,8 +190,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const threads: TodoThreadLinks.Threads<never> = {
       projectOf: () => Effect.succeed(own),
       atWork: () => Effect.succeed(false),
-      run: () => Effect.undefined,
-      sentTo: () => Effect.succeed([]),
+      isQueued: () => Effect.succeed(false),
     };
     for (const runId of [RunId.make("run:mcp-test"), ended]) {
       outlivesRun = runId === ended;
@@ -231,7 +230,6 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
         projectId: own,
         runId: RunId.make(`run:${text}`),
         todoIds: [shared.id],
-        writtenAt: now,
         at: now,
       });
       const finish = { todoId: shared.id, revision: todoRevision(text) };

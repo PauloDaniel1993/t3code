@@ -16,8 +16,8 @@ export const TODO_TEXT_MAX_CHARS = 2_000;
 
 /**
  * Every change sends the whole list, so both ends of it are held: with the text limit, the open
- * tasks of a full list come to about 400 KB. Only an added task or one reopened by hand counts
- * against it: a finished task that is sent again or rewound is open, however full the list is.
+ * tasks of a full list come to about 400 KB. Only an added or reopened task counts against
+ * it: one that a rewound turn had finished is open again, however full the list is.
  */
 export const TODO_OPEN_MAX = 200;
 
@@ -43,7 +43,7 @@ export const Todo = Schema.Struct({
   projectId: ProjectId,
   text: TodoText,
   status: TodoStatus,
-  /** The thread that last got this item in a message. */
+  /** The thread that is doing it or did it, or, for one in To do, has it in its queue. */
   threadId: Schema.optional(ThreadId),
   createdAt: IsoDateTime,
   completedAt: Schema.optional(IsoDateTime),

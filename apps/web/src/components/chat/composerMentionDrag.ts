@@ -28,6 +28,7 @@ const TodoDragPayload = Schema.fromJsonString(
 export const TODO_REFUSAL_MESSAGES = {
   "other-project": msg`This task belongs to another project.`,
   "other-thread": msg`Another thread is doing this task. Move it to To do first.`,
+  queued: msg`This task waits in another thread's queue. Remove that message first.`,
   question: msg`Answer the agent's question first. A task goes in a message.`,
 } satisfies Record<TodoRefusal, unknown>;
 

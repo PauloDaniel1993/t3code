@@ -29,11 +29,10 @@ const threadB = ThreadId.make("thread-b");
 /** What the follower finds when it asks about the threads. Each test starts empty. */
 const projects = new Map<ThreadId, ProjectId>();
 const working = new Set<ThreadId>();
-const runs = new Map<string, { status: string; startedAt: DateTime.Utc | null }>();
-const messages = new Map<string, ReturnType<typeof written>>();
+const queued = new Set<RunId>();
 
 const seed = Effect.gen(function* () {
-  for (const world of [projects, working, runs, messages]) world.clear();
+  for (const world of [projects, working, queued]) world.clear();
   projects.set(threadA, app).set(threadB, app);
   const sql = yield* SqlClient.SqlClient;
   // Tasks are only added to a project that is there.
@@ -52,9 +51,7 @@ const layer = () =>
 const threads = {
   projectOf: (threadId: ThreadId) => Effect.succeed(projects.get(threadId) ?? null),
   atWork: (threadId: ThreadId) => Effect.succeed(working.has(threadId)),
-  run: (_threadId: ThreadId, runId: RunId) => Effect.succeed(runs.get(runId)),
-  sentTo: (_threadId: ThreadId, runId: RunId) =>
-    Effect.succeed([...messages.values()].filter((message) => message.runId === runId)),
+  isQueued: (_threadId: ThreadId, runId: RunId) => Effect.succeed(queued.has(runId)),
 } as TodoThreadLinks.Threads<string>;
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
@@ -64,50 +61,44 @@ const chips = (todos: ReadonlyArray<Todo>) =>
   todos.map((todo) => formatComposerContextReference(todoContextRecord(todo))).join(" ");
 const runOf = (messageId: string) => RunId.make(`run of ${messageId}`);
 
-const written = (
-  id: string,
-  runId: RunId,
-  todos: ReadonlyArray<Todo>,
-  updatedAt: DateTime.Utc,
-  text = chips(todos),
-) => ({
-  id: MessageId.make(id),
-  runId,
+interface Sent {
+  /** Steered into this turn, in place of one of its own. */
+  readonly into?: RunId;
+  readonly text?: string;
+}
+const message = (id: string, todos: ReadonlyArray<Todo>, { into, text }: Sent = {}) => ({
+  messageId: MessageId.make(id),
+  runId: into ?? runOf(id),
   role: "user",
-  text,
+  text: text ?? chips(todos),
   context: { version: 1, records: todos.map(todoContextRecord) },
-  updatedAt,
 });
-/** Publishes a message, as it is or written anew, for a run that is in this state. */
-const publish = Effect.fnUntraced(function* (
+/** A message is written for its run, or edited while it waits. */
+const writes = Effect.fnUntraced(function* (
+  id: string,
   threadId: ThreadId,
-  message: ReturnType<typeof written>,
-  status: string,
-  asked = threads,
+  todos: ReadonlyArray<Todo>,
+  sent?: Sent,
 ) {
-  const occurredAt = yield* tick;
-  runs.set(message.runId, {
-    status,
-    startedAt: status === "running" || status === "completed" ? occurredAt : null,
-  });
-  messages.set(message.id, message);
-  yield* handle({ type: "message.updated", threadId, occurredAt, payload: message }, asked);
+  const payload = message(id, todos, sent);
+  yield* handle({ type: "message.updated", threadId, occurredAt: yield* tick, payload });
 });
-const send = Effect.fnUntraced(function* (
+/** Its agent has it, or is yet to read one steered into its turn. */
+const gets = Effect.fnUntraced(function* (
   id: string,
   threadId: ThreadId,
   todos: ReadonlyArray<Todo>,
   {
-    status = "starting",
-    runId = runOf(id),
-    text,
-  }: {
-    status?: string;
-    runId?: RunId;
-    text?: string;
-  } = {},
+    completedAt,
+    status = "completed",
+    ...sent
+  }: Sent & { completedAt?: DateTime.Utc; status?: string } = {},
+  asked = threads,
 ) {
-  yield* publish(threadId, written(id, runId, todos, yield* tick, text), status);
+  const occurredAt = yield* tick;
+  const item = { ...message(id, todos, sent), type: "user_message", threadId, status };
+  const payload = { ...item, completedAt: completedAt ?? occurredAt };
+  yield* handle({ type: "turn-item.updated", threadId, occurredAt, payload }, asked);
 });
 const runIs = Effect.fnUntraced(function* (
   runId: RunId,
@@ -116,22 +107,50 @@ const runIs = Effect.fnUntraced(function* (
   startedAt: DateTime.Utc | null = null,
 ) {
   const occurredAt = yield* tick;
-  runs.set(runId, { status, startedAt });
-  yield* handle({
-    type: "run.updated",
-    threadId,
-    occurredAt,
-    payload: { id: runId, status, startedAt },
-  });
+  if (status === "queued") queued.add(runId);
+  else queued.delete(runId);
+  const payload = { id: runId, status, startedAt };
+  yield* handle({ type: "run.updated", threadId, occurredAt, payload });
+});
+/** A message that starts a turn at once. */
+const send = Effect.fnUntraced(function* (
+  id: string,
+  threadId: ThreadId,
+  todos: ReadonlyArray<Todo>,
+  sent?: Sent,
+) {
+  yield* writes(id, threadId, todos, sent);
+  yield* runIs(sent?.into ?? runOf(id), threadId, "starting");
+  yield* gets(id, threadId, todos, sent);
+});
+/** A message that waits for the turn ahead. */
+const waits = Effect.fnUntraced(function* (
+  id: string,
+  threadId: ThreadId,
+  todos: ReadonlyArray<Todo>,
+  sent?: Sent,
+) {
+  yield* runIs(sent?.into ?? runOf(id), threadId, "queued");
+  yield* writes(id, threadId, todos, sent);
+});
+/** Its turn comes. */
+const begins = Effect.fnUntraced(function* (
+  id: string,
+  threadId: ThreadId,
+  todos: ReadonlyArray<Todo>,
+  sent?: Sent,
+) {
+  yield* runIs(sent?.into ?? runOf(id), threadId, "starting");
+  yield* gets(id, threadId, todos, sent);
 });
 
-/** Each item as "text:status", with its thread. */
+/** An item as "text:status", with its thread. */
+const described = ({ text, status, threadId }: Todo) =>
+  `${text}:${status}${threadId ? ` ${threadId}` : ""}`;
 const shown = Effect.gen(function* () {
   const todos = yield* ProjectTodos.ProjectTodos;
   const list = yield* todos.list({ projectId: app });
-  return list.todos
-    .map(({ text, status, threadId }) => `${text}:${status}${threadId ? ` ${threadId}` : ""}`)
-    .sort();
+  return list.todos.map(described).sort();
 });
 const shows = Effect.fnUntraced(function* (...wanted: ReadonlyArray<string>) {
   assert.deepStrictEqual(yield* shown, wanted);
@@ -207,10 +226,11 @@ it.effect("follows an item from message to completion", () =>
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
 
-    // The same message is published again while its turn runs; it must not reopen the item.
-    yield* publish(threadA, messages.get("m1")!, "running");
+    // Finished stays finished, whatever message still has it: the composer reopens one that the
+    // user sends again.
+    yield* send("m2", threadB, [todo]);
     yield* shows("a, and b:done thread-a");
-    // Sending a finished item again, from any thread, does.
+    yield* todos.update({ id: todo.id, status: "todo" });
     yield* send("m2", threadB, [todo]);
     yield* shows("a, and b:doing thread-b");
 
@@ -225,11 +245,13 @@ it.effect("follows an item from message to completion", () =>
       { type: "thread.archived" },
       { type: "thread.deleted" },
     ]) {
-      yield* send("before it goes", threadB, [todo]);
-      yield* shows("a, and b:doing thread-b");
-      yield* tick;
-      yield* handle({ ...event, threadId: threadB });
-      yield* shows("a, and b:todo");
+      for (const sent of [send, waits]) {
+        yield* sent("before it goes", threadB, [todo]);
+        yield* shows(`a, and b:${sent === send ? "doing" : "todo"} thread-b`);
+        yield* tick;
+        yield* handle({ ...event, threadId: threadB });
+        yield* shows("a, and b:todo");
+      }
     }
 
     // A chip that still holds older words is refused too, and so is an item the user took back
@@ -254,43 +276,86 @@ it.effect("puts an item in Doing when an agent gets its message, and not before"
     const a = yield* todos.add({ projectId: app, text: "a" });
     const b = yield* todos.add({ projectId: app, text: "b" });
 
-    // A message in the queue changes nothing, also when it is edited, or when a stop holds it.
-    const queued = runOf("waits");
-    yield* send("waits", threadA, [a], { status: "queued" });
-    yield* send("waits", threadA, [a, b], { status: "queued" });
-    yield* runIs(queued, threadA, "queued");
+    // While a message waits, its items are in To do with its thread, also as it is edited.
+    yield* waits("waits", threadA, [a, b]);
+    yield* shows("a:todo thread-a", "b:todo thread-a");
+    yield* writes("waits", threadA, [b]);
+    yield* shows("a:todo", "b:todo thread-a");
+    yield* writes("waits", threadA, []);
     yield* shows("a:todo", "b:todo");
-    // What was finished since the message was written stays so when its turn begins.
+    // What was finished meanwhile stays so when its turn begins.
+    yield* writes("waits", threadA, [a, b]);
     yield* todos.update({ id: a.id, status: "done" });
-    yield* runIs(queued, threadA, "preparing");
+    yield* begins("waits", threadA, [a, b]);
     yield* shows("a:done", "b:doing thread-a");
-    // That turn never starts: no agent read the message. A setup tried again reuses the run.
-    for (const ended of ["failed", "interrupted", "cancelled"]) {
-      yield* runIs(queued, threadA, ended);
-      yield* shows("a:done", "b:todo");
-      yield* runIs(queued, threadA, "starting");
+
+    // A turn that fails or is stopped before it starts keeps its item: its message is still
+    // there, and a setup that is tried again continues it.
+    for (const status of ["failed", "preparing", "starting", "interrupted"]) {
+      yield* runIs(runOf("waits"), threadA, status);
       yield* shows("a:done", "b:doing thread-a");
     }
-    // A steer that restarts a turn says "starting" too. The turn had its items from its start, so
-    // one the user took from it stays in To do.
+    // One the user takes from it stays in To do, whatever its turn goes on to do.
+    const before = yield* tick;
+    yield* tick;
     yield* todos.update({ id: b.id, status: "todo" });
-    yield* runIs(queued, threadA, "starting", yield* tick);
+    yield* runIs(runOf("waits"), threadA, "starting");
+    yield* gets("waits", threadA, [b], { completedAt: before });
     yield* shows("a:done", "b:todo");
 
-    // "Send now" cancels the message's own run and hands the message to the running turn. Written
-    // after the item was finished, it asks for it again, and so does an edit of a waiting one.
-    yield* send("sent now", threadA, [a], { status: "queued" });
-    yield* runIs(runOf("sent now"), threadA, "cancelled");
+    // A waiting message that is withdrawn gives its items back.
+    for (const status of ["cancelled", "rolled_back"]) {
+      yield* waits("withdrawn", threadA, [b]);
+      yield* runIs(runOf("withdrawn"), threadA, status);
+      yield* shows("a:done", "b:todo");
+    }
+    // An edit made one a command. Its records stay, but its text no longer links the item, so no
+    // agent is told to do it.
+    yield* waits("command", threadA, [b]);
+    yield* writes("command", threadA, [b], { text: "/compact" });
+    yield* begins("command", threadA, [b], { text: "/compact" });
     yield* shows("a:done", "b:todo");
-    yield* send("sent now", threadA, [a], { status: "running", runId: queued });
-    yield* shows("a:doing thread-a", "b:todo");
+  }).pipe(Effect.provide(layer())),
+);
 
-    // An edit made the message a command. Its records stay, but its text no longer links the
-    // item, so no agent is told to do it.
-    yield* send("command", threadA, [b], { text: "/compact" });
-    // Nor is one told by a message that was withdrawn before the follower heard of it.
-    yield* send("withdrawn", threadA, [b], { status: "cancelled" });
-    yield* shows("a:doing thread-a", "b:todo");
+it.effect("leaves an item where it is until an agent has read the steer it came with", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const todo = yield* todos.add({ projectId: app, text: "a" });
+    const turn = { into: runOf("running") };
+    const steer = Effect.fnUntraced(function* (status: string) {
+      yield* writes("steer", threadA, [todo], turn);
+      yield* gets("steer", threadA, [todo], { ...turn, status });
+    });
+
+    // Stop drops one that was not read.
+    yield* steer("pending");
+    yield* gets("steer", threadA, [todo], { ...turn, status: "cancelled" });
+    yield* shows("a:todo");
+    yield* steer("pending");
+    yield* gets("steer", threadA, [todo], turn);
+    yield* shows("a:doing thread-a");
+
+    // One left unread when its turn ends waits for a turn of its own. Withdrawn there, or rewound
+    // after that turn, it leaves nothing behind in Doing.
+    yield* todos.update({ id: todo.id, status: "todo" });
+    const own = { into: runOf("follow-up") };
+    for (const last of ["cancelled", "rolled_back"]) {
+      yield* steer("pending");
+      yield* waits("steer", threadA, [todo], own);
+      yield* shows("a:todo thread-a");
+      if (last === "rolled_back") yield* begins("steer", threadA, [todo], own);
+      yield* runIs(own.into, threadA, last);
+      yield* shows("a:todo");
+    }
+
+    // One sent while its turn was still starting arrives with it. Ticked meanwhile, it stays so.
+    yield* waits("joins", threadA, [todo]);
+    yield* todos.update({ id: todo.id, status: "done" });
+    yield* runIs(runOf("joins"), threadA, "cancelled");
+    yield* writes("joins", threadA, [todo], turn);
+    yield* gets("joins", threadA, [todo], turn);
+    yield* shows("a:done");
   }).pipe(Effect.provide(layer())),
 );
 
@@ -305,7 +370,7 @@ it.effect("undoes what a rewound turn did", () =>
 
     // What the turn was sent goes back to To do, finished or not, and steered into it or not.
     yield* send("first", threadA, [a]);
-    yield* send("steered", threadA, [b], { status: "running", runId: first });
+    yield* gets("steered", threadA, [b], { into: first });
     yield* completes(a, threadA, first);
     yield* shows("a:done thread-a", "b:doing thread-a");
     yield* rewind(first);
@@ -337,6 +402,13 @@ it.effect("undoes what a rewound turn did", () =>
     yield* shows("a:done thread-b", "b:done thread-a");
     yield* rewind(second, threadB);
     yield* shows("a:doing thread-a", "b:done thread-a");
+    // Not to one that only had it in its queue.
+    yield* todos.update({ id: a.id, status: "todo" });
+    yield* waits("queued", threadA, [a]);
+    yield* completes(a, threadB, second);
+    yield* rewind(second, threadB);
+    yield* shows("a:todo", "b:done thread-a");
+    yield* send("first", threadA, [a]);
     // Not if that one moved to another project since, where its agent cannot complete it.
     yield* completes(a, threadB, second, threadA);
     projects.set(threadA, game);
@@ -349,33 +421,45 @@ it.effect("gives an item to another thread only when its own has stopped", () =>
   Effect.gen(function* () {
     const todos = yield* ProjectTodos.ProjectTodos;
     const todo = yield* todos.add({ projectId: app, text: "a" });
-    const waiting = runOf("waits");
-    yield* send("waits", threadA, [todo], { status: "queued" });
+    yield* waits("waits", threadA, [todo]);
+    // The turn ahead is still going, so another message that waits does not take it over.
+    working.add(threadA);
+    yield* waits("later", threadB, [todo]);
+    yield* shows("a:todo thread-a");
+    // Whichever agent gets it first has it.
     yield* send("to b", threadB, [todo]);
-
-    // It stays with a thread at work, and with a stopped one until another agent gets it.
     working.add(threadB);
-    yield* runIs(waiting, threadA, "starting");
+    yield* begins("waits", threadA, [todo]);
     yield* shows("a:doing thread-b");
-    working.delete(threadB);
-    yield* send("waits", threadA, [todo], { status: "queued" });
+
+    // It stays with a stopped thread until another agent gets it.
+    working.clear();
+    yield* waits("again", threadA, [todo]);
     yield* shows("a:doing thread-b");
-    yield* runIs(waiting, threadA, "starting");
+    yield* begins("again", threadA, [todo]);
     yield* shows("a:doing thread-a");
-    // The same for a message sent at once, and for one sent into a running turn.
-    yield* send("at once", threadB, [todo]);
+    // The same for one that is read by a running turn.
+    yield* gets("steered", threadB, [todo], { into: runOf("to b") });
     yield* shows("a:doing thread-b");
-    yield* send("steered", threadA, [todo], { status: "running", runId: waiting });
-    yield* shows("a:doing thread-a");
-    // Also when that turn has ended before the follower hears of it.
-    yield* publish(threadB, written("quick", runOf("quick"), [todo], yield* tick), "completed");
-    yield* shows("a:doing thread-b");
+    // A stopped queue does not keep one either.
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* waits("held", threadA, [todo]);
+    yield* waits("moves on", threadB, [todo]);
+    yield* shows("a:todo thread-b");
+    yield* begins("moves on", threadB, [todo]);
 
     // At start, a thread that is still there keeps its items; one that is gone gives them back.
-    yield* TodoThreadLinks.releaseGone(threads);
+    yield* TodoThreadLinks.catchUp(threads);
     yield* shows("a:doing thread-b");
     projects.delete(threadB);
-    yield* TodoThreadLinks.releaseGone(threads);
+    yield* TodoThreadLinks.catchUp(threads);
+    yield* shows("a:todo");
+    // So does a message that left its queue unseen.
+    yield* waits("unseen", threadA, [todo]);
+    yield* TodoThreadLinks.catchUp(threads);
+    yield* shows("a:todo thread-a");
+    queued.clear();
+    yield* TodoThreadLinks.catchUp(threads);
     yield* shows("a:todo");
 
     // An event is tried again when reading fails, and given up on without stopping the next.
@@ -390,10 +474,7 @@ it.effect("gives an item to another thread only when its own has stopped", () =>
     ] as const) {
       reads = 0;
       yield* todos.update({ id: todo.id, status: "todo" });
-      const message = written("busy", runOf("busy"), [todo], yield* tick);
-      const trying = yield* publish(threadA, message, "starting", busy(fails)).pipe(
-        Effect.forkChild,
-      );
+      const trying = yield* gets("busy", threadA, [todo], {}, busy(fails)).pipe(Effect.forkChild);
       yield* TestClock.adjust("10 seconds");
       yield* TestClock.adjust("10 seconds");
       yield* Fiber.join(trying);
@@ -407,37 +488,33 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const todos = yield* ProjectTodos.ProjectTodos;
     const until = (...wanted: ReadonlyArray<string>) =>
       todos.subscribeList({ projectId: app }).pipe(
-        Stream.map((list) => list.todos.map((todo) => `${todo.text}:${todo.status}`).sort()),
+        Stream.map((list) => list.todos.map(described).sort()),
         Stream.filter((seen) => seen.join() === wanted.join()),
         Stream.take(1),
         Stream.runDrain,
       );
     const orphan = yield* todos.add({ projectId: app, text: "orphan" });
     const sent = yield* todos.add({ projectId: app, text: "sent" });
-    const waits = yield* todos.add({ projectId: app, text: "waits" });
+    const waiting = yield* todos.add({ projectId: app, text: "waits" });
     // Left in Doing by a thread that went away while the server was down.
     yield* send("before the restart", threadB, [orphan]);
     yield* shows("orphan:doing thread-b", "sent:todo", "waits:todo");
 
     const at = yield* tick;
-    const message = (id: string, runId: string, todo: Todo) => ({
-      type: "message.updated",
+    const event = (type: string, payload: object) => ({
+      type,
       threadId: threadA,
       occurredAt: at,
-      payload: written(id, RunId.make(runId), [todo], at),
+      payload: { ...payload, threadId: threadA, completedAt: at },
     });
-    const run = (id: string, status: string) => ({
-      type: "run.updated",
-      threadId: threadA,
-      occurredAt: at,
-      payload: { id, status, startedAt: null },
-    });
+    const item = (id: string, todo: Todo, status: string) =>
+      event("turn-item.updated", { ...message(id, [todo]), type: "user_message", status });
     const log = [
-      { sequence: 5, event: { type: "message.updated", payload: { role: "assistant" } } },
-      { sequence: 6, event: message("m1", "run-1", sent) },
-      { sequence: 7, event: message("m2", "run-2", waits) },
-      { sequence: 8, event: run("run-3", "starting") },
-      { sequence: 9, event: { type: "thread.archived", threadId: threadA } },
+      { sequence: 5, event: event("message.updated", { role: "assistant", runId: runOf("m1") }) },
+      { sequence: 6, event: item("m1", sent, "completed") },
+      { sequence: 7, event: event("message.updated", message("m2", [waiting])) },
+      { sequence: 8, event: item("m3", orphan, "pending") },
+      { sequence: 9, event: event("thread.archived", {}) },
     ];
     const asked: Array<number | undefined> = [];
     const broke = yield* Deferred.make<void>();
@@ -447,21 +524,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
         Effect.succeed(
           threadId === threadA ? { projectId: app, archivedAt: null, deletedAt: null } : null,
         ),
-      // The first message's turn runs, the second's waits, and the third's begins.
-      getThreadRecords: (
-        _threadId: ThreadId,
-        _kinds: unknown,
-        only: { runIds?: ReadonlyArray<string>; messageRunIds?: ReadonlyArray<string> },
-      ) =>
-        Effect.succeed({
-          runs: [
-            { id: "run-1", status: "running", startedAt: at },
-            { id: "run-2", status: "queued", startedAt: null },
-          ].filter((run) => only.runIds?.includes(run.id)),
-          messages: [message("m3", "run-3", orphan).payload].filter((sent) =>
-            only.messageRunIds?.includes(sent.runId),
-          ),
-        }),
+      getThreadRecords: () => Effect.succeed({ runs: [{ id: runOf("m2"), status: "queued" }] }),
     };
     const store = {
       latestApplicationSequence: Effect.succeed(4),
@@ -502,11 +565,13 @@ it.effect("follows the stored events, and comes back after the last one it handl
     );
 
     yield* Deferred.await(broke);
-    yield* until("orphan:todo", "sent:doing", "waits:todo");
+    yield* until("orphan:todo", "sent:doing thread-a", "waits:todo");
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    yield* until("orphan:doing", "sent:doing", "waits:todo").pipe(Effect.timeout("10 seconds"));
+    yield* until("orphan:todo", "sent:doing thread-a", "waits:todo thread-a").pipe(
+      Effect.timeout("10 seconds"),
+    );
     yield* Deferred.succeed(archive, undefined);
     yield* until("orphan:todo", "sent:todo", "waits:todo");
     // The second connection starts after the last event the first one handled.
@@ -586,29 +651,23 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.strictEqual(full.reason, "full");
     const stillDone = yield* todos.update({ id: finished.id, status: "todo" }).pipe(Effect.flip);
     assert.strictEqual(stillDone.reason, "full");
-    // One that is sent again is being done, however full the list is.
-    yield* send("over", threadA, [finished]);
+    const [listed, sent] = [open[0]!, open[1]!];
+    yield* send("over", threadA, [sent]);
     const statusOf = (id: Todo["id"]) =>
       todos.find(app, id).pipe(Effect.map((found) => found?.status));
-    assert.strictEqual(yield* statusOf(finished.id), "doing");
-    // So is what a rewound turn completed, held by its message or not, though the places it freed
+    // What a rewound turn completed is open again, though the places it freed
     // are taken: nobody's work stands behind it any more.
-    const listed = open[0]!;
     const agent = { threadId: threadA, projectId: app, runId: RunId.make("run-full") };
-    for (const { id, text } of [finished, listed])
-      yield* todos.complete(id, agent, todoRevision(text));
-    const taker = yield* todos.add({ projectId: app, text: "Takes the place" });
+    for (const { id, text } of [sent, listed]) yield* todos.complete(id, agent, todoRevision(text));
+    const takers = yield* Effect.forEach(["Takes the place", "Takes the other"], (text) =>
+      todos.add({ projectId: app, text }),
+    );
     yield* runIs(agent.runId, threadA, "rolled_back");
     assert.deepStrictEqual(
-      [yield* statusOf(finished.id), yield* statusOf(listed.id)],
+      [yield* statusOf(sent.id), yield* statusOf(listed.id)],
       ["doing", "todo"],
     );
-    yield* todos.complete(finished.id, agent, todoRevision(finished.text));
-    yield* runIs(agent.runId, threadA, "rolled_back");
-    yield* runIs(runOf("over"), threadA, "rolled_back");
-    assert.strictEqual(yield* statusOf(finished.id), "todo");
-    yield* todos.delete(taker.id);
-    yield* todos.update({ id: finished.id, status: "done" });
+    yield* Effect.forEach(takers, ({ id }) => todos.delete(id));
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);
     assert.lengthOf(openOnly.todos, 200);

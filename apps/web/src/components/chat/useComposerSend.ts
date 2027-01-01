@@ -2,6 +2,7 @@ import * as Equal from "effect/Equal";
 import { recoverFailedSendDraft, removeFailedOptimisticMessage } from "./failedSendRecovery";
 import { type M, useMessages, msg } from "gt-react";
 import {
+  finishedTodos,
   liveTodos,
   sentTodosInput,
   type UnsendableTodo,
@@ -16,6 +17,7 @@ import {
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
+import { useTodoCommands } from "./useTodoCommands";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -431,6 +433,7 @@ export function useComposerSend(input: ComposerSendInput) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   } = input;
+  const { move: moveTodo } = useTodoCommands(environmentId);
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
@@ -716,7 +719,10 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
-    /** False at once for a message without a task, which most are. */
+    /**
+     * False at once for a message without a task, which most are. A finished task that is sent
+     * again is back in To do before its message goes.
+     */
     const warnUnsendableTask = (
       text: string,
       records: ReadonlyArray<ComposerContextRecord>,
@@ -738,8 +744,17 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         return true;
       }
+      const reopen = async (finished: ReturnType<typeof finishedTodos>) => {
+        for (const todo of finished) {
+          if (!(await moveTodo(todo, "todo"))) return true;
+        }
+        return false;
+      };
       const warn = (refused: UnsendableTodo | null) => {
-        if (refused === null) return false;
+        if (refused === null) {
+          const finished = finishedTodos(sent, live.read());
+          return finished.length > 0 && reopen(finished);
+        }
         const title =
           refused.text.length > 80 ? `${sliceCodeUnits(refused.text, 80)}…` : refused.text;
         const [heading, description] =
@@ -759,14 +774,18 @@ export function useComposerSend(input: ComposerSendInput) {
                     msg`The list did not answer for "${{ title }}". Send again, or remove the task to send without it.`,
                   ]
                 : refused.holder === activeThread?.id
-                  ? // Only a side chat is refused a task its own thread is doing.
+                  ? // Only a side chat is refused a task its own thread has.
                     [
                       msg("Attached task stays with this thread"),
-                      msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+                      refused.reason === "queued"
+                        ? msg`"${{ title }}" waits in this thread's queue. Remove it to start the side chat.`
+                        : msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
                     ]
                   : [
                       msg("Attached task is with another thread"),
-                      msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
+                      refused.reason === "queued"
+                        ? msg`"${{ title }}" waits in another thread's queue. Remove it to send, or remove that message first.`
+                        : msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
                     ];
         toastManager.add(
           stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),
@@ -778,10 +797,11 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: sentTodosInput(activeProject.id, sent),
       });
+      const live = liveTodos(appAtomRegistry, tasks);
       const refused = unsendableTodo(
         sent,
         activeThread?.id ?? null,
-        liveTodos(appAtomRegistry, tasks),
+        live,
         threadKeepsTodos(environmentId),
         { sentTo: sentTo.get(trimMessageText(text)), sideChat },
       );

@@ -31,7 +31,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import type { Todo, TodoListResult } from "@t3tools/contracts/todo";
+import { type Todo, TodoError, type TodoListResult } from "@t3tools/contracts/todo";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -1093,15 +1093,31 @@ it("holds a message until its attached task is checked against the list as it is
   await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
-  const reworded = { ...todo, text: "Fix the export and the import" };
+  const reworded = { ...todo, text: "Fix the export and the import", status: "done" as const };
   answers[1]!.resolve({ todos: [reworded, second], completedCount: 0 });
   await expect.element(page.getByText("Attached task was reworded")).toBeVisible();
   expect(sends()).toEqual([]);
 
-  // The chip took the new words, so the message goes with them.
+  // The chip took the new words, so the message goes with them. That task is finished: it opens
+  // again before the message goes, and the message stays if the list has no room for it.
   await expect.element(editor).toHaveTextContent("Fix the export and the import Fix the import");
+  const reopens: unknown[] = [];
+  let full = true;
+  using _update = answerRpc(WS_METHODS.todosUpdate, (input) => {
+    reopens.push(input);
+    expect(sends()).toEqual([]);
+    return full
+      ? Effect.fail(new TodoError({ message: "No room.", reason: "full" }))
+      : Effect.succeed({ ...reworded, status: "todo" });
+  });
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText(/already has 200 open tasks/)).toBeVisible();
+  expect(sends()).toEqual([]);
+  full = false;
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(sends()).toHaveLength(1));
+  const reopen = { id: todo.id, replaces: reworded.text, status: "todo" };
+  expect(reopens).toEqual([reopen, reopen]);
   expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));
 });
 

@@ -378,6 +378,12 @@ export function replaceComposerContextReferences(
   return result + text.slice(cursor);
 }
 
+/** A message's text for a preview with no chips. A task's label is a sentence, so it is quoted. */
+export const composerContextReferencesToPlainText = (text: string): string =>
+  replaceComposerContextReferences(text, ({ kind, label }) =>
+    kind === "todo" ? `“${label}”` : label,
+  );
+
 const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
 

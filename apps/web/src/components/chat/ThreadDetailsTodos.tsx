@@ -10,19 +10,8 @@ import {
 } from "@t3tools/client-runtime/project-todos";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  type Todo,
-  TODO_OPEN_MAX,
-  TODO_TEXT_MAX_CHARS,
-  TodoError,
-  type TodoStatus,
-  type TodoUpdateInput,
-} from "@t3tools/contracts/todo";
+import { type Todo, TODO_TEXT_MAX_CHARS, type TodoStatus } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import { Link } from "@tanstack/react-router";
@@ -63,7 +52,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -71,6 +59,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { useTodoCommands } from "./useTodoCommands";
 import {
   COMPOSER_TODO_DRAG_TYPE,
   encodeTodoDragPayload,
@@ -99,7 +88,6 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
   done: false,
 };
 
-const isTodoError = Schema.is(TodoError);
 const NO_TODOS = { todos: [], completedCount: 0 };
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
@@ -107,59 +95,6 @@ const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>
   shell?.modelSelection.model ?? null;
-
-function useTodoCommands(environmentId: EnvironmentId) {
-  const gt = useGT();
-  const m = useMessages();
-  const options = { reportFailure: false } as const;
-  const add = useAtomCommand(serverEnvironment.addTodo, options);
-  const update = useAtomCommand(serverEnvironment.updateTodo, options);
-  const remove = useAtomCommand(serverEnvironment.deleteTodo, options);
-  /** `reworded` tells what to do when the task has newer words than the change was made from. */
-  const succeeded = (
-    result: Awaited<ReturnType<typeof add | typeof update | typeof remove>>,
-    reworded = "",
-  ) => {
-    if (result._tag === "Success") return true;
-    if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      const refusals = {
-        reworded,
-        full: gt`This project already has ${{ count: TODO_OPEN_MAX }} open tasks. Finish or delete one first.`,
-        missing: gt`This task no longer exists.`,
-        "no-project": gt`This project no longer exists.`,
-      };
-      toastManager.add({
-        type: "error",
-        title: gt`Could not update the task list`,
-        description:
-          (isTodoError(error) && error.reason && refusals[error.reason]) ||
-          (thrownErrorMessage(error, m) ?? String(error)),
-      });
-    }
-    return false;
-  };
-  return {
-    add: async (projectId: ProjectId, text: string) =>
-      succeeded(await add({ environmentId, input: { projectId, text } })),
-    update: async (id: Todo["id"], change: Omit<TodoUpdateInput, "id">) =>
-      succeeded(
-        await update({ environmentId, input: { id, ...change } }),
-        gt`This task was reworded since your edit began. Copy your words, then cancel the edit to see the new ones.`,
-      ),
-    // These two act on the words on screen, which another device may have changed.
-    move: async ({ id, text }: Todo, status: "todo" | "done") =>
-      succeeded(
-        await update({ environmentId, input: { id, replaces: text, status } }),
-        gt`This task was reworded in the meantime. Read its new words, then try again.`,
-      ),
-    remove: async ({ id, text }: Todo) =>
-      succeeded(
-        await remove({ environmentId, input: { id, text } }),
-        gt`This task was reworded in the meantime. Read its new words, then try again.`,
-      ),
-  };
-}
 
 /** A task's text with the mic, for adding and for editing. Enter saves; Shift+Enter breaks the line. */
 function TodoField(props: {
@@ -294,8 +229,7 @@ function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   current: boolean;
-  /** The thread is doing the task: say so even without its title. */
-  holds: boolean;
+  status: TodoStatus;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props;
@@ -310,12 +244,20 @@ function TodoThreadLink(props: {
   );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
+  // Said even without the thread's title, unless it only finished the task.
+  const holds = props.status !== "done";
   // The thread keeps a task it was sent until the task is completed or given back, so Doing
   // alone does not say that its agent is at work now.
-  const note = props.holds && idle ? <span className="shrink-0">· {gt`Idle`}</span> : null;
+  const state =
+    props.status === "todo"
+      ? gt({ context: "agent status" })`Queued`
+      : props.status === "doing" && idle
+        ? gt`Idle`
+        : null;
+  const note = state ? <span className="shrink-0">· {state}</span> : null;
   if (props.current || !title) {
     // Without a title it is an older settled thread this client has not loaded.
-    return props.current || props.holds ? (
+    return props.current || holds ? (
       <span className={className}>
         {icon}
         {props.current ? gt`In this thread` : gt`Another thread`}
@@ -597,7 +539,7 @@ function TodoRow(props: {
             environmentId={props.environmentId}
             threadId={todo.threadId}
             current={todo.threadId === props.threadId}
-            holds={todo.status === "doing"}
+            status={todo.status}
           />
         ) : null}
       </div>

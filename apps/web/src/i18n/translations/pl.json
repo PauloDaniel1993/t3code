@@ -5045,6 +5045,7 @@
   "ceb38970ff933095": "Nie udało się zabezpieczyć wszystkich kluczy. Spróbuj ponownie.",
   "6060849965dcb865": "To zadanie należy do innego projektu.",
   "ac4f79430d51d8f6": "Inny wątek pracuje nad tym zadaniem. Najpierw przenieś je do Do zrobienia.",
+  "03c3452a9f031665": "To zadanie czeka w kolejce innego wątku. Najpierw usuń tamtą wiadomość.",
   "ff08e6fbc1cc225c": "Najpierw odpowiedz na pytanie agenta. Zadanie dodaje się do wiadomości.",
   "e09777ac514010b6": "Wczytywanie kontekstu wątku…",
   "479375e8d537cea3": [
@@ -6416,8 +6417,10 @@
   "6acac9b9bf7f3aa7": "Nie udało się sprawdzić załączonego zadania",
   "a6616fdf9074f2ca": ["Lista nie odpowiedziała w sprawie „", ["title"], "”. Wyślij ponownie albo usuń zadanie, aby wysłać bez niego."],
   "7a6e08f988e20b35": "Załączone zadanie zostaje w tym wątku",
+  "0c2aace747e320c2": ["„", ["title"], "” czeka w kolejce tego wątku. Usuń je, aby rozpocząć czat boczny."],
   "0dedb573c3eb1146": ["Ten wątek pracuje nad „", ["title"], "”. Usuń je, aby rozpocząć czat boczny."],
   "43f653d9c65f476e": "Załączone zadanie jest w innym wątku",
+  "2b7ec6fd8366b8d5": ["„", ["title"], "” czeka w kolejce innego wątku. Usuń je, aby wysłać, albo najpierw usuń tamtą wiadomość."],
   "a382c57d63abee7e": ["Inny wątek pracuje nad „", ["title"], "”. Usuń je, aby wysłać, albo najpierw przenieś je do Do zrobienia."],
   "ea46833a09cc8dd7": "Usuń załączniki i kontekst, a potem wyślij ponownie.",
   "d55b31cfbd775004": "Nie udało się rozpocząć czatu bocznego.",

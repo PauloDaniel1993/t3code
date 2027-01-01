@@ -7,6 +7,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  finishedTodos,
   keepsTodos,
   liveTodos,
   sentTodosInput,
@@ -39,6 +40,13 @@ it("refuses a task from another project, held by another thread, or in an answer
   // A thread that has stopped gives it to the next message that carries it.
   const taken = task("a", "doing", ThreadId.make("thread-b"));
   expect(todoRefusal(taken, target, (id) => id !== taken.threadId)).toBeNull();
+  // So does one that only has it in its queue. Its own thread may add it to another message.
+  const waiting = task("a", "todo", taken.threadId);
+  expect(todoRefusal(waiting, target, keeps)).toBe("queued");
+  expect(todoRefusal(waiting, target, () => false)).toBeNull();
+  expect(todoRefusal(task("a", "todo", here), target, keeps)).toBeNull();
+  // The thread that finished it has no more say.
+  expect(todoRefusal(task("a", "done", taken.threadId), target, keeps)).toBeNull();
   expect(todoRefusal(task("a", "todo"), { ...target, projectId: null }, keeps)).toBe(
     "other-project",
   );
@@ -66,6 +74,7 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   const mine = task("a", "doing", here);
   const taken = task("b", "doing", ThreadId.make("thread-b"));
   const old = task("c", "done");
+  const waits = task("d", "todo", taken.threadId);
   const chip = (todo: Todo) => ({ todoId: todo.id, text: todo.text });
   // The message's tasks as they are now: one that is not among them is gone.
   const known = (...todos: Todo[]) => ({
@@ -79,6 +88,11 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   });
   expect(unsendableTodo([chip(taken)], here, known(taken), () => false)).toBeNull();
   expect(unsendableTodo([chip(mine)], here, known(mine), keeps)).toBeNull();
+  expect(unsendableTodo([chip(waits)], here, known(waits), keeps)).toEqual({
+    reason: "queued",
+    text: "d",
+    holder: taken.threadId,
+  });
   // A side chat cannot take what the thread it left is doing, though that one stopped to ask.
   const idle = () => false;
   const sideChat = { sideChat: true };
@@ -97,8 +111,9 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   expect(unsendableTodo([chip(mine)], null, known(mine), keeps, { sentTo })).toMatchObject({
     holder: here,
   });
-  // A finished task may be sent again, however many were finished after it.
+  // A finished task may be sent again, however many were finished after it. It opens again first.
   expect(unsendableTodo([chip(old)], here, known(old), keeps)).toBeNull();
+  expect(finishedTodos([chip(mine), chip(old)], known(mine, old).read())).toEqual([old]);
   const gone = chip(task("gone", "todo"));
   expect(unsendableTodo([chip(old), gone], here, known(old), keeps)).toEqual({
     reason: "deleted",

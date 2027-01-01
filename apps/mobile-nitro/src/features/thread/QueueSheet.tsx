@@ -25,7 +25,7 @@ import type {
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
   isAttachmentOnlyBootstrapPrompt,
-  replaceComposerContextReferences,
+  composerContextReferencesToPlainText,
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import {
@@ -104,9 +104,7 @@ function queuedDisplayText(text: string): string {
   return isAttachmentOnlyBootstrapPrompt(text)
     ? ""
     : assistantCitationsToPlainText(
-        composerFileLinksToPlainText(
-          replaceComposerContextReferences(text, (reference) => reference.label),
-        ),
+        composerFileLinksToPlainText(composerContextReferencesToPlainText(text)),
       ).trim();
 }
 

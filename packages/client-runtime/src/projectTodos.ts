@@ -16,7 +16,7 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
 
-export type TodoRefusal = "other-project" | "other-thread" | "question";
+export type TodoRefusal = "other-project" | "other-thread" | "queued" | "question";
 
 /**
  * Whether a thread keeps the tasks it is doing: one that stopped gives them to the next message
@@ -30,7 +30,7 @@ export const keepsTodos = (
 
 /**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
- * is at work on it and has to give it back first, or the composer holds an answer to an agent's
+ * is at work with it or has it in its queue, or the composer holds an answer to an agent's
  * question, which carries no tasks.
  */
 export function todoRefusal(
@@ -43,8 +43,10 @@ export function todoRefusal(
   keeps: (threadId: ThreadId) => boolean,
 ): TodoRefusal | null {
   if (todo.projectId !== target.projectId) return "other-project";
-  const holder = todo.status === "doing" ? todo.threadId : undefined;
-  if (holder !== undefined && holder !== target.threadId && keeps(holder)) return "other-thread";
+  const holder = todo.status === "done" ? undefined : todo.threadId;
+  if (holder !== undefined && holder !== target.threadId && keeps(holder)) {
+    return todo.status === "doing" ? "other-thread" : "queued";
+  }
   return target.answeringQuestion ? "question" : null;
 }
 
@@ -59,10 +61,10 @@ export const sentTodosInput = (
 ): TodoListInput => ({ projectId, todoIds: sentTodoIds(sent) });
 
 export interface UnsendableTodo {
-  readonly reason: "other-thread" | "deleted" | "reworded" | "unchecked";
+  readonly reason: "other-thread" | "queued" | "deleted" | "reworded" | "unchecked";
   /** The task's words as they are now, or as they were sent for one that is gone or unread. */
   readonly text: string;
-  /** The thread that is doing it. */
+  /** The thread that is doing it or has it in its queue. */
   readonly holder?: ThreadId;
 }
 
@@ -91,19 +93,18 @@ export function unsendableTodo(
       const todo = list.todos.find((candidate) => candidate.id === record.todoId);
       if (todo === undefined) return { reason: "deleted", text: record.text };
       const holder = todo.threadId;
-      if (
-        todoRefusal(
-          todo,
-          {
-            projectId: todo.projectId,
-            threadId: sideChat ? null : threadId,
-            answeringQuestion: false,
-          },
-          (id) => id === threadId || (!sentTo.has(id) && keeps(id)),
-        ) !== null
-      ) {
+      const refusal = todoRefusal(
+        todo,
+        {
+          projectId: todo.projectId,
+          threadId: sideChat ? null : threadId,
+          answeringQuestion: false,
+        },
+        (id) => id === threadId || (!sentTo.has(id) && keeps(id)),
+      );
+      if (refusal !== null) {
         return {
-          reason: "other-thread",
+          reason: refusal === "queued" ? "queued" : "other-thread",
           text: todo.text,
           ...(holder === undefined ? {} : { holder }),
         };
@@ -117,6 +118,15 @@ export function unsendableTodo(
   const now = tasks.read();
   return now === null ? tasks.wait().then(judge) : judge(now);
 }
+
+/** Those of a message's tasks that are finished: sending one again asks for it again. */
+export const finishedTodos = (
+  sent: ReadonlyArray<{ readonly todoId: Todo["id"] }>,
+  list: TodoListResult | null,
+) =>
+  (list?.todos ?? []).filter(
+    (todo) => todo.status === "done" && sent.some(({ todoId }) => todoId === todo.id),
+  );
 
 /**
  * A message's tasks as they are now, for `unsendableTodo`, from the subscription its draft

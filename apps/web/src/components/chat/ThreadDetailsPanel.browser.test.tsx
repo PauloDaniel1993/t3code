@@ -1016,6 +1016,7 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
   const listed = Atom.make(true);
+  const status = Atom.make<"todo" | "doing">("doing");
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
     Atom.make((get) =>
       get(listed)
@@ -1031,14 +1032,14 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const threadList = Atom.make("live");
   using _list = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(threadList as never);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockReturnValue(
-    Atom.make(
+    Atom.make((get) =>
       AsyncResult.success({
         todos: [
           {
             id: TodoId.make("todo:1"),
             projectId,
             text: "Fix the sidebar",
-            status: "doing" as const,
+            status: get(status),
             threadId: threadRef.threadId,
             createdAt: "2026-12-31T00:00:00.000Z",
           },
@@ -1102,6 +1103,15 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await choose("Add to message");
   expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Unable to add to chat" }));
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
+  // So does one that only has it in its queue, which its row in To do names.
+  appAtomRegistry.set(status, "todo");
+  await expect.element(page.getByText("· Queued")).toBeVisible();
+  await choose("Add to message");
+  expect(toast).toHaveBeenLastCalledWith(
+    expect.objectContaining({ description: expect.stringContaining("another thread's queue") }),
+  );
+  expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
+  appAtomRegistry.set(status, "doing");
   appAtomRegistry.set(running, false);
   await choose("Add to message");
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts).toMatchObject([

@@ -7,10 +7,10 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
 import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
@@ -24,15 +24,14 @@ import * as ProjectTodos from "./ProjectTodos.ts";
 
 export type FollowedEvent = OrchestrationV2DomainEvent | ApplicationProjectEvent;
 
-const ENDED: ReadonlySet<string> = new Set(["completed", "cancelled", "failed", "interrupted"]);
-
-type RunState = Pick<OrchestrationV2Run, "status" | "startedAt">;
-/** Not a steer that restarts a turn: its messages had their items from the turn's start. */
-const begins = ({ status, startedAt }: RunState) =>
-  startedAt === null && (status === "preparing" || status === "starting");
-/** Its messages are taken back from its agent, or no agent ever read them. */
-const undone = ({ status, startedAt }: RunState) =>
-  status === "rolled_back" || (startedAt === null && ENDED.has(status));
+/** An item of the conversation that says an agent received a user's message. */
+type Received = Extract<OrchestrationV2TurnItem, { type: "user_message" }> & { runId: RunId };
+const isReceived = (item: OrchestrationV2TurnItem): item is Received =>
+  item.type === "user_message" &&
+  // One steered into a turn is pending until its agent has read it.
+  item.status === "completed" &&
+  item.runId !== null &&
+  item.context?.records.some((record) => record.kind === "todo") === true;
 
 /**
  * The few events that move a to-do. This runs for every event, streaming replies included, so it
@@ -40,13 +39,13 @@ const undone = ({ status, startedAt }: RunState) =>
  */
 const follows = (event: FollowedEvent): boolean => {
   switch (event.type) {
+    case "turn-item.updated":
+      return isReceived(event.payload);
     case "message.updated":
-      return (
-        event.payload.role === "user" &&
-        event.payload.context?.records.some((record) => record.kind === "todo") === true
-      );
+      // Also one without a task: an edit may have taken it out.
+      return event.payload.role === "user" && event.payload.runId !== null;
     case "run.updated":
-      return begins(event.payload) || undone(event.payload);
+      return event.payload.status === "rolled_back" || leftQueue(event.payload);
     case "thread.deleted":
     case "thread.archived":
     // Moving a thread to another project is one of these.
@@ -57,7 +56,9 @@ const follows = (event: FollowedEvent): boolean => {
   }
 };
 
-type SentMessage = Pick<OrchestrationV2ConversationMessage, "text" | "context" | "updatedAt">;
+/** Its turn begins, or it was withdrawn or joined to another turn. */
+const leftQueue = ({ status, startedAt }: OrchestrationV2Run) =>
+  startedAt === null && status !== "queued";
 
 /** What the follower asks about threads. */
 export interface Threads<E> {
@@ -65,51 +66,63 @@ export interface Threads<E> {
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
   /** A thread only keeps an item from the others while it is at work. */
   readonly atWork: (threadId: ThreadId) => Effect.Effect<boolean, E>;
-  readonly run: (threadId: ThreadId, runId: RunId) => Effect.Effect<RunState | undefined, E>;
-  /** A run's user messages: the one that started it and those steered into it. */
-  readonly sentTo: (
-    threadId: ThreadId,
-    runId: RunId,
-  ) => Effect.Effect<ReadonlyArray<SentMessage>, E>;
+  readonly isQueued: (threadId: ThreadId, runId: RunId) => Effect.Effect<boolean, E>;
 }
 
-/**
- * Gives a run the items of a message its agent receives. One that another thread has stays there
- * while that thread is at work.
- */
-const deliver = Effect.fnUntraced(function* <E>(
+/** The items a message links, as its run's claim on them. Null when it has none. */
+const claim = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
-  to: { readonly threadId: ThreadId; readonly runId: RunId; readonly at: DateTime.Utc },
-  message: SentMessage,
+  threadId: ThreadId,
+  runId: RunId,
+  message: Pick<OrchestrationV2ConversationMessage, "text" | "context">,
 ) {
   // Only a record the text links reaches the agent.
   const todoIds = sentTodoContexts(message.text, message.context?.records ?? []).map(
     (record) => record.todoId,
   );
-  if (todoIds.length === 0) return;
+  if (todoIds.length === 0) return null;
   // A thread only takes on its own project's items, so lists never mix.
-  const projectId = yield* threads.projectOf(to.threadId);
-  if (projectId === null) return;
+  const projectId = yield* threads.projectOf(threadId);
+  if (projectId === null) return null;
   const todos = yield* ProjectTodos.ProjectTodos;
   const sent = yield* Effect.forEach(todoIds, (id) => todos.find(projectId, id));
   const holders = new Set(
-    sent.flatMap((todo) => (todo?.status === "doing" ? (todo.threadId ?? []) : [])),
+    sent.flatMap((todo) => (todo === null || todo.status === "done" ? [] : (todo.threadId ?? []))),
   );
-  holders.delete(to.threadId);
+  holders.delete(threadId);
+  // One that another thread has stays there while that thread is at work.
   const idle = yield* Effect.filter([...holders], (holder) =>
     Effect.map(threads.atWork(holder), (busy) => !busy),
   );
-  yield* todos.take({ ...to, projectId, todoIds, writtenAt: message.updatedAt, idle });
+  return { threadId, projectId, runId, todoIds, idle };
+});
+
+/** Gives back the items of those of these threads that are gone or in another project. */
+const releaseGone = Effect.fnUntraced(function* <E>(
+  threads: Threads<E>,
+  holders: ReadonlyArray<ThreadId>,
+) {
+  const todos = yield* ProjectTodos.ProjectTodos;
+  for (const threadId of holders) {
+    yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
+  }
 });
 
 /**
- * Gives back what gone threads were doing. Run at start: a thread may have been deleted, archived
- * or moved while the server was down, or its event may have failed every retry.
+ * Run at start: a thread may have been deleted, archived or moved while the server was down, a
+ * message may have left its queue, or an event may have failed every retry.
  */
-export const releaseGone = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
+export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  for (const threadId of yield* todos.heldThreads) {
-    yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
+  const holders = yield* todos.holders;
+  yield* releaseGone(
+    threads,
+    holders.map(({ threadId }) => threadId),
+  );
+  for (const { threadId, queuedRun } of holders) {
+    if (queuedRun !== null && !(yield* threads.isQueued(threadId, queuedRun))) {
+      yield* todos.unqueue(queuedRun);
+    }
   }
 });
 
@@ -118,28 +131,30 @@ export const handle = Effect.fnUntraced(
   function* <E>(event: FollowedEvent, threads: Threads<E>) {
     const todos = yield* ProjectTodos.ProjectTodos;
     switch (event.type) {
-      case "message.updated": {
-        const { threadId, occurredAt: at } = event;
-        const { runId } = event.payload;
-        if (!follows(event) || runId === null) return;
-        // One that waits in the queue, or is held there by a stop, is delivered when its run begins.
-        const run = yield* threads.run(threadId, runId);
-        if (run === undefined || run.status === "queued" || undone(run)) return;
-        return yield* deliver(threads, { threadId, runId, at }, event.payload);
+      case "turn-item.updated": {
+        const { payload: item } = event;
+        if (!isReceived(item)) return;
+        const claimed = yield* claim(threads, item.threadId, item.runId, item);
+        // The item may be written again later; when its agent received it does not change.
+        const at = item.completedAt ?? event.occurredAt;
+        if (claimed !== null) yield* todos.take({ ...claimed, at });
+        return;
       }
-      case "run.updated": {
-        const { threadId, occurredAt: at } = event;
-        const { id: runId } = event.payload;
-        if (begins(event.payload)) {
-          for (const message of yield* threads.sentTo(threadId, runId)) {
-            yield* deliver(threads, { threadId, runId, at }, message);
-          }
-        } else if (undone(event.payload)) {
-          yield* todos.undo(runId, at);
-          // An item may be back with a thread that was archived or moved since.
-          yield* releaseGone(threads);
+      case "message.updated": {
+        const { runId } = event.payload;
+        if (runId === null) return;
+        const claimed = yield* claim(threads, event.threadId, runId, event.payload);
+        yield* todos.unqueue(runId);
+        if (claimed !== null && (yield* threads.isQueued(event.threadId, runId))) {
+          yield* todos.queue(claimed);
         }
         return;
+      }
+      case "run.updated": {
+        if (event.payload.status !== "rolled_back") return yield* todos.unqueue(event.payload.id);
+        const holders = yield* todos.undo(event.payload.id, event.occurredAt);
+        // An item may be back with a thread that was archived or moved since.
+        return yield* releaseGone(threads, holders);
       }
       case "thread.deleted":
       case "thread.archived":
@@ -195,17 +210,10 @@ export const layer = Layer.effectDiscard(
         engine
           .getThreadShell(threadId)
           .pipe(Effect.map((thread) => thread !== null && threadIsAtWork(thread))),
-      run: (threadId, runId) =>
+      isQueued: (threadId, runId) =>
         engine
           .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
-          .pipe(Effect.map(({ runs }) => runs[0])),
-      sentTo: (threadId, runId) =>
-        engine
-          .getThreadRecords(threadId, ["messages"], {
-            messageRunIds: [runId],
-            messageRoles: ["user"],
-          })
-          .pipe(Effect.map(({ messages }) => messages)),
+          .pipe(Effect.map(({ runs }) => runs[0]?.status === "queued")),
     };
     // A failed stream comes back after the last event handled, so no change is skipped.
     let handled: number | undefined;
@@ -234,9 +242,9 @@ export const layer = Layer.effectDiscard(
       ).pipe(
         Effect.flatMap((afterSequence) => {
           handled = afterSequence;
-          return releaseGone(threads).pipe(
+          return catchUp(threads).pipe(
             Effect.catchCause((cause) =>
-              Effect.logWarning("releasing the to-dos of gone threads failed", { cause }),
+              Effect.logWarning("catching up with the to-dos of threads failed", { cause }),
             ),
             Effect.andThen(follow(afterSequence)),
           );
