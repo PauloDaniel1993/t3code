@@ -134,6 +134,25 @@ describe("buildThreadListItems", () => {
         settledOpen!.id,
       ],
     );
+
+    // A settled thread stays settled while one of its tasks asks, so the closed shelf lists it.
+    const closedSettled = (request: "approval" | null) =>
+      buildThreadListItems({
+        threads: threads.map((thread) =>
+          thread.id === settledOther!.id ? { ...thread, pendingSubagentRequest: request } : thread,
+        ),
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        settledShelfExpanded: false,
+        selectedThreadKey: `${settledOpen!.environmentId}:${settledOpen!.id}`,
+      })
+        .items.filter((item) => item.variant === "slim")
+        .map((item) => item.thread.id);
+    expect(closedSettled(null)).toEqual([settledOpen!.id]);
+    expect(closedSettled("approval").toSorted()).toEqual(
+      [settledOpen!.id, settledOther!.id].toSorted(),
+    );
   });
 
   it("lays out collapsible group headings and shares snooze wake labels", () => {

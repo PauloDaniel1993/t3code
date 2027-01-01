@@ -1668,6 +1668,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const status = resolveThreadListRowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const showsWoke = status === "ready" && props.wokeAt !== null;
+  // A settled thread stays settled while one of its tasks asks; its row then reads as a live one.
+  const slimAsks =
+    variant === "slim" &&
+    !snoozedRow &&
+    (status === "input" || status === "approval" || status === "request");
   const liveSyncing = useAtomValue(staleThreadRowEnvironmentIdsAtom, (ids) =>
     ids.has(thread.environmentId),
   );
@@ -2824,7 +2829,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               {!inFolder &&
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
-                <View className={selected && snoozedRow ? undefined : "opacity-40"}>
+                <View className={(selected && snoozedRow) || slimAsks ? undefined : "opacity-40"}>
                   <ProjectFavicon
                     environmentId={thread.environmentId}
                     faviconPath={props.project.faviconPath}
@@ -2842,7 +2847,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             <Text
               className={cn(
                 "text-base",
-                inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
+                inFolder || selected || slimAsks
+                  ? titleColor
+                  : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}
               numberOfLines={1}
@@ -2901,7 +2908,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           <WorkspaceFoldersChip thread={thread} />
-          {inFolder && statusNode ? (
+          {(inFolder || slimAsks) && statusNode ? (
             fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
             ) : (
