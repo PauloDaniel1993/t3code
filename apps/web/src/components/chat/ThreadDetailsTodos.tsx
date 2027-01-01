@@ -229,7 +229,8 @@ function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   current: boolean;
-  status: TodoStatus;
+  /** What it has to do with the task. */
+  role: "doing" | "done" | "queued";
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props;
@@ -245,13 +246,13 @@ function TodoThreadLink(props: {
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
   // Said even without the thread's title, unless it only finished the task.
-  const holds = props.status !== "done";
+  const holds = props.role !== "done";
   // The thread keeps a task it was sent until the task is completed or given back, so Doing
   // alone does not say that its agent is at work now.
   const state =
-    props.status === "todo"
+    props.role === "queued"
       ? gt({ context: "agent status" })`Queued`
-      : props.status === "doing" && idle
+      : props.role === "doing" && idle
         ? gt`Idle`
         : null;
   const note = state ? <span className="shrink-0">· {state}</span> : null;
@@ -410,6 +411,10 @@ function TodoRow(props: {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
   const done = todo.status === "done";
+  const holder = [todo.threadId, done ? "done" : "doing"] as const;
+  const queue = [todo.queuedIn, "queued"] as const;
+  // One thread is named once: as doing the task, or as about to do a finished one again.
+  const threads = todo.threadId !== todo.queuedIn ? [holder, queue] : done ? [queue] : [holder];
   const measure = (text: HTMLParagraphElement | null) => {
     if (!text) return;
     const update = () => setClipped(text.scrollHeight > text.clientHeight + 1);
@@ -534,14 +539,17 @@ function TodoRow(props: {
             </InlineButton>
           </div>
         ) : null}
-        {todo.threadId ? (
-          <TodoThreadLink
-            environmentId={props.environmentId}
-            threadId={todo.threadId}
-            current={todo.threadId === props.threadId}
-            status={todo.status}
-          />
-        ) : null}
+        {threads.map(([threadId, role]) =>
+          threadId === undefined ? null : (
+            <TodoThreadLink
+              key={role}
+              environmentId={props.environmentId}
+              threadId={threadId}
+              current={threadId === props.threadId}
+              role={role}
+            />
+          ),
+        )}
       </div>
       <div className="flex h-5 shrink-0 items-center opacity-0 group-has-focus-visible/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
         {/* Says the row can be dragged; the whole row is the handle. */}

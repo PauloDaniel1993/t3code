@@ -4659,21 +4659,21 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
           const attached = get().draftsByThreadKey[threadKey]?.environmentContexts ?? [];
-          // A task reworded since it was attached: its chip and its record take the new words.
-          const reworded = new Map(
+          // A task reworded or finished since it was attached: its chip and record follow it.
+          const changed = new Map(
             records.flatMap((record) =>
               record.kind === "todo" &&
               attached.some(
                 (previous) =>
                   previous.contextId === record.contextId &&
                   previous.kind === "todo" &&
-                  previous.text !== record.text,
+                  (previous.text !== record.text || previous.completedAt !== record.completedAt),
               )
                 ? [[record.contextId as string, record] as const]
                 : [],
             ),
           );
-          if (reworded.size > 0) {
+          if (changed.size > 0) {
             set((state) => {
               const existing = state.draftsByThreadKey[threadKey];
               if (!existing) return state;
@@ -4683,13 +4683,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   [threadKey]: {
                     ...existing,
                     prompt: replaceComposerContextReferences(existing.prompt, (reference) => {
-                      const label = reworded.get(reference.contextId)?.label;
+                      const label = changed.get(reference.contextId)?.label;
                       return label === undefined
                         ? reference.source
                         : formatInlineContextReference({ ...reference, label });
                     }),
                     environmentContexts: existing.environmentContexts.map(
-                      (record) => reworded.get(record.contextId) ?? record,
+                      (record) => changed.get(record.contextId) ?? record,
                     ),
                   },
                 },

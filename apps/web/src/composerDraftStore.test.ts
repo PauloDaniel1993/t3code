@@ -991,13 +991,15 @@ describe("composerDraftStore environment contexts", () => {
     );
     const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
 
-    // A task is its words, so one reworded since it was attached is refreshed, not kept.
+    // A task reworded or finished since it was attached is refreshed, not kept.
     const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1") };
     store.addEnvironmentContexts(threadRef, [todoContextRecord({ ...task, text: "Fix it" })]);
     const reworded = todoContextRecord({ ...task, text: "Fix the sidebar" });
     store.addEnvironmentContexts(threadRef, [reworded]);
+    const finished = { ...reworded, completedAt: "2026-12-31T01:00:00.000Z" };
+    store.addEnvironmentContexts(threadRef, [finished]);
     const refreshed = draftFor(threadId, TEST_ENVIRONMENT_ID);
-    expect(refreshed?.environmentContexts).toEqual([vps, reworded]);
+    expect(refreshed?.environmentContexts).toEqual([vps, finished]);
     // A task is on its machine's list, so automatic routing must not move its draft away. A
     // mentioned machine alone leaves the draft free to move.
     expect([draft, refreshed].map((held) => composerDraftStaysOnMachine(held!))).toEqual([

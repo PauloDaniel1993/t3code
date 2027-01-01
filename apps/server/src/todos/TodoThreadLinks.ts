@@ -77,24 +77,26 @@ const claim = Effect.fnUntraced(function* <E>(
   message: Pick<OrchestrationV2ConversationMessage, "text" | "context">,
 ) {
   // Only a record the text links reaches the agent.
-  const todoIds = sentTodoContexts(message.text, message.context?.records ?? []).map(
-    (record) => record.todoId,
-  );
-  if (todoIds.length === 0) return null;
+  const records = sentTodoContexts(message.text, message.context?.records ?? []);
+  if (records.length === 0) return null;
   // A thread only takes on its own project's items, so lists never mix.
   const projectId = yield* threads.projectOf(threadId);
   if (projectId === null) return null;
   const todos = yield* ProjectTodos.ProjectTodos;
-  const sent = yield* Effect.forEach(todoIds, (id) => todos.find(projectId, id));
+  const sent = yield* Effect.forEach(records, ({ todoId }) => todos.find(projectId, todoId));
   const holders = new Set(
-    sent.flatMap((todo) => (todo === null || todo.status === "done" ? [] : (todo.threadId ?? []))),
+    sent.flatMap((todo) =>
+      [todo?.status === "doing" ? todo.threadId : undefined, todo?.queuedIn].filter(
+        (holder) => holder !== undefined,
+      ),
+    ),
   );
   holders.delete(threadId);
-  // One that another thread has stays there while that thread is at work.
+  // One that another thread has, or has in its queue, stays there while that thread is at work.
   const idle = yield* Effect.filter([...holders], (holder) =>
     Effect.map(threads.atWork(holder), (busy) => !busy),
   );
-  return { threadId, projectId, runId, todoIds, idle };
+  return { threadId, projectId, runId, todos: records, idle };
 });
 
 /** Gives back the items of those of these threads that are gone or in another project. */
@@ -114,12 +116,10 @@ const releaseGone = Effect.fnUntraced(function* <E>(
  */
 export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  const holders = yield* todos.holders;
-  yield* releaseGone(
-    threads,
-    holders.map(({ threadId }) => threadId),
-  );
-  for (const { threadId, queuedRun } of holders) {
+  const holders = new Set((yield* todos.holders).map(({ threadId }) => threadId));
+  yield* releaseGone(threads, [...holders]);
+  // Read again: what is left belongs to threads that are still there.
+  for (const { threadId, queuedRun } of yield* todos.holders) {
     if (queuedRun !== null && !(yield* threads.isQueued(threadId, queuedRun))) {
       yield* todos.unqueue(queuedRun);
     }
@@ -151,7 +151,8 @@ export const handle = Effect.fnUntraced(
         return;
       }
       case "run.updated": {
-        if (event.payload.status !== "rolled_back") return yield* todos.unqueue(event.payload.id);
+        yield* todos.unqueue(event.payload.id);
+        if (event.payload.status !== "rolled_back") return;
         const holders = yield* todos.undo(event.payload.id, event.occurredAt);
         // An item may be back with a thread that was archived or moved since.
         return yield* releaseGone(threads, holders);

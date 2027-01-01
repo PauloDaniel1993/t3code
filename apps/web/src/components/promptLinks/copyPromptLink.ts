@@ -4,6 +4,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
+  todoReferenceText,
 } from "@t3tools/shared/composerContextReferences";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -49,7 +50,9 @@ export function composerPromptLink(input: {
   const draft = useComposerDraftStore.getState().getComposerDraft(input.target);
   if (!draft) return null;
   // A link carries plain text, so context chips become their labels, as on a sent message.
-  const prompt = replaceComposerContextReferences(draft.prompt, (reference) => reference.label);
+  const prompt = replaceComposerContextReferences(draft.prompt, (reference) =>
+    todoReferenceText(reference, draft.environmentContexts),
+  );
   if (!input.withContext) return promptLinkFor(prompt);
   const selection =
     (draft.activeProvider && draftModelSelectionApplies(draft, input.threadStarted)

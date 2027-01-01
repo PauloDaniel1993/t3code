@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
-import { TODO_TEXT_MAX_CHARS, TodoError } from "@t3tools/contracts/todo";
+import { type Todo, TODO_TEXT_MAX_CHARS, TodoError } from "@t3tools/contracts/todo";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VcsRef } from "@t3tools/contracts/git";
 import { ThreadIssueLink } from "@t3tools/contracts/issue";
@@ -1016,7 +1016,8 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
   const listed = Atom.make(true);
-  const status = Atom.make<"todo" | "doing">("doing");
+  const doing = { status: "doing", threadId: threadRef.threadId } as const;
+  const held = Atom.make<Pick<Todo, "status" | "threadId" | "queuedIn">>(doing);
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
     Atom.make((get) =>
       get(listed)
@@ -1039,8 +1040,7 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
             id: TodoId.make("todo:1"),
             projectId,
             text: "Fix the sidebar",
-            status: get(status),
-            threadId: threadRef.threadId,
+            ...get(held),
             createdAt: "2026-12-31T00:00:00.000Z",
           },
         ],
@@ -1104,15 +1104,22 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Unable to add to chat" }));
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
   // So does one that only has it in its queue, which its row in To do names.
-  appAtomRegistry.set(status, "todo");
+  appAtomRegistry.set(held, { status: "todo", queuedIn: threadRef.threadId });
   await expect.element(page.getByText("· Queued")).toBeVisible();
   await choose("Add to message");
   expect(toast).toHaveBeenLastCalledWith(
     expect.objectContaining({ description: expect.stringContaining("another thread's queue") }),
   );
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
-  appAtomRegistry.set(status, "doing");
+  // A stopped thread's task that waits for the next one names both.
+  appAtomRegistry.set(held, { ...doing, queuedIn: ThreadId.make("next") });
   appAtomRegistry.set(running, false);
+  await expect.element(page.getByText("· Idle")).toBeVisible();
+  await expect.element(page.getByText("· Queued")).toBeVisible();
+  // One that does it already is named once.
+  appAtomRegistry.set(held, { ...doing, queuedIn: threadRef.threadId });
+  await expect.element(page.getByText("· Queued")).not.toBeInTheDocument();
+  await expect.element(page.getByText("· Idle")).toBeVisible();
   await choose("Add to message");
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts).toMatchObject([
     { text: "Fix the sidebar" },

@@ -1,4 +1,5 @@
 import { type ProjectId, type RunId, type ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
+import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import {
   Todo,
   TODO_OPEN_MAX,
@@ -38,7 +39,8 @@ export interface TodoClaim {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly runId: RunId;
-  readonly todoIds: ReadonlyArray<TodoId>;
+  /** One with `completedAt` was finished when it was sent: that completion is asked for again. */
+  readonly todos: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "completedAt">>;
   /** Threads that do not keep their items from this one. */
   readonly idle?: ReadonlyArray<ThreadId>;
 }
@@ -69,15 +71,15 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<Todo, TodoError>;
     /**
      * Puts the items of a message that a run's agent received at `at` in Doing, with that run. It
-     * takes those of the thread's project that are in To do or with one of the `idle` threads. One
-     * that was moved or finished after `at` stays as it is.
+     * takes those of the thread's project that are in To do, with one of the `idle` threads, or
+     * sent to be done again. One that was moved or finished since it was sent stays as it is.
      */
     readonly take: (
       input: TodoClaim & { readonly at: DateTime.Utc },
     ) => Effect.Effect<void, TodoError>;
     /**
-     * Notes on the items in To do which of them a queued run will bring to its agent, until it
-     * leaves the queue. Only a note: another run may still take them.
+     * Notes on the items of a queued run's message where they wait, until the run leaves the queue
+     * or the item is finished. It changes nothing else, and another run may still take them.
      */
     readonly queue: (input: TodoClaim) => Effect.Effect<void, TodoError>;
     /** Removes a run's notes: it left the queue, or its message no longer links an item. */
@@ -91,9 +93,12 @@ export class ProjectTodos extends Context.Service<
       runId: RunId,
       at: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
-    /** Puts what a thread is doing back in To do, or only what is not of the project it `stays` in. */
+    /**
+     * Puts what a thread is doing back in To do and removes its notes, or only for items that are
+     * not of the project it `stays` in.
+     */
     readonly release: (threadId: ThreadId, stays?: ProjectId) => Effect.Effect<void, TodoError>;
-    /** The threads that have an item in Doing, or in To do with the queued run that will bring it. */
+    /** The threads that have an item in Doing, and those with a queued run that will bring one. */
     readonly holders: Effect.Effect<
       ReadonlyArray<{ readonly threadId: ThreadId; readonly queuedRun: RunId | null }>,
       TodoError
@@ -107,6 +112,7 @@ const Row = Schema.Struct({
   text: Schema.String,
   status: Todo.fields.status,
   threadId: Schema.NullOr(Schema.String),
+  queuedIn: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   statusAt: Schema.String,
 });
@@ -119,6 +125,7 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   text: row.text,
   status: row.status,
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
+  ...(row.queuedIn === null ? {} : { queuedIn: row.queuedIn as ThreadId }),
   createdAt: row.createdAt,
   ...(row.status === "done" ? { completedAt: row.statusAt } : {}),
 });
@@ -160,7 +167,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const changes = yield* PubSub.unbounded<ProjectId>();
   const columns = sql`todo_id AS "id", project_id AS "projectId", text, status,
-    COALESCE(done_thread_id, thread_id) AS "threadId", created_at AS "createdAt", status_at AS "statusAt"`;
+    COALESCE(done_thread_id, thread_id) AS "threadId", queued_thread_id AS "queuedIn", created_at AS "createdAt", status_at AS "statusAt"`;
 
   const list = Effect.fn("ProjectTodos.list")(function* (input: TodoListInput) {
     const { projectId } = input;
@@ -307,16 +314,16 @@ const make = Effect.gen(function* () {
     // Decided in the write itself, from the row as it is then: a completion may land just before.
     const next = sql`COALESCE(${status ?? null},
       CASE WHEN ${reopen === true ? 1 : 0} = 1 AND status = 'done' THEN 'todo' END)`;
-    // One finished from To do was only waiting in a queue, so nobody was doing it.
-    const drops = sql`(${next} = 'todo' OR (${next} = 'done' AND status = 'todo'))`;
     // Reopening counts against the same limit as adding.
     const updated = yield* write(
       "Could not save the task.",
       sql`
           UPDATE project_todos SET
             text = COALESCE(${text ?? null}, text),
-            thread_id = CASE WHEN ${drops} THEN NULL ELSE thread_id END,
-            run_id = CASE WHEN ${drops} THEN NULL ELSE run_id END,
+            thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
+            run_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE run_id END,
+            queued_thread_id = CASE WHEN ${next} = 'done' THEN NULL ELSE queued_thread_id END,
+            queued_run_id = CASE WHEN ${next} = 'done' THEN NULL ELSE queued_run_id END,
             done_thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE done_thread_id END,
             done_run_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE done_run_id END,
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
@@ -369,8 +376,8 @@ const make = Effect.gen(function* () {
           // that was doing it stays on the row, for a rewind.
           return yield* sql`
             UPDATE project_todos SET
-              thread_id = CASE WHEN status = 'todo' THEN NULL ELSE thread_id END,
-              run_id = CASE WHEN status = 'todo' THEN NULL ELSE run_id END,
+              queued_thread_id = CASE WHEN status = 'done' THEN queued_thread_id END,
+              queued_run_id = CASE WHEN status = 'done' THEN queued_run_id END,
               done_thread_id = CASE WHEN status = 'done' THEN done_thread_id
                 ELSE ${caller.threadId} END,
               done_run_id = CASE WHEN status = 'done' THEN done_run_id
@@ -387,18 +394,25 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** A finished item is only claimed by a message that was sent to have that completion redone. */
+  const claimed = ({ projectId, todos }: TodoClaim) => {
+    const items = todos.map(
+      ({ todoId, completedAt }) =>
+        sql`(todo_id = ${todoId} AND (status <> 'done' OR status_at = ${completedAt ?? null}))`,
+    );
+    return sql`project_id = ${projectId} AND ${sql.or(items)}`;
+  };
+
   const take: ProjectTodos["Service"]["take"] = Effect.fn("ProjectTodos.take")(function* (input) {
-    if (input.todoIds.length === 0) return;
     const at = DateTime.formatIso(input.at);
     yield* write(
       "Could not link the task to its thread.",
       sql`
         UPDATE project_todos SET
           status = 'doing', thread_id = ${input.threadId}, run_id = ${input.runId},
-          status_at = ${at}
-        WHERE todo_id IN ${sql.in(input.todoIds)} AND project_id = ${input.projectId}
-          AND status_at <= ${at} AND (status = 'todo'
-            OR (status = 'doing' AND thread_id IN ${sql.in(input.idle ?? [])}))
+          done_thread_id = NULL, done_run_id = NULL, status_at = ${at}
+        WHERE ${claimed(input)} AND status_at <= ${at}
+          AND (status <> 'doing' OR thread_id IN ${sql.in(input.idle ?? [])})
         RETURNING ${columns}
       `,
     );
@@ -409,10 +423,10 @@ const make = Effect.gen(function* () {
       yield* write(
         "Could not link the task to its thread.",
         sql`
-          UPDATE project_todos SET thread_id = ${input.threadId}, run_id = ${input.runId}
-          WHERE todo_id IN ${sql.in(input.todoIds)} AND project_id = ${input.projectId}
-            AND status = 'todo'
-            AND (run_id IS NULL OR thread_id IN ${sql.in(input.idle ?? [])})
+          UPDATE project_todos SET
+            queued_thread_id = ${input.threadId}, queued_run_id = ${input.runId}
+          WHERE ${claimed(input)}
+            AND (queued_run_id IS NULL OR queued_thread_id IN ${sql.in(input.idle ?? [])})
           RETURNING ${columns}
         `,
       );
@@ -424,8 +438,8 @@ const make = Effect.gen(function* () {
       yield* write(
         "Could not release the thread's tasks.",
         sql`
-          UPDATE project_todos SET thread_id = NULL, run_id = NULL
-          WHERE run_id = ${runId} AND status = 'todo' RETURNING ${columns}
+          UPDATE project_todos SET queued_thread_id = NULL, queued_run_id = NULL
+          WHERE queued_run_id = ${runId} RETURNING ${columns}
         `,
       );
     },
@@ -459,12 +473,19 @@ const make = Effect.gen(function* () {
   const release: ProjectTodos["Service"]["release"] = Effect.fn("ProjectTodos.release")(
     function* (threadId, stays) {
       const now = yield* nowIso;
+      const doing = sql`(status = 'doing' AND thread_id = ${threadId})`;
+      const queued = sql`queued_thread_id IS ${threadId}`;
       yield* write(
         "Could not release the thread's tasks.",
         sql`
           UPDATE project_todos SET
-            status = 'todo', thread_id = NULL, run_id = NULL, status_at = ${now}
-          WHERE thread_id = ${threadId} AND status <> 'done' AND project_id IS NOT ${stays ?? null}
+            status = CASE WHEN ${doing} THEN 'todo' ELSE status END,
+            status_at = CASE WHEN ${doing} THEN ${now} ELSE status_at END,
+            thread_id = CASE WHEN ${doing} THEN NULL ELSE thread_id END,
+            run_id = CASE WHEN ${doing} THEN NULL ELSE run_id END,
+            queued_thread_id = CASE WHEN ${queued} THEN NULL ELSE queued_thread_id END,
+            queued_run_id = CASE WHEN ${queued} THEN NULL ELSE queued_run_id END
+          WHERE (${doing} OR ${queued}) AND project_id IS NOT ${stays ?? null}
           RETURNING ${columns}
         `,
       );
@@ -475,9 +496,9 @@ const make = Effect.gen(function* () {
     threadId: ThreadId;
     queuedRun: RunId | null;
   }>`
-    SELECT DISTINCT thread_id AS "threadId",
-      CASE WHEN status = 'todo' THEN run_id END AS "queuedRun"
-    FROM project_todos WHERE status <> 'done' AND thread_id IS NOT NULL
+    SELECT thread_id AS "threadId", NULL AS "queuedRun" FROM project_todos WHERE status = 'doing'
+    UNION
+    SELECT queued_thread_id, queued_run_id FROM project_todos WHERE queued_run_id IS NOT NULL
   `.pipe(
     Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
   );

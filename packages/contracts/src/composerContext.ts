@@ -8,6 +8,7 @@ import {
   ForwardCompatibleArray,
   GuestMessageId,
   GuestShareId,
+  IsoDateTime,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -282,6 +283,8 @@ export const TodoContextRecord = Schema.Struct({
   /** The list it is on. Only a thread of that project can take it. */
   projectId: ProjectId,
   text: TodoText,
+  /** When it was finished, for one that is sent to be done again: that completion ends. */
+  completedAt: Schema.optional(IsoDateTime),
 });
 export type TodoContextRecord = typeof TodoContextRecord.Type;
 

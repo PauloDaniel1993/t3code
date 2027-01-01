@@ -31,7 +31,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import { type Todo, TodoError, type TodoListResult } from "@t3tools/contracts/todo";
+import type { Todo, TodoListResult } from "@t3tools/contracts/todo";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -1093,32 +1093,27 @@ it("holds a message until its attached task is checked against the list as it is
   await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
-  const reworded = { ...todo, text: "Fix the export and the import", status: "done" as const };
+  const reworded = {
+    ...todo,
+    text: "Fix the export and the import",
+    status: "done" as const,
+    completedAt: "2026-12-31T01:00:00.000Z",
+  };
   answers[1]!.resolve({ todos: [reworded, second], completedCount: 0 });
   await expect.element(page.getByText("Attached task was reworded")).toBeVisible();
   expect(sends()).toEqual([]);
 
-  // The chip took the new words, so the message goes with them. That task is finished: it opens
-  // again before the message goes, and the message stays if the list has no room for it.
+  // The chip took the new words, so the message goes with them. That task is finished: the message
+  // says which completion it asks to redo, and its agent opens it, so the send itself does not.
   await expect.element(editor).toHaveTextContent("Fix the export and the import Fix the import");
-  const reopens: unknown[] = [];
-  let full = true;
-  using _update = answerRpc(WS_METHODS.todosUpdate, (input) => {
-    reopens.push(input);
-    expect(sends()).toEqual([]);
-    return full
-      ? Effect.fail(new TodoError({ message: "No room.", reason: "full" }))
-      : Effect.succeed({ ...reworded, status: "todo" });
-  });
-  await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByText(/already has 200 open tasks/)).toBeVisible();
-  expect(sends()).toEqual([]);
-  full = false;
+  const update = vi.fn(() => Effect.succeed(todo));
+  using _update = answerRpc(WS_METHODS.todosUpdate, update);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(sends()).toHaveLength(1));
-  const reopen = { id: todo.id, replaces: reworded.text, status: "todo" };
-  expect(reopens).toEqual([reopen, reopen]);
-  expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(todoContextRecord(reworded)));
+  expect(update).not.toHaveBeenCalled();
+  const record = todoContextRecord(reworded);
+  expect(record.completedAt).toBe(reworded.completedAt);
+  expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(record));
 });
 
 it("sends a task to every model, and again for one that failed beside the one doing it", async () => {

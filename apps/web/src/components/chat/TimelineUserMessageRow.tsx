@@ -83,6 +83,7 @@ import {
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
+  todoReferenceText,
 } from "@t3tools/shared/composerContextReferences";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -868,9 +869,8 @@ function UserTimelineRow({
     otherUserFiles.length > 0;
   const fileCopyMarkdown = (file: ChatFileAttachment) =>
     attachmentReferences.find((reference) => reference.attachmentId === file.id)?.source;
-  const plainText = replaceComposerContextReferences(
-    resolvedContext.text,
-    (reference) => reference.label,
+  const plainText = replaceComposerContextReferences(resolvedContext.text, (reference) =>
+    todoReferenceText(reference, resolvedContext.records),
   );
   const promptLink = promptLinkFor(plainText);
   const foldSummary = folded

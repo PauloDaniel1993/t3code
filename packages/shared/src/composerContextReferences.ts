@@ -110,7 +110,7 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
 
 /** One record per to-do, so dragging the same item in twice reuses its chip. */
 export function todoContextRecord(
-  todo: Pick<Todo, "id" | "projectId" | "text">,
+  todo: Pick<Todo, "id" | "projectId" | "text" | "completedAt">,
 ): TodoContextRecord {
   return {
     version: 1,
@@ -120,6 +120,7 @@ export function todoContextRecord(
     todoId: todo.id,
     projectId: todo.projectId,
     text: todo.text,
+    ...(todo.completedAt === undefined ? {} : { completedAt: todo.completedAt }),
   };
 }
 

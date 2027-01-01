@@ -229,7 +229,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
         threadId: other,
         projectId: own,
         runId: RunId.make(`run:${text}`),
-        todoIds: [shared.id],
+        todos: [{ todoId: shared.id }],
         at: now,
       });
       const finish = { todoId: shared.id, revision: todoRevision(text) };

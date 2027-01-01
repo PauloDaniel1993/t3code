@@ -34,7 +34,7 @@ export const keepsTodos = (
  * question, which carries no tasks.
  */
 export function todoRefusal(
-  todo: Pick<Todo, "projectId" | "status" | "threadId">,
+  todo: Pick<Todo, "projectId" | "status" | "threadId" | "queuedIn">,
   target: {
     readonly projectId: ProjectId | null;
     readonly threadId: ThreadId | null;
@@ -43,10 +43,10 @@ export function todoRefusal(
   keeps: (threadId: ThreadId) => boolean,
 ): TodoRefusal | null {
   if (todo.projectId !== target.projectId) return "other-project";
-  const holder = todo.status === "done" ? undefined : todo.threadId;
-  if (holder !== undefined && holder !== target.threadId && keeps(holder)) {
-    return todo.status === "doing" ? "other-thread" : "queued";
-  }
+  const kept = (holder: ThreadId | undefined) =>
+    holder !== undefined && holder !== target.threadId && keeps(holder);
+  if (todo.status === "doing" && kept(todo.threadId)) return "other-thread";
+  if (kept(todo.queuedIn)) return "queued";
   return target.answeringQuestion ? "question" : null;
 }
 
@@ -92,7 +92,6 @@ export function unsendableTodo(
     for (const record of sent) {
       const todo = list.todos.find((candidate) => candidate.id === record.todoId);
       if (todo === undefined) return { reason: "deleted", text: record.text };
-      const holder = todo.threadId;
       const refusal = todoRefusal(
         todo,
         {
@@ -103,8 +102,10 @@ export function unsendableTodo(
         (id) => id === threadId || (!sentTo.has(id) && keeps(id)),
       );
       if (refusal !== null) {
+        const queued = refusal === "queued";
+        const holder = queued ? todo.queuedIn : todo.threadId;
         return {
-          reason: refusal === "queued" ? "queued" : "other-thread",
+          reason: queued ? "queued" : "other-thread",
           text: todo.text,
           ...(holder === undefined ? {} : { holder }),
         };
@@ -118,15 +119,6 @@ export function unsendableTodo(
   const now = tasks.read();
   return now === null ? tasks.wait().then(judge) : judge(now);
 }
-
-/** Those of a message's tasks that are finished: sending one again asks for it again. */
-export const finishedTodos = (
-  sent: ReadonlyArray<{ readonly todoId: Todo["id"] }>,
-  list: TodoListResult | null,
-) =>
-  (list?.todos ?? []).filter(
-    (todo) => todo.status === "done" && sent.some(({ todoId }) => todoId === todo.id),
-  );
 
 /**
  * A message's tasks as they are now, for `unsendableTodo`, from the subscription its draft
@@ -176,7 +168,10 @@ export const liveTodos = (
     ),
 });
 
-/** The records of the tasks a draft holds, with the words those tasks have now. */
+/**
+ * The records of the tasks a draft holds, as those tasks are now: their words, and the completion
+ * that sending a finished one asks to have done again.
+ */
 export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>
   list.todos.map(todoContextRecord).filter((record) => held.has(record.contextId));
 

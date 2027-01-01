@@ -2,7 +2,6 @@ import * as Equal from "effect/Equal";
 import { recoverFailedSendDraft, removeFailedOptimisticMessage } from "./failedSendRecovery";
 import { type M, useMessages, msg } from "gt-react";
 import {
-  finishedTodos,
   liveTodos,
   sentTodosInput,
   type UnsendableTodo,
@@ -17,7 +16,6 @@ import {
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
-import { useTodoCommands } from "./useTodoCommands";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -433,7 +431,6 @@ export function useComposerSend(input: ComposerSendInput) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   } = input;
-  const { move: moveTodo } = useTodoCommands(environmentId);
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
@@ -719,10 +716,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
-    /**
-     * False at once for a message without a task, which most are. A finished task that is sent
-     * again is back in To do before its message goes.
-     */
+    /** False at once for a message without a task, which most are. */
     const warnUnsendableTask = (
       text: string,
       records: ReadonlyArray<ComposerContextRecord>,
@@ -744,17 +738,8 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         return true;
       }
-      const reopen = async (finished: ReturnType<typeof finishedTodos>) => {
-        for (const todo of finished) {
-          if (!(await moveTodo(todo, "todo"))) return true;
-        }
-        return false;
-      };
       const warn = (refused: UnsendableTodo | null) => {
-        if (refused === null) {
-          const finished = finishedTodos(sent, live.read());
-          return finished.length > 0 && reopen(finished);
-        }
+        if (refused === null) return false;
         const title =
           refused.text.length > 80 ? `${sliceCodeUnits(refused.text, 80)}…` : refused.text;
         const [heading, description] =
@@ -797,11 +782,10 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: sentTodosInput(activeProject.id, sent),
       });
-      const live = liveTodos(appAtomRegistry, tasks);
       const refused = unsendableTodo(
         sent,
         activeThread?.id ?? null,
-        live,
+        liveTodos(appAtomRegistry, tasks),
         threadKeepsTodos(environmentId),
         { sentTo: sentTo.get(trimMessageText(text)), sideChat },
       );

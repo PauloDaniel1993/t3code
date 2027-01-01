@@ -9,7 +9,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 
 /**
- * Keeps the draft's task chips to the words their tasks have now, whether or not the task list is
+ * Keeps the draft's task chips to what their tasks are now, in words and completion, whether or not the task list is
  * on screen. Only the draft's own tasks are followed, and only while it holds one; a send reads
  * the same answer to tell whether each is still there to take.
  */
@@ -24,11 +24,11 @@ export function useDraftTodoRefresh(
   };
   // Taken from the records, never read back out of text: a task's words may hold any line.
   const todoIds = useComposerDraftStore(useShallow((drafts) => sentTodoIds(sent(drafts))));
-  // The chips' words, only to tell when one changed. One may arrive with old words at any time:
+  // What the chips say of their tasks, only to tell when one changed. One may arrive with old words at any time:
   // restored from a stash, pasted, or taken back out of a sent message.
   const chips = useComposerDraftStore((drafts) =>
     sent(drafts)
-      .map((record) => `${record.contextId}\n${record.text}`)
+      .map((record) => `${record.contextId}\n${record.completedAt}\n${record.text}`)
       .join("\n\n"),
   );
   const { data: live } = useEnvironmentQuery(

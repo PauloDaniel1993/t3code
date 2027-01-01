@@ -1,21 +1,31 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 import {
   formatComposerContextReference,
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectTodos from "./ProjectTodos.ts";
@@ -40,7 +50,7 @@ const seed = Effect.gen(function* () {
     yield* sql`
       INSERT INTO projection_projects
         (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-      VALUES (${id}, ${id}, ${id}, '{}', '2026-12-31', '2026-12-31')`;
+      VALUES (${id}, ${id}, ${id}, '[]', '2026-12-31', '2026-12-31')`;
   }
 });
 const layer = () =>
@@ -51,7 +61,8 @@ const layer = () =>
 const threads = {
   projectOf: (threadId: ThreadId) => Effect.succeed(projects.get(threadId) ?? null),
   atWork: (threadId: ThreadId) => Effect.succeed(working.has(threadId)),
-  isQueued: (_threadId: ThreadId, runId: RunId) => Effect.succeed(queued.has(runId)),
+  isQueued: (threadId: ThreadId, runId: RunId) =>
+    projects.has(threadId) ? Effect.succeed(queued.has(runId)) : Effect.fail("no such thread"),
 } as TodoThreadLinks.Threads<string>;
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
@@ -144,9 +155,9 @@ const begins = Effect.fnUntraced(function* (
   yield* gets(id, threadId, todos, sent);
 });
 
-/** An item as "text:status", with its thread. */
-const described = ({ text, status, threadId }: Todo) =>
-  `${text}:${status}${threadId ? ` ${threadId}` : ""}`;
+/** An item as "text:status", with its thread and the one that has it in its queue. */
+const described = ({ text, status, threadId, queuedIn }: Todo) =>
+  `${text}:${status}${threadId ? ` ${threadId}` : ""}${queuedIn ? ` queued ${queuedIn}` : ""}`;
 const shown = Effect.gen(function* () {
   const todos = yield* ProjectTodos.ProjectTodos;
   const list = yield* todos.list({ projectId: app });
@@ -226,10 +237,26 @@ it.effect("follows an item from message to completion", () =>
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
 
-    // Finished stays finished, whatever message still has it: the composer reopens one that the
-    // user sends again.
+    // Finished stays finished, whatever message still has it, until the user sends it as finished:
+    // the agent that gets that one does it again. It waits in Complete, as it does if the message
+    // is withdrawn.
     yield* send("m2", threadB, [todo]);
     yield* shows("a, and b:done thread-a");
+    yield* waits("again", threadB, [done]);
+    yield* shows("a, and b:done thread-a queued thread-b");
+    yield* runIs(runOf("again"), threadB, "cancelled");
+    yield* shows("a, and b:done thread-a");
+    yield* send("again", threadB, [done]);
+    yield* shows("a, and b:doing thread-b");
+    // Only that completion: a window that is behind neither takes the item from the thread that
+    // has it nor opens it once more.
+    working.add(threadB);
+    yield* send("behind", threadA, [done]);
+    yield* shows("a, and b:doing thread-b");
+    yield* completes(reworded, threadB, runOf("again"));
+    yield* send("behind", threadA, [done]);
+    yield* waits("behind", threadA, [done]);
+    yield* shows("a, and b:done thread-b");
     yield* todos.update({ id: todo.id, status: "todo" });
     yield* send("m2", threadB, [todo]);
     yield* shows("a, and b:doing thread-b");
@@ -247,7 +274,7 @@ it.effect("follows an item from message to completion", () =>
     ]) {
       for (const sent of [send, waits]) {
         yield* sent("before it goes", threadB, [todo]);
-        yield* shows(`a, and b:${sent === send ? "doing" : "todo"} thread-b`);
+        yield* shows(`a, and b:${sent === send ? "doing" : "todo queued"} thread-b`);
         yield* tick;
         yield* handle({ ...event, threadId: threadB });
         yield* shows("a, and b:todo");
@@ -278,9 +305,9 @@ it.effect("puts an item in Doing when an agent gets its message, and not before"
 
     // While a message waits, its items are in To do with its thread, also as it is edited.
     yield* waits("waits", threadA, [a, b]);
-    yield* shows("a:todo thread-a", "b:todo thread-a");
+    yield* shows("a:todo queued thread-a", "b:todo queued thread-a");
     yield* writes("waits", threadA, [b]);
-    yield* shows("a:todo", "b:todo thread-a");
+    yield* shows("a:todo", "b:todo queued thread-a");
     yield* writes("waits", threadA, []);
     yield* shows("a:todo", "b:todo");
     // What was finished meanwhile stays so when its turn begins.
@@ -343,7 +370,7 @@ it.effect("leaves an item where it is until an agent has read the steer it came 
     for (const last of ["cancelled", "rolled_back"]) {
       yield* steer("pending");
       yield* waits("steer", threadA, [todo], own);
-      yield* shows("a:todo thread-a");
+      yield* shows("a:todo queued thread-a");
       if (last === "rolled_back") yield* begins("steer", threadA, [todo], own);
       yield* runIs(own.into, threadA, last);
       yield* shows("a:todo");
@@ -425,9 +452,10 @@ it.effect("gives an item to another thread only when its own has stopped", () =>
     // The turn ahead is still going, so another message that waits does not take it over.
     working.add(threadA);
     yield* waits("later", threadB, [todo]);
-    yield* shows("a:todo thread-a");
-    // Whichever agent gets it first has it.
+    yield* shows("a:todo queued thread-a");
+    // Whichever agent gets it first has it. The message still waits, which its row goes on to say.
     yield* send("to b", threadB, [todo]);
+    yield* shows("a:doing thread-b queued thread-a");
     working.add(threadB);
     yield* begins("waits", threadA, [todo]);
     yield* shows("a:doing thread-b");
@@ -435,7 +463,7 @@ it.effect("gives an item to another thread only when its own has stopped", () =>
     // It stays with a stopped thread until another agent gets it.
     working.clear();
     yield* waits("again", threadA, [todo]);
-    yield* shows("a:doing thread-b");
+    yield* shows("a:doing thread-b queued thread-a");
     yield* begins("again", threadA, [todo]);
     yield* shows("a:doing thread-a");
     // The same for one that is read by a running turn.
@@ -445,19 +473,20 @@ it.effect("gives an item to another thread only when its own has stopped", () =>
     yield* todos.update({ id: todo.id, status: "todo" });
     yield* waits("held", threadA, [todo]);
     yield* waits("moves on", threadB, [todo]);
-    yield* shows("a:todo thread-b");
+    yield* shows("a:todo queued thread-b");
     yield* begins("moves on", threadB, [todo]);
 
     // At start, a thread that is still there keeps its items; one that is gone gives them back.
     yield* TodoThreadLinks.catchUp(threads);
     yield* shows("a:doing thread-b");
+    yield* waits("next", threadB, [todo]);
     projects.delete(threadB);
     yield* TodoThreadLinks.catchUp(threads);
     yield* shows("a:todo");
     // So does a message that left its queue unseen.
     yield* waits("unseen", threadA, [todo]);
     yield* TodoThreadLinks.catchUp(threads);
-    yield* shows("a:todo thread-a");
+    yield* shows("a:todo queued thread-a");
     queued.clear();
     yield* TodoThreadLinks.catchUp(threads);
     yield* shows("a:todo");
@@ -569,7 +598,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    yield* until("orphan:todo", "sent:doing thread-a", "waits:todo thread-a").pipe(
+    yield* until("orphan:todo", "sent:doing thread-a", "waits:todo queued thread-a").pipe(
       Effect.timeout("10 seconds"),
     );
     yield* Deferred.succeed(archive, undefined);
@@ -577,6 +606,141 @@ it.effect("follows the stored events, and comes back after the last one it handl
     // The second connection starts after the last event the first one handled.
     assert.deepStrictEqual(asked, [4, 6]);
   }).pipe(Effect.provide(layer())),
+);
+
+// The other tests write the events by hand; this one takes them from the orchestrator.
+it.live("follows a thread's own turns, queue and steers", () =>
+  Effect.gen(function* () {
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const turnEnds = yield* Queue.unbounded<void>();
+    const steers = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterSteerInput>();
+    const receipts = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+    const codex = makeCapturingCodexAdapter(yield* Ref.make<ReadonlyArray<CapturedTurn>>([]), {
+      response: "Done.",
+      modelSelection,
+      holdTurn: Queue.take(turnEnds),
+    });
+    // As the real one, it says later whether its agent read a steer.
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
+      ...codex,
+      openSession: (input) =>
+        Effect.map(codex.openSession(input), (session) => ({
+          ...session,
+          reportsSteerAcceptance: true,
+          events: Stream.merge(session.events, Stream.fromQueue(receipts)),
+          steerTurn: (steer) => Effect.asVoid(Queue.offer(steers, steer)),
+        })),
+    };
+    const scenario = Effect.gen(function* () {
+      const todos = yield* ProjectTodos.ProjectTodos;
+      const engine = yield* Orchestrator.OrchestratorV2;
+      const origin = { createdBy: "user", creationSource: "web" } as const;
+      yield* engine.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId: threadA,
+        projectId: app,
+        title: "A",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        ...origin,
+      });
+      const until = (...wanted: ReadonlyArray<string>) =>
+        todos.subscribeList({ projectId: app }).pipe(
+          Stream.map((list) => list.todos.map(described).sort()),
+          Stream.takeUntil((seen) => seen.join() === wanted.join()),
+          Stream.runDrain,
+          Effect.timeoutOption("5 seconds"),
+          Effect.andThen(shows(...wanted)),
+        );
+      const dispatch = Effect.fnUntraced(function* (
+        todo: Todo,
+        type: "start_immediately" | "queue_after_active",
+      ) {
+        const { messageId, text, context } = message(todo.text, [todo]);
+        yield* engine.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`send ${todo.text}`),
+          threadId: threadA,
+          messageId,
+          text,
+          context: context as never,
+          attachments: [],
+          dispatchMode: { type },
+          ...origin,
+        });
+        const { runs } = yield* engine.getThreadRecords(threadA, ["runs"]);
+        return runs.at(-1)!.id;
+      });
+      const [a, b, c, d] = yield* Effect.forEach(["a", "b", "c", "d"], (text) =>
+        todos.add({ projectId: app, text }),
+      );
+
+      /** Sends one into the turn from the queue; the result reports what became of it. */
+      const steer = Effect.fnUntraced(function* (todo: Todo, targetRunId: RunId) {
+        const queuedRunId = yield* dispatch(todo, "queue_after_active");
+        yield* engine.dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make(`promote ${todo.text}`),
+          threadId: threadA,
+          queuedRunId,
+          targetRunId,
+        });
+        const sent = yield* Queue.take(steers).pipe(Effect.timeout("5 seconds"));
+        return (status: "completed" | "cancelled") =>
+          Queue.offer(receipts, {
+            type: "steer.updated",
+            driver: codex.driver,
+            threadId: sent.threadId,
+            runId: sent.runId,
+            messageId: sent.message.messageId,
+            status,
+          });
+      });
+
+      const running = yield* dispatch(a!, "start_immediately");
+      yield* until("a:doing thread-a", "b:todo", "c:todo", "d:todo");
+      // A message sent before the provider has the turn joins it instead of steering it.
+      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+      yield* events
+        .streamProjectedApplicationEvents({
+          afterSequence: 0,
+          filter: (stored) =>
+            "event" in stored &&
+            stored.event.type === "provider-turn.updated" &&
+            stored.event.payload.status === "running",
+          project: ({ sequence }) => ({ sequence }),
+        })
+        .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("5 seconds"));
+      yield* dispatch(d!, "queue_after_active");
+      yield* until("a:doing thread-a", "b:todo", "c:todo", "d:todo queued thread-a");
+      const dropped = yield* steer(c!, running);
+      const read = yield* steer(b!, running);
+      // With the turn, and not with its agent until it has read them.
+      yield* until("a:doing thread-a", "b:todo", "c:todo", "d:todo queued thread-a");
+      yield* dropped("cancelled");
+      yield* read("completed");
+      yield* until("a:doing thread-a", "b:doing thread-a", "c:todo", "d:todo queued thread-a");
+      yield* Queue.offer(turnEnds, undefined);
+      yield* until("a:doing thread-a", "b:doing thread-a", "c:todo", "d:doing thread-a");
+    });
+    const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+      { name: "project-todos" },
+      ProviderAdapterRegistry.layerSingle(adapter),
+      { databaseLayer: Sqlite.layerMemory },
+    );
+    const layerEvents = OrchestrationEventStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+    yield* scenario.pipe(
+      Effect.provide(
+        TodoThreadLinks.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(layer(), layerEvents, layerOrchestrator)),
+        ),
+      ),
+    );
+  }),
 );
 
 it.effect("edits, reopens and deletes, and streams only its own project", () =>

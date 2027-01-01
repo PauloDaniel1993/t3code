@@ -1,7 +1,10 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextId } from "@t3tools/contracts/composerContext";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import { parseNewThreadLink } from "@t3tools/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -17,7 +20,12 @@ describe("composerPromptLink", () => {
       contextId: "image_abc" as ComposerContextId,
       label: "screenshot.png",
     });
-    useComposerDraftStore.getState().setPrompt(target, `Why does ${image} look wrong?`);
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(target, `Why does ${image} look wrong?`);
+    // A task's label is cut; its words are not.
+    const text = `Fix ${"every page ".repeat(30)}first`;
+    const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1"), text };
+    store.addEnvironmentContexts(target, [todoContextRecord(task)]);
 
     const link = composerPromptLink({
       target,
@@ -32,7 +40,7 @@ describe("composerPromptLink", () => {
     const parsed = parseNewThreadLink(new URL(link!).search);
     expect(parsed).toMatchObject({
       ok: true,
-      value: { prompt: { text: "Why does screenshot.png look wrong?" } },
+      value: { prompt: { text: `Why does screenshot.png look wrong? ${text}` } },
     });
   });
 
