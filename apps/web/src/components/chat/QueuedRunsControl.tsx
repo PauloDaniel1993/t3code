@@ -561,14 +561,16 @@ function QueuedTodoChip(props: {
 }) {
   const { environmentId, threadId, record, list } = props;
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
-  const [holder, queue] = [todo?.threadId, todo?.queuedIn];
-  const holderAtWork = useThreadAtWork(environmentId, holder);
-  const queueAtWork = useThreadAtWork(environmentId, queue);
-  const atWork = (id: ThreadId) => (id === holder && holderAtWork) || (id === queue && queueAtWork);
+  const holder = todo?.threadId;
+  const holderAtWork = useQuietThreadShellSelector(
+    holder ? { environmentId, threadId: holder } : null,
+    selectAtWork,
+  );
+  const projectId = useQuietThreadShellSelector({ environmentId, threadId }, selectProject);
   return (
     <TodoContextChip
       record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, threadId, atWork) : null}
+      gone={list ? goneTodo(record, todo, { id: threadId, projectId }, () => holderAtWork) : null}
     />
   );
 }
@@ -576,8 +578,7 @@ function QueuedTodoChip(props: {
 /** As the server tells it: a thread this client has not loaded is not at work. */
 const selectAtWork = (shell: EnvironmentThreadShell | null) =>
   shell !== null && threadIsAtWork(shell.source);
-const useThreadAtWork = (environmentId: EnvironmentId, threadId: ThreadId | undefined) =>
-  useQuietThreadShellSelector(threadId ? { environmentId, threadId } : null, selectAtWork);
+const selectProject = (shell: EnvironmentThreadShell | null) => shell?.projectId;
 
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 

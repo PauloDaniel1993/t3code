@@ -2,7 +2,7 @@ import type {
   ApplicationProjectEvent,
   ApplicationStoredEvent,
 } from "@t3tools/contracts/applicationEvent";
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
@@ -71,31 +71,26 @@ export interface Threads<E> {
   /** The messages its agent does not have yet: in its queue, or steered into its turn and unread. */
   readonly waiting: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<SentMessage>, E>;
 }
-export type SentMessage = Pick<OrchestrationV2ConversationMessage, "text" | "context">;
+export type SentMessage = Pick<OrchestrationV2ConversationMessage, "id" | "text" | "context">;
 
 /** Only a record the text links reaches the agent. */
-const linked = (message: SentMessage) =>
+const linked = (message: Pick<SentMessage, "text" | "context">) =>
   sentTodoContexts(message.text, message.context?.records ?? []);
 
-/** The thread's claim on the items these messages link. */
+/** The thread's claim on these items. */
 const claim = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
   threadId: ThreadId,
   projectId: ProjectId,
-  messages: ReadonlyArray<SentMessage>,
+  records: ProjectTodos.TodoClaim["todos"],
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  const records = messages.flatMap(linked);
   const sent = yield* Effect.forEach(records, ({ todoId }) => todos.find(projectId, todoId));
   const holders = new Set(
-    sent.flatMap((todo) =>
-      [todo?.status === "doing" ? todo.threadId : undefined, todo?.queuedIn].filter(
-        (holder) => holder !== undefined,
-      ),
-    ),
+    sent.flatMap((todo) => (todo?.status === "doing" && todo.threadId ? [todo.threadId] : [])),
   );
   holders.delete(threadId);
-  // One that another thread has, or has in its queue, stays there while that thread is at work.
+  // One that another thread is doing stays there while that thread is at work.
   const idle = yield* Effect.filter([...holders], (holder) =>
     Effect.map(threads.atWork(holder), (busy) => !busy),
   );
@@ -103,13 +98,22 @@ const claim = Effect.fnUntraced(function* <E>(
   return { threadId, projectId, todos: records, idle };
 });
 
-/** Notes what waits in a thread, from all its waiting messages: two may link the same item. */
-const noteWaiting = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: ThreadId) {
+/**
+ * Notes what waits in a thread, from all its waiting messages: two may link the same item. The one
+ * that was just `written` also takes its items from threads that stopped.
+ */
+const noteWaiting = Effect.fnUntraced(function* <E>(
+  threads: Threads<E>,
+  threadId: ThreadId,
+  written?: MessageId,
+) {
   const todos = yield* ProjectTodos.ProjectTodos;
   const projectId = yield* threads.projectOf(threadId);
   if (projectId === null) return yield* todos.release(threadId);
   const waiting = yield* threads.waiting(threadId);
-  yield* todos.queue(yield* claim(threads, threadId, projectId, waiting));
+  const sent = waiting.filter(({ id }) => id === written).flatMap(linked);
+  const { idle } = yield* claim(threads, threadId, projectId, sent);
+  yield* todos.queue({ threadId, projectId, todos: waiting.flatMap(linked), sent, idle });
 });
 
 /** Gives back the items of those of these threads that are gone or in another project. */
@@ -146,7 +150,7 @@ export const handle = Effect.fnUntraced(
         if (item.type !== "user_message") return;
         const projectId = yield* threads.projectOf(item.threadId);
         if (item.status === "completed" && item.runId !== null && projectId !== null) {
-          const claimed = yield* claim(threads, item.threadId, projectId, [item]);
+          const claimed = yield* claim(threads, item.threadId, projectId, linked(item));
           // The item may be written again later; when its agent received it does not change.
           const at = item.completedAt ?? event.occurredAt;
           yield* todos.take({ ...claimed, runId: item.runId, at });
@@ -155,7 +159,7 @@ export const handle = Effect.fnUntraced(
       }
       case "message.updated":
         if (linked(event.payload).length > 0 || (yield* todos.hasQueued(event.threadId))) {
-          yield* noteWaiting(threads, event.threadId);
+          yield* noteWaiting(threads, event.threadId, event.payload.id);
         }
         return;
       case "run.updated": {
@@ -230,7 +234,8 @@ export const layer = Layer.effectDiscard(
           turnItemTypes: ["user_message"],
           turnItemStatuses: ["pending"],
         });
-        return [...messages, ...turnItems.filter(isUnreadUserSteer)];
+        const steers = turnItems.filter(isUnreadUserSteer);
+        return [...messages, ...steers.map((steer) => ({ ...steer, id: steer.messageId }))];
       }),
     };
     // A failed stream comes back after the last event handled, so no change is skipped.

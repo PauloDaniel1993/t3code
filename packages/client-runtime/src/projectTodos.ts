@@ -17,7 +17,7 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
 
-export type TodoRefusal = "other-project" | "other-thread" | "queued" | "question";
+export type TodoRefusal = "other-project" | "other-thread" | "question";
 
 /**
  * Whether a thread keeps the tasks it is doing: one that stopped gives them to the next message
@@ -31,11 +31,11 @@ export const keepsTodos = (
 
 /**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
- * is at work with it or has it in its queue, or the composer holds an answer to an agent's
- * question, which carries no tasks.
+ * is at work with it, or the composer holds an answer to an agent's question, which carries no
+ * tasks. One that waits in another thread's queue can: the first agent that gets it does it.
  */
 export function todoRefusal(
-  todo: Pick<Todo, "projectId" | "status" | "threadId" | "queuedIn">,
+  todo: Pick<Todo, "projectId" | "status" | "threadId">,
   target: {
     readonly projectId: ProjectId | null;
     readonly threadId: ThreadId | null;
@@ -44,10 +44,8 @@ export function todoRefusal(
   keeps: (threadId: ThreadId) => boolean,
 ): TodoRefusal | null {
   if (todo.projectId !== target.projectId) return "other-project";
-  const kept = (holder: ThreadId | undefined) =>
-    holder !== undefined && holder !== target.threadId && keeps(holder);
-  if (todo.status === "doing" && kept(todo.threadId)) return "other-thread";
-  if (kept(todo.queuedIn)) return "queued";
+  const holder = todo.status === "doing" ? todo.threadId : undefined;
+  if (holder !== undefined && holder !== target.threadId && keeps(holder)) return "other-thread";
   return target.answeringQuestion ? "question" : null;
 }
 
@@ -62,10 +60,10 @@ export const sentTodosInput = (
 ): TodoListInput => ({ projectId, todoIds: sentTodoIds(sent) });
 
 export interface UnsendableTodo {
-  readonly reason: "other-thread" | "queued" | "deleted" | "finished" | "reworded" | "unchecked";
+  readonly reason: "other-thread" | "deleted" | "finished" | "reworded" | "unchecked";
   /** The task's words as they are now, or as they were sent for one that is gone or unread. */
   readonly text: string;
-  /** The thread that is doing it or has it in its queue. */
+  /** The thread that is doing it. */
   readonly holder?: ThreadId;
   /** For one that was finished since it was attached: the record that asks to redo it. */
   readonly redo?: TodoContextRecord;
@@ -105,12 +103,10 @@ export function unsendableTodo(
         (id) => id === threadId || (!sentTo.has(id) && keeps(id)),
       );
       if (refusal !== null) {
-        const queued = refusal === "queued";
-        const holder = queued ? todo.queuedIn : todo.threadId;
         return {
-          reason: queued ? "queued" : "other-thread",
+          reason: "other-thread",
           text: todo.text,
-          ...(holder === undefined ? {} : { holder }),
+          ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
         };
       }
       // Nobody asked for finished work to be redone, unless the message says it knew.

@@ -16,13 +16,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
   workflow: null as unknown,
   todos: [] as ReadonlyArray<object>,
+  threadProject: "project:one",
   command: vi.fn<() => Promise<unknown>>(),
 }));
 
@@ -46,6 +47,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
       target === null || target.threadId === "thread:not-loaded"
         ? null
         : {
+            projectId: state.threadProject,
             source: { activityRunStatus: target.threadId === "thread:at-work" ? "running" : null },
           },
     )) as never,
@@ -400,10 +402,6 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
       [{ ...task, status: "doing", threadId: "thread:at-work" }],
       "Task, Fix the sidebar. Left out: another thread has it",
     ],
-    [
-      [{ ...task, status: "todo", queuedIn: "thread:at-work" }],
-      "Task, Fix the sidebar. Left out: another thread has it",
-    ],
     [[{ ...task, status: "doing", threadId: "thread:stopped" }], "Task, Fix the sidebar"],
     [[{ ...task, status: "doing", threadId: "thread:not-loaded" }], "Task, Fix the sidebar"],
     [[], "Task, Fix the sidebar. Left out: deleted"],
@@ -413,4 +411,10 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
     await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
   }
+  // Its thread was moved to another project, whose agent has another list.
+  state.todos = [{ ...task, status: "todo" }];
+  state.threadProject = "project:two";
+  onTestFinished(() => void (state.threadProject = "project:one"));
+  await using _screen = await renderQueue();
+  await expect.element(page.getByLabelText(/Left out: it is on another project/)).toBeVisible();
 });

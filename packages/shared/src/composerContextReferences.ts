@@ -10,7 +10,7 @@ import {
   type ThreadContextRecord,
   type TodoContextRecord,
 } from "@t3tools/contracts/composerContext";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 
@@ -485,32 +485,28 @@ const GONE_TODOS = {
   ],
 } as const;
 
-/** What the list and its threads tell of a waiting task; only its server knows one that `moved`. */
-export type GoneTodo = Exclude<keyof typeof GONE_TODOS, "moved">;
+export type GoneTodo = keyof typeof GONE_TODOS;
 
 /** A task as its message is delivered. */
-export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: keyof typeof GONE_TODOS };
+export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: GoneTodo };
 
 /**
- * Why a message that waits in `threadId` will leave a task out, from the task as it is now.
+ * Why a message that waits in `thread` will leave a task out, from the task as it is now.
  * `atWork` tells whether another thread is: one that is not keeps nothing. The client that shows
  * the message and the server that delivers it both ask here, so what is shown is what happens.
  */
 export function goneTodo(
-  record: Pick<TodoContextRecord, "completedAt" | "shared">,
-  todo: Pick<Todo, "status" | "threadId" | "queuedIn" | "completedAt"> | null,
-  threadId: ThreadId,
+  record: Pick<TodoContextRecord, "projectId" | "completedAt" | "shared">,
+  todo: Pick<Todo, "status" | "threadId" | "completedAt"> | null,
+  thread: { readonly id: ThreadId; readonly projectId: ProjectId | undefined },
   atWork: (threadId: ThreadId) => boolean,
 ): GoneTodo | null {
+  if (record.projectId !== (thread.projectId ?? record.projectId)) return "moved";
   if (todo === null) return "deleted";
   if (record.shared) return null;
   if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
-  const doing = todo.status === "doing" ? todo.threadId : undefined;
-  if (doing === threadId) return null;
-  const taken = [doing, todo.queuedIn].some(
-    (holder) => holder !== undefined && holder !== threadId && atWork(holder),
-  );
-  return taken ? "taken" : null;
+  const holder = todo.status === "doing" ? todo.threadId : undefined;
+  return holder !== undefined && holder !== thread.id && atWork(holder) ? "taken" : null;
 }
 
 export function formatComposerContextProviderPayload(
@@ -615,7 +611,7 @@ export function formatComposerContextProviderPayload(
       }
       return [
         formatTodoContextWords(record),
-        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the to-do is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
+        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. Once it is finished and checked, also if that is in a later turn, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the to-do is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
     case "environment":
       return [

@@ -235,16 +235,20 @@ describe("provider projection", () => {
     expect(projected.split("</t3_context>")).toHaveLength(2);
     // Some clients list their tools only in a search: an agent that skips it thinks it has none.
     expect(projected).toContain("search your tools for it before");
+    // An agent that asked first finishes in the turn that has the answer.
+    expect(projected).toContain("also if that is in a later turn");
   });
 
   it("tells which waiting task its thread will leave out", () => {
     const [own, other] = [ThreadId.make("own"), ThreadId.make("other")];
+    const [app, game] = [ProjectId.make("project-1"), ProjectId.make("project-2")];
     const at = "2027-01-01T10:00:00.000Z";
     const gone = (
       todo: Parameters<typeof goneTodo>[1],
-      record: Parameters<typeof goneTodo>[0] = {},
+      record: Partial<Parameters<typeof goneTodo>[0]> = {},
       atWork = true,
-    ) => goneTodo(record, todo, own, () => atWork);
+      projectId?: ProjectId,
+    ) => goneTodo({ projectId: app, ...record }, todo, { id: own, projectId }, () => atWork);
     expect(gone({ status: "todo" })).toBeNull();
     expect(gone(null)).toBe("deleted");
     expect(gone({ status: "done", completedAt: at })).toBe("finished");
@@ -252,11 +256,9 @@ describe("provider projection", () => {
     expect(gone({ status: "doing", threadId: other })).toBe("taken");
     expect(gone({ status: "doing", threadId: other }, {}, false)).toBeNull();
     expect(gone({ status: "doing", threadId: own })).toBeNull();
-    // Nor what waits for another thread's turn, unless that one stopped or this one has it.
-    expect(gone({ status: "todo", queuedIn: other })).toBe("taken");
-    expect(gone({ status: "todo", queuedIn: other }, {}, false)).toBeNull();
-    expect(gone({ status: "todo", queuedIn: own })).toBeNull();
-    expect(gone({ status: "doing", threadId: own, queuedIn: other })).toBeNull();
+    // Nor any once the thread is in another project.
+    expect(gone({ status: "todo" }, {}, true, app)).toBeNull();
+    expect(gone({ status: "todo" }, {}, true, game)).toBe("moved");
     // Each of several models does it, also beside or after the others. None does a deleted one.
     const shared = { shared: true } as const;
     expect(gone({ status: "doing", threadId: other }, shared)).toBeNull();

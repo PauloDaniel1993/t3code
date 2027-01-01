@@ -778,15 +778,11 @@ export function useComposerSend(input: ComposerSendInput) {
                     ? // Only a side chat is refused a task its own thread has.
                       [
                         msg("Attached task stays with this thread"),
-                        refused.reason === "queued"
-                          ? msg`"${{ title }}" waits in this thread's queue. Remove it to start the side chat.`
-                          : msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+                        msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
                       ]
                     : [
                         msg("Attached task is with another thread"),
-                        refused.reason === "queued"
-                          ? msg`"${{ title }}" waits in another thread's queue. Remove it to send, or remove that message first.`
-                          : msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
+                        msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
                       ];
         toastManager.add(
           stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),

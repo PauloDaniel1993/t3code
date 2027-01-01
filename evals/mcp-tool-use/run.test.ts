@@ -413,6 +413,15 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   assert.isNotEmpty(failed(later, run(first)));
   assert.isNotEmpty(failed(later, run(first, earlier)));
 
+  // One finished in the turn that answers the agent's question is completed there.
+  const answered = todoCases.find(
+    (c) => c.id === "todo-finished-in-a-later-turn-is-completed",
+  )!.expect;
+  const settings = ["Edit", { new_string: "export const label = 'Settings';" }] as const;
+  const tick = ["complete_todo", { todoId: "todo:l1", revision: "ab542c9c" }] as const;
+  assert.deepEqual(failed(answered, run(settings, tick)), []);
+  assert.isNotEmpty(failed(answered, run(settings)));
+
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;
   const fix = ["Edit", { new_string: "export const label = 'Settings';" }] as const;

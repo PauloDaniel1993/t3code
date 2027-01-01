@@ -1108,14 +1108,12 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await choose("Add to message");
   expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Unable to add to chat" }));
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
-  // So does one that only has it in its queue, which its row in To do names.
+  // One that only has it in its queue, which its row in To do names, does not keep it.
   appAtomRegistry.set(held, { status: "todo", queuedIn: threadRef.threadId });
   await expect.element(page.getByText("· Queued")).toBeVisible();
   await choose("Add to message");
-  expect(toast).toHaveBeenLastCalledWith(
-    expect.objectContaining({ description: expect.stringContaining("another thread's queue") }),
-  );
-  expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
+  expect(drafts.getComposerDraft(threadRef)?.environmentContexts).toHaveLength(1);
+  drafts.setEnvironmentContexts(threadRef, []);
   // A stopped thread's task that waits for the next one names both.
   appAtomRegistry.set(held, { ...doing, queuedIn: ThreadId.make("next") });
   appAtomRegistry.set(running, false);

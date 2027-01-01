@@ -21,6 +21,7 @@ export function TodoContextChip(props: {
     finished: gt`Left out: already complete`,
     deleted: gt`Left out: deleted`,
     taken: gt`Left out: another thread has it`,
+    moved: gt`Left out: it is on another project's list`,
   };
   const reason = props.gone ? leftOut[props.gone] : null;
   const name = redo ? gt`Completed task to redo, ${{ label }}` : gt`Task, ${{ label }}`;
