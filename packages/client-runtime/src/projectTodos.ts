@@ -7,10 +7,15 @@ import {
   type TodoListResult,
   type TodoStatus,
 } from "@t3tools/contracts/todo";
-import { holdsTodos, todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  holdsTodos,
+  todoContextRecord,
+  todoThreads,
+} from "@t3tools/shared/composerContextReferences";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
+import { resolveThreadRequest } from "./state/threadStatus.ts";
 
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
@@ -22,13 +27,45 @@ export type TodoRefusal = "other-project" | "other-thread" | "question";
 export const keepsTodos = (shell: Pick<EnvironmentThreadShell, "source"> | null, live: boolean) =>
   shell === null ? !live : holdsTodos(shell.source);
 
+export interface TodoActivity {
+  /** The thread to name: one that waits for the user, or else one that is at work. */
+  readonly threadId: ThreadId;
+  readonly state: "approval" | "input" | "action" | "working" | "idle";
+  /** One of them keeps the task from other threads. */
+  readonly kept: boolean;
+}
+
+/**
+ * What the threads that are doing a task are at. They have it until it is completed or given back,
+ * so Doing alone does not say that one is at work.
+ */
+export function todoActivity(
+  todo: Pick<Todo, "status" | "threadId" | "otherThreadIds"> | null,
+  shellOf: (threadId: ThreadId) => EnvironmentThreadShell | null,
+  live: boolean,
+): TodoActivity | null {
+  const all = todoThreads(todo).map((threadId): TodoActivity => {
+    const shell = shellOf(threadId);
+    const kept = keepsTodos(shell, live);
+    const request = shell === null ? null : resolveThreadRequest(shell);
+    if (request !== null && request !== "request") return { threadId, state: request, kept };
+    // An agent of its own may be at work on another machine.
+    return { threadId, state: kept || shell?.remoteWorking === true ? "working" : "idle", kept };
+  });
+  const named =
+    all.find(({ state }) => state !== "working" && state !== "idle") ??
+    all.find(({ state }) => state === "working") ??
+    all[0];
+  return named === undefined ? null : { ...named, kept: all.some(({ kept }) => kept) };
+}
+
 /**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
  * is at work with it, or the composer holds an answer to an agent's question, which carries no
  * tasks. One that waits in another thread's message can: the first agent that gets it does it.
  */
 export function todoRefusal(
-  todo: Pick<Todo, "projectId" | "status" | "threadId">,
+  todo: Pick<Todo, "projectId" | "status" | "threadId" | "otherThreadIds">,
   target: {
     readonly projectId: ProjectId | null;
     readonly threadId: ThreadId | null;
@@ -37,8 +74,8 @@ export function todoRefusal(
   keeps: (threadId: ThreadId) => boolean,
 ): TodoRefusal | null {
   if (todo.projectId !== target.projectId) return "other-project";
-  const holder = todo.status === "doing" ? todo.threadId : undefined;
-  if (holder !== undefined && holder !== target.threadId && keeps(holder)) return "other-thread";
+  const holders = todoThreads(todo);
+  if (holders.every((id) => id !== target.threadId) && holders.some(keeps)) return "other-thread";
   return target.answeringQuestion ? "question" : null;
 }
 
@@ -83,6 +120,14 @@ export const todoEditingRowsAtom = Atom.family((_listKey: string) =>
 /** How many rows a section opens with, so the rest of the card stays near, and "Show more" adds. */
 export const TODO_FIRST_PAGE = 5;
 export const TODO_PAGE = 100;
+/** How many each section of a list shows, kept while the user goes from thread to thread. */
+export const todoLimitsAtom = Atom.family((_listKey: string) =>
+  Atom.make<Readonly<Record<TodoStatus, number>>>({
+    todo: TODO_FIRST_PAGE,
+    doing: TODO_FIRST_PAGE,
+    done: TODO_FIRST_PAGE,
+  }).pipe(Atom.keepAlive),
+);
 
 export interface TodoSection {
   readonly rows: ReadonlyArray<Todo>;
@@ -96,13 +141,13 @@ export interface TodoSection {
 /**
  * The list a page at a time. A row in `editing`, as it was when its edit began, stays where it was
  * opened until the edit ends, also once its task has moved or is no longer sent: it is extra there,
- * and counted only where it is now. Tasks of `waiting` threads are on screen past their page.
+ * and counted only where it is now. Tasks in `waiting`, for the user, are on screen past their page.
  */
 export function todoSections(
   list: TodoListResult,
   shown: Readonly<Record<TodoStatus, number>>,
   editing: ReadonlyArray<Todo>,
-  waiting: ReadonlyArray<ThreadId>,
+  waiting: ReadonlyArray<Todo["id"]>,
 ): Record<TodoStatus, TodoSection> {
   const opened = new Map(editing.map((todo) => [todo.id, todo.status]));
   const sent = new Set(list.todos.map((todo) => todo.id));
@@ -122,8 +167,7 @@ export function todoSections(
     // The page is the list's own; a row kept for its edit is added to it, not counted in it.
     const rows = all.filter((todo, index) =>
       settled === null
-        ? index < shown[status] ||
-          (status === "doing" && todo.threadId !== undefined && waiting.includes(todo.threadId))
+        ? index < shown[status] || (status === "doing" && waiting.includes(todo.id))
         : opened.has(todo.id) || settled[status].rows.some((row) => row.id === todo.id),
     );
     return {

@@ -8,6 +8,7 @@ import {
   keepsTodos,
   sentTodosInput,
   TODO_PAGE,
+  todoActivity,
   todoRefusal,
   todoSections,
 } from "./projectTodos.ts";
@@ -66,6 +67,31 @@ it("lets a thread keep its tasks while it is at work, or may be", () => {
   expect(shell({ pendingBackgroundTasks: [{ kind: "command" }] })).toBe(false);
 });
 
+it("says of a task sent to several models what the busiest of its threads is at", () => {
+  const [a, b, c] = ["thread-a", "thread-b", "thread-c"].map((id) => ThreadId.make(id));
+  const shared = { ...task("a", "doing", a), otherThreadIds: [b!, c!] };
+  const stopped = { source: { status: "completed" } };
+  const running = { source: { status: "running", activityRunStatus: "running" } };
+  const asks = {
+    hasPendingUserInput: true,
+    source: { ...running.source, pendingRuntimeRequest: { kind: "user_input" } },
+  };
+  const at = (...shells: ReadonlyArray<object | null>) =>
+    todoActivity(shared, (id) => (shells[[a, b, c].indexOf(id)] ?? null) as never, true);
+  expect(at(stopped, stopped, stopped)).toEqual({ threadId: a, state: "idle", kept: false });
+  expect(at(stopped, running, stopped)).toEqual({ threadId: b, state: "working", kept: true });
+  // One that waits for the user is named first, and the one at work still keeps the task.
+  expect(at(stopped, running, asks)).toEqual({ threadId: c, state: "input", kept: true });
+  expect(at({ ...stopped, remoteWorking: true })).toMatchObject({ threadId: a, state: "working" });
+  expect(todoActivity({ ...shared, status: "done" }, () => null, true)).toBeNull();
+  // It is refused to other threads while one of them is at work, and never to one of them.
+  const target = { projectId: app, threadId: here, answeringQuestion: false };
+  const held = { ...task("a", "doing", b), otherThreadIds: [c!] };
+  expect(todoRefusal(held, target, (id) => id === c)).toBe("other-thread");
+  expect(todoRefusal(held, target, () => false)).toBeNull();
+  expect(todoRefusal({ ...held, otherThreadIds: [c!, here] }, target, keeps)).toBeNull();
+});
+
 it("gives a draft's tasks the words they have now, and asks for each once", () => {
   const mine = task("a", "doing", here);
   const old = { ...task("c", "done"), completedAt: "2026-12-31T11:00:00.000Z" };
@@ -112,7 +138,7 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
     { todos: stopped, completedCount: 0 },
     { ...shown, doing: 1 },
     [],
-    [stopped[2]!.threadId!],
+    [stopped[2]!.id],
   );
   expect(asks.doing).toMatchObject({ rows: [stopped[0], stopped[2]], count: 3, more: 1 });
 

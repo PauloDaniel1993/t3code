@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import { keepsTodos } from "@t3tools/client-runtime/project-todos";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import type { TodoListResult } from "@t3tools/contracts/todo";
@@ -11,8 +9,7 @@ import {
 import { ListRestartIcon, ListTodoIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
-import { useQuietThreadShellSelector } from "../state/entities";
-import { environmentShell } from "../state/shell";
+import { useTodoActivities } from "../state/threads";
 import { ContextChip, ContextChipLabel } from "./ContextChip";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -77,16 +74,11 @@ export interface PendingTodos {
 export function PendingTodoChip(props: PendingTodos & { readonly record: TodoContextRecord }) {
   const { environmentId, thread, list, record } = props;
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
-  const holder = todo?.threadId;
-  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
-  const keeps = useQuietThreadShellSelector(
-    holder ? { environmentId, threadId: holder } : null,
-    (shell) => keepsTodos(shell, live),
-  );
+  const activity = useTodoActivities(environmentId, todo === null ? [] : [todo]).get(record.todoId);
   return (
     <TodoContextChip
       record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, thread, () => keeps) : null}
+      gone={list ? goneTodo(record, todo, thread, () => activity?.kept === true) : null}
     />
   );
 }

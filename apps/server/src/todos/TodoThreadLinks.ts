@@ -7,7 +7,11 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
-import { holdsTodos, sentTodoContexts } from "@t3tools/shared/composerContextReferences";
+import {
+  holdsTodos,
+  sentTodoContexts,
+  todoThreads,
+} from "@t3tools/shared/composerContextReferences";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
@@ -75,9 +79,7 @@ const claim = Effect.fnUntraced(function* <E>(
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
   const sent = yield* Effect.forEach(records, ({ todoId }) => todos.find(projectId, todoId));
-  const holders = new Set(
-    sent.flatMap((todo) => (todo?.status === "doing" && todo.threadId ? [todo.threadId] : [])),
-  );
+  const holders = new Set(sent.flatMap(todoThreads));
   holders.delete(threadId);
   // One that another thread is doing stays there while that thread keeps it.
   const idle = yield* Effect.filter([...holders], (holder) =>

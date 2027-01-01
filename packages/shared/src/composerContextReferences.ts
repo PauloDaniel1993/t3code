@@ -516,6 +516,14 @@ export const holdsTodos = (
     thread.pendingRuntimeRequest.blocking !== false
   );
 
+/** The threads that are doing a task. */
+export const todoThreads = (
+  todo: Pick<Todo, "status" | "threadId" | "otherThreadIds"> | null,
+): ReadonlyArray<ThreadId> =>
+  todo?.status === "doing" && todo.threadId !== undefined
+    ? [todo.threadId, ...(todo.otherThreadIds ?? [])]
+    : [];
+
 /**
  * Why a message to `thread` will leave a task out, from the task as it is now. `keeps` tells
  * whether another thread keeps it. The client that shows the message and the server that delivers
@@ -523,7 +531,7 @@ export const holdsTodos = (
  */
 export function goneTodo(
   record: Pick<TodoContextRecord, "projectId" | "completedAt" | "shared">,
-  todo: Pick<Todo, "status" | "threadId" | "completedAt" | "shared"> | null,
+  todo: Pick<Todo, "status" | "threadId" | "otherThreadIds" | "completedAt" | "shared"> | null,
   thread: { readonly id: ThreadId | null; readonly projectId: ProjectId | null | undefined },
   keeps: (threadId: ThreadId) => boolean,
 ): GoneTodo | null {
@@ -532,8 +540,8 @@ export function goneTodo(
   // Another of the models it was sent to has it, or has done it.
   if (record.shared !== undefined && record.shared === todo.shared) return null;
   if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
-  const holder = todo.status === "doing" ? todo.threadId : undefined;
-  return holder !== undefined && holder !== thread.id && keeps(holder) ? "taken" : null;
+  const holders = todoThreads(todo);
+  return holders.every((id) => id !== thread.id) && holders.some(keeps) ? "taken" : null;
 }
 
 export function formatComposerContextProviderPayload(

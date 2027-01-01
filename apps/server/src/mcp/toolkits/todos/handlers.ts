@@ -2,7 +2,11 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
-import { holdsTodos, sentTodoContexts } from "@t3tools/shared/composerContextReferences";
+import {
+  holdsTodos,
+  sentTodoContexts,
+  todoThreads,
+} from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -123,19 +127,20 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         const caller = yield* readCaller;
         const todos = yield* ProjectTodos.ProjectTodos;
         const todo = yield* todos.find(caller.projectId, todoId).pipe(Effect.mapError(toFailure));
-        const holder = todo?.status === "doing" ? todo.threadId : undefined;
-        const busy =
-          holder === undefined ||
-          holder === caller.threadId ||
-          holdsTodos(yield* readThread(holder));
-        const sent =
-          holder === caller.threadId ? undefined : yield* lastSent(caller.threadId, todoId);
+        const holders = todoThreads(todo);
+        const own = holders[0] === caller.threadId;
+        const idle = own
+          ? []
+          : yield* Effect.filter(holders, (holder) =>
+              Effect.map(readThread(holder), (thread) => !holdsTodos(thread)),
+            );
+        const sent = own ? undefined : yield* lastSent(caller.threadId, todoId);
         return yield* todos
           .complete(
             todoId,
             {
               ...caller,
-              idleHolder: busy ? undefined : holder,
+              idle,
               redoes: sent?.completedAt,
               shared: sent?.shared,
             },

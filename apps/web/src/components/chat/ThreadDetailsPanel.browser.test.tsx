@@ -877,7 +877,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
               : index < (input.completedLimit ?? 0),
           ),
         ],
-        completedCount: get(firstStatus) === "done" ? 13 : 12,
+        completedCount: get(firstStatus) === "done" ? 113 : 112,
       }),
     ) as never;
   });
@@ -925,12 +925,14 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await expect.element(completed).toHaveLength(5);
   // The keyboard goes to the first new row, for someone who can only read the list to its menu.
   appAtomRegistry.set(canEdit, false);
-  await page.getByRole("button", { name: "Show 7 more" }).click();
+  await page.getByRole("button", { name: "Show 100 more" }).click();
   await expect.element(completed).toHaveLength(12);
   await expect.element(page.getByRole("button", { name: "Task actions Old 3" })).toHaveFocus();
+  // Short again before all of them were shown.
   await page.getByRole("button", { name: "Show less" }).click();
   await expect.element(completed).toHaveLength(5);
-  await page.getByRole("button", { name: "Show 7 more" }).click();
+  await expect.element(page.getByRole("button", { name: "Show 100 more" })).toHaveFocus();
+  await page.getByRole("button", { name: "Show 100 more" }).click();
   await expect.element(completed).toHaveLength(12);
   appAtomRegistry.set(canEdit, true);
   expect([...new Set(requested)]).toEqual([0, 5, 105]);
@@ -958,7 +960,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   appAtomRegistry.set(firstStatus, "done");
   // It stays on screen where its edit holds it, and is counted once, where it is now.
   await expect.element(page.getByRole("button", { name: /^To do\s*0/ })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /^Complete\s*13/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Complete\s*113/ })).toBeVisible();
   await expect.element(edit).toHaveValue("Fix the sidebar today");
 
   // A second row can be reworded at the same time; the first keeps its words.
@@ -1093,19 +1095,30 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const asking = Atom.make<object>({});
   const listed = Atom.make(true).pipe(Atom.keepAlive);
   const doing = { status: "doing", threadId: threadRef.threadId } as const;
-  const held = Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle" | "shared">>(doing);
-  using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
-    Atom.make((get) =>
-      get(listed)
-        ? {
-            title: "Fix the build",
-            modelSelection: { instanceId: "codex", model: "gpt-5.5" },
-            runtime: null,
-            ...get(asking),
-            source: get(running) ? { activityRunStatus: "running" } : { status: "completed" },
-          }
-        : null,
-    ) as never,
+  const held =
+    Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle" | "otherThreadIds">>(doing);
+  const secondModel = ThreadId.make("second model");
+  const secondRuns = Atom.make(true).pipe(Atom.keepAlive);
+  const secondShell = Atom.make((get) => ({
+    title: "Fix the build, again",
+    modelSelection: { instanceId: "codex", model: "gpt-5.5" },
+    runtime: null,
+    source: get(secondRuns) ? { activityRunStatus: "running" } : { status: "completed" },
+  }));
+  using shells = vi.spyOn(environmentThreadShells, "quietThreadShellAtom");
+  const firstShell = Atom.make((get) =>
+    get(listed)
+      ? {
+          title: "Fix the build",
+          modelSelection: { instanceId: "codex", model: "gpt-5.5" },
+          runtime: null,
+          ...get(asking),
+          source: get(running) ? { activityRunStatus: "running" } : { status: "completed" },
+        }
+      : null,
+  );
+  shells.mockImplementation(
+    ({ threadId }) => (threadId === secondModel ? secondShell : firstShell) as never,
   );
   const threadList = Atom.make("live");
   using _list = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(threadList as never);
@@ -1176,9 +1189,17 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   expect(mark()).not.toBe(working);
   // The section says how many have stopped, also while it is closed.
   await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
-  // Another of the models it was sent to may be at work with it still.
-  appAtomRegistry.set(held, { ...doing, shared: "send" });
+  // Another of the models it was sent to is at work with it still: the row names that one's thread.
+  appAtomRegistry.set(held, { ...doing, otherThreadIds: [secondModel] });
+  await expect
+    .element(page.getByRole("link", { name: "Codex · GPT-5.5, Fix the build, again" }))
+    .toBeVisible();
   await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
+  expect(mark()).toBe(working);
+  // Until that one has stopped as well.
+  appAtomRegistry.set(secondRuns, false);
+  await expect.element(page.getByText("In this thread· Idle")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
   appAtomRegistry.set(held, doing);
   // From another thread the link names the model: threads of one send share their title.
   await screen.rerender(listIn(ThreadId.make("other")));

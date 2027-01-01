@@ -1,16 +1,16 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
-  keepsTodos,
   TODO_FIRST_PAGE,
   TODO_PAGE,
+  type TodoActivity,
   todoEditingRowsAtom,
   todoFieldAtom,
+  todoLimitsAtom,
   todoRefusal,
   todoSections,
 } from "@t3tools/client-runtime/project-todos";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -22,7 +22,6 @@ import {
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import { Link } from "@tanstack/react-router";
-import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import {
@@ -66,8 +65,7 @@ import {
 } from "../../speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
-import { environmentShell } from "../../state/shell";
-import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
+import { environmentThreadShells, threadKeepsTodos, useTodoActivities } from "../../state/threads";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -96,15 +94,12 @@ const OpenSections = Schema.Struct({
   todo: Schema.Boolean,
   doing: Schema.Boolean,
   done: Schema.Boolean,
-  /** How many rows each shows. */
-  limits: Schema.Struct({ todo: Schema.Number, doing: Schema.Number, done: Schema.Number }),
 });
 const DEFAULT_OPEN: typeof OpenSections.Type = {
   tasks: true,
   todo: true,
   doing: true,
   done: false,
-  limits: { todo: TODO_FIRST_PAGE, doing: TODO_FIRST_PAGE, done: TODO_FIRST_PAGE },
 };
 
 const NO_TODOS = { todos: [], completedCount: 0 };
@@ -114,54 +109,6 @@ const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>
   shell?.modelSelection.model ?? null;
-
-/**
- * What the thread that has a task is at: at work, waiting for the user, or stopped. It keeps a task
- * it was sent until the task is completed or given back, so Doing alone does not say it is at work.
- */
-type Holder = "working" | "approval" | "input" | "action" | "idle";
-const holderState = (
-  shell: EnvironmentThreadShell | null,
-  live: boolean,
-  shared: boolean,
-): Holder => {
-  const request = shell === null ? null : resolveThreadRequest(shell);
-  if (request !== null && request !== "request") return request;
-  // An agent of its own may be at work on another machine, or another of the models it was sent to.
-  return shared || shell?.remoteWorking === true || keepsTodos(shell, live) ? "working" : "idle";
-};
-const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
-function useHolder(
-  environmentId: EnvironmentId,
-  threadId: ThreadId | undefined,
-  shared: boolean,
-): Holder {
-  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
-  return useAtomValue(
-    threadId === undefined
-      ? NO_SHELL
-      : environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
-    (shell) => holderState(shell, live, shared),
-  );
-}
-
-/** Which of these tasks' threads wait for the user, and how many of the tasks are idle. */
-const holdersAtom = Atom.family((key: string) => {
-  const [environmentId, tasks] = JSON.parse(key) as [EnvironmentId, Array<[ThreadId, boolean]>];
-  return Atom.make((get) => {
-    const live = get(environmentShell.statusAtom(environmentId)) === "live";
-    const held = tasks.map(([threadId, shared]) => {
-      const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
-      return { threadId, state: holderState(get(shell), live, shared) };
-    });
-    return {
-      idle: held.filter(({ state }) => state === "idle").length,
-      waiting: held.flatMap(({ threadId, state }) =>
-        state === "idle" || state === "working" ? [] : [threadId],
-      ),
-    };
-  });
-});
 
 /** A task's text with the mic, for adding and for editing. Enter saves; Shift+Enter breaks the line. */
 function TodoField(props: {
@@ -314,11 +261,11 @@ function TodoThreadLink(props: {
   /** As the list gives it, for a thread this client has not loaded. */
   listedTitle: string | undefined;
   current: boolean;
-  /** Null when it is not at the task, but finished it or gave it back. */
-  holder: Holder | null;
+  /** Unset when it is not at the task, but finished it or gave it back. */
+  state: TodoActivity["state"] | undefined;
 }) {
   const gt = useGT();
-  const { environmentId, threadId, holder } = props;
+  const { environmentId, threadId, state } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useAtomValue(shell, selectShellTitle) ?? props.listedTitle;
   const openSideChat = useSideChatLinkClick({ environmentId, threadId });
@@ -339,10 +286,10 @@ function TodoThreadLink(props: {
     })`Needs you`,
   };
   const note =
-    holder === null || holder === "working" ? null : holder === "idle" ? (
+    state === undefined || state === "working" ? null : state === "idle" ? (
       <span className="shrink-0">· {gt`Idle`}</span>
     ) : (
-      <span className="shrink-0 text-foreground">· {waitsForUser[holder]}</span>
+      <span className="shrink-0 text-foreground">· {waitsForUser[state]}</span>
     );
   if (props.current) {
     return (
@@ -403,7 +350,7 @@ const STATUS_MARKS = {
  */
 function TodoStatusMark(props: {
   status: TodoStatus;
-  /** Its thread has stopped, so nobody is at work with it. */
+  /** Its threads have stopped, so nobody is at work with it. */
   idle: boolean;
   textId: string;
   disabled: boolean;
@@ -482,6 +429,8 @@ function focusFirstAdded(button: HTMLElement) {
 
 function TodoRow(props: {
   todo: Todo;
+  /** What its threads are at, while it is in Doing. */
+  activity: TodoActivity | null;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   canEdit: boolean;
@@ -499,7 +448,8 @@ function TodoRow(props: {
   onAddToMessage: (todo: Todo) => void;
 }) {
   const gt = useGT();
-  const { todo, commands, editingFrom } = props;
+  const { todo, activity, commands, editingFrom } = props;
+  const threadId = activity?.threadId ?? todo.threadId;
   const textId = useId();
   const menuLabelId = useId();
   const rowRef = useRef<HTMLLIElement>(null);
@@ -509,11 +459,6 @@ function TodoRow(props: {
   const [clipped, setClipped] = useState(false);
   const done = todo.status === "done";
   const doing = todo.status === "doing";
-  const holder = useHolder(
-    props.environmentId,
-    doing ? todo.threadId : undefined,
-    todo.shared !== undefined,
-  );
   const measure = (text: HTMLParagraphElement | null) => {
     if (!text) return;
     const update = () => setClipped(text.scrollHeight > text.clientHeight + 1);
@@ -618,7 +563,7 @@ function TodoRow(props: {
       />
       <TodoStatusMark
         status={todo.status}
-        idle={doing && holder === "idle"}
+        idle={activity?.state === "idle"}
         textId={textId}
         disabled={!props.canEdit}
         onToggle={() => void leave(() => commands.move(todo, done ? "todo" : "done"))}
@@ -652,13 +597,13 @@ function TodoRow(props: {
             </InlineButton>
           </div>
         ) : null}
-        {todo.threadId === undefined ? null : (
+        {threadId === undefined ? null : (
           <TodoThreadLink
             environmentId={props.environmentId}
-            threadId={todo.threadId}
-            listedTitle={todo.threadTitle}
-            current={todo.threadId === props.threadId}
-            holder={doing ? holder : null}
+            threadId={threadId}
+            listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
+            current={threadId === props.threadId}
+            state={activity?.state}
           />
         )}
       </div>
@@ -817,7 +762,11 @@ export function ThreadDetailsTodos(props: {
     });
     setFocusedEdit(on ? todo.id : null);
   };
-  const { limits } = open;
+  const limitsAtom = todoLimitsAtom(`${environmentId}:${projectId}`);
+  const limits = useAtomValue(limitsAtom);
+  const setLimits = useAtomSet(limitsAtom);
+  const setLimit = (section: TodoStatus, limit: number) =>
+    setLimits((current) => ({ ...current, [section]: limit }));
   const { data: live, error } = useEnvironmentQuery(
     serverEnvironment.todosLive({
       environmentId,
@@ -828,13 +777,11 @@ export function ThreadDetailsTodos(props: {
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
-  const doingThreads = (list ?? NO_TODOS).todos.flatMap((todo) =>
-    todo.status === "doing" && todo.threadId !== undefined
-      ? [[todo.threadId, todo.shared !== undefined]]
-      : [],
-  );
-  const { waiting, idle } = useAtomValue(
-    holdersAtom(JSON.stringify([environmentId, doingThreads])),
+  const activities = useTodoActivities(environmentId, (list ?? NO_TODOS).todos);
+  const states = [...activities].map(([id, activity]) => ({ id, state: activity?.state }));
+  const idle = states.filter(({ state }) => state === "idle").length;
+  const waiting = states.flatMap(({ id, state }) =>
+    state === undefined || state === "idle" || state === "working" ? [] : [id],
   );
   const doingNotes = [
     ...(waiting.length > 0
@@ -979,7 +926,7 @@ export function ThreadDetailsTodos(props: {
           ? null
           : SECTIONS.map(({ status, label }) => {
               const { count, more } = sections[status];
-              const less = limits[status] > TODO_FIRST_PAGE && count > TODO_FIRST_PAGE;
+              const long = limits[status] > TODO_FIRST_PAGE && count > TODO_FIRST_PAGE;
               // A closed section, or list, only holds the rows being edited, so their text is kept.
               const rows =
                 shown && open[status]
@@ -1010,6 +957,7 @@ export function ThreadDetailsTodos(props: {
                           <TodoRow
                             key={todo.id}
                             todo={todo}
+                            activity={activities.get(todo.id) ?? null}
                             environmentId={environmentId}
                             threadId={props.threadId}
                             canEdit={canEdit}
@@ -1022,25 +970,38 @@ export function ThreadDetailsTodos(props: {
                           />
                         );
                       })}
-                      {open[status] && (more > 0 || less) ? (
-                        <li className="py-1 ps-8.25 pe-2.5 text-2xs/4">
-                          <InlineButton
-                            tone="muted"
-                            touchTarget="padded"
-                            onClick={(event) => {
-                              if (more > 0) focusFirstAdded(event.currentTarget);
-                              const limit =
-                                more > 0
-                                  ? Math.min(limits[status] + TODO_PAGE, TODO_COMPLETED_LIMIT_MAX)
-                                  : TODO_FIRST_PAGE;
-                              setOpen((current) => ({
-                                ...current,
-                                limits: { ...current.limits, [status]: limit },
-                              }));
-                            }}
-                          >
-                            {more > 0 ? gt`Show ${{ count: more }} more` : gt`Show less`}
-                          </InlineButton>
+                      {open[status] && (more > 0 || long) ? (
+                        <li className="flex gap-3 py-1 ps-8.25 pe-2.5 text-2xs/4">
+                          {long ? (
+                            <InlineButton
+                              key="less"
+                              tone="muted"
+                              touchTarget="padded"
+                              onClick={(event) => {
+                                const row = event.currentTarget.closest("li");
+                                flushSync(() => setLimit(status, TODO_FIRST_PAGE));
+                                row?.querySelector("button")?.focus();
+                              }}
+                            >
+                              {gt`Show less`}
+                            </InlineButton>
+                          ) : null}
+                          {more > 0 ? (
+                            <InlineButton
+                              key="more"
+                              tone="muted"
+                              touchTarget="padded"
+                              onClick={(event) => {
+                                focusFirstAdded(event.currentTarget);
+                                setLimit(
+                                  status,
+                                  Math.min(limits[status] + TODO_PAGE, TODO_COMPLETED_LIMIT_MAX),
+                                );
+                              }}
+                            >
+                              {gt`Show ${{ count: more }} more`}
+                            </InlineButton>
+                          ) : null}
                         </li>
                       ) : null}
                     </ul>

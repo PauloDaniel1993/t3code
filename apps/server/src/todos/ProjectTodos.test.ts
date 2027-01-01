@@ -130,7 +130,7 @@ const completes = Effect.fnUntraced(function* (
   todo: Todo,
   threadId: ThreadId,
   runId: RunId,
-  more: Pick<ProjectTodos.TodoCaller, "idleHolder" | "redoes" | "shared"> = {},
+  more: Pick<ProjectTodos.TodoCaller, "idle" | "redoes" | "shared"> = {},
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
   yield* tick;
@@ -241,7 +241,12 @@ it.effect("follows an item from message to completion", () =>
     // does one that continues on another machine, is archived or is deleted. What it did so far is
     // still linked, where that is in this project and there to open.
     // One of those events that is read again at start says nothing of the thread as it is now.
-    const types = ["thread.metadata-updated", "thread.archived", "thread.deleted"];
+    const types = [
+      "thread.metadata-updated",
+      "thread.archived",
+      "thread.settled",
+      "thread.deleted",
+    ];
     for (const type of types) yield* handle({ type, threadId: threadB });
     yield* shows("a, and b:doing thread-b");
     for (const type of types) {
@@ -329,11 +334,11 @@ it.effect("puts what a rewound turn took or completed back in To do", () =>
     // One that a later turn finished, for its own thread or for another that had stopped, is open
     // again when that turn is rewound, and only then.
     for (const [threadId, holder] of [
-      [threadA, undefined],
+      [threadA, threadB],
       [threadB, threadA],
     ] as const) {
       yield* send("first", threadA, [a!]);
-      yield* completes(a!, threadId, second, { idleHolder: holder });
+      yield* completes(a!, threadId, second, { idle: [holder] });
       // Completed once more, that one is not this turn's.
       yield* completes(c!, threadId, second);
       yield* rewind(first);
@@ -784,25 +789,30 @@ it.effect("tells a late message's agent what another thread has taken since", ()
         list = todos,
         supportsMcpTools = true,
         runId,
+        text = chips([taken!, own!]),
+        second = other,
         ...extra
       }: {
         mine?: Effect.Effect<ProjectId, string>;
         list?: typeof todos;
         supportsMcpTools?: boolean;
         runId?: RunId;
+        text?: string;
+        second?: Effect.Effect<object, string>;
         shared?: ThreadId;
       } = {},
     ) =>
       ProjectTodos.withCurrentTodos(
         Option.some(list),
         {
-          getThreadShell: () => other as never,
+          getThreadShell: (id) => (id === threadC ? second : other) as never,
           getThreadRecords: (id) =>
             Effect.map(mine, (projectId) => ({ thread: { id, projectId } })) as never,
         },
         { providerSession: { capabilities: { tools: { supportsMcpTools } } } } as never,
         {
           threadId: threadA,
+          text,
           context: {
             version: 1,
             records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
@@ -863,10 +873,16 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     yield* send("with another", threadB, [extra!, { ...taken!, shared: draft }]);
     yield* completes(reworded, threadA, runOf("delivered"), { shared: draft });
     assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
+    // Another message leaves it to them for as long as one of them is at work.
+    yield* todos.update({ id: taken!.id, status: "todo" });
+    yield* send("one of two", threadB, [{ ...taken!, shared: draft }]);
+    yield* send("two of two", threadC, [{ ...taken!, shared: draft }]);
+    assert.deepStrictEqual(yield* delivers(shell(null), { second: shell("running") }), left);
+    assert.deepStrictEqual(yield* delivers(shell(null)), asSent);
     // Once the user or a thread that is not of them has finished it, none of them does it.
     for (const byOther of [
       todos.update({ id: taken!.id, status: "done" }),
-      completes(reworded, threadC, runOf("another"), { idleHolder: threadB }),
+      completes(reworded, threadC, runOf("another"), { idle: [threadB, threadA] }),
     ]) {
       yield* todos.update({ id: taken!.id, status: "todo" });
       yield* send("several again", threadB, [{ ...taken!, shared: draft }]);
@@ -892,6 +908,7 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       yield* send("resumes", threadA, [], { text: "" }, asked);
       assert.strictEqual((yield* todos.find(app, taken!.id))?.threadId, holder);
     }
+    const settled = { ...threads, projectOf: () => Effect.succeed(null) };
     // The other thread stopped after this one's message was received, and before its turn began: it
     // is this thread's then, with that run. While what the other is at is unknown, it stays there.
     yield* todos.update({ id: taken!.id, status: "todo" });
@@ -907,6 +924,116 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     }
     yield* runIs(runOf("begun"), threadA, "rolled_back");
     assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
+    // One that the other gave back in that time is this thread's too. One that the user moved stays
+    // in To do, and so does one in a message that was edited into a command, which links none.
+    for (const [freed, text, status] of [
+      [handle({ type: "thread.settled", threadId: threadB }, settled), undefined, "doing"],
+      [todos.update({ id: taken!.id, status: "todo" }), undefined, "todo"],
+      [handle({ type: "thread.settled", threadId: threadB }, settled), "/compact", "todo"],
+    ] as const) {
+      yield* todos.update({ id: taken!.id, status: "todo" });
+      yield* send("other at last", threadB, [taken!]);
+      yield* freed;
+      yield* tick;
+      yield* delivers(shell(null), {
+        runId: runOf("begun"),
+        ...(text === undefined ? {} : { text }),
+      });
+      assert.strictEqual((yield* todos.find(app, taken!.id))?.status, status);
+    }
+    // Two messages that wait are each told to leave it out. Free again, it goes to neither.
+    yield* todos.update({ id: taken!.id, status: "todo" });
+    const [one, two] = [MessageId.make("one"), MessageId.make("two")];
+    yield* todos.leaveOut(one, [taken!.id], [taken!.id]);
+    yield* todos.leaveOut(two, [taken!.id], [taken!.id]);
+    yield* send("one", threadA, [taken!]);
+    yield* send("two", threadC, [taken!]);
+    assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
+    yield* todos.leaveOut(one, [taken!.id], []);
+    yield* send("two", threadC, [taken!]);
+    assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
+    yield* send("one", threadA, [taken!]);
+    assert.strictEqual((yield* todos.find(app, taken!.id))?.threadId, threadA);
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("keeps an item in Doing for as long as one model of its send has it", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const added = yield* todos.add({ projectId: app, text: "a" });
+    const todo = { ...added, shared: "send" };
+    const has = Effect.fnUntraced(function* (status: string, ...wanted: ReadonlyArray<ThreadId>) {
+      const { status: now, threadId, otherThreadIds = [] } = (yield* todos.find(app, todo.id))!;
+      const threadIds = threadId === undefined ? [] : [threadId];
+      assert.deepStrictEqual([now, ...threadIds, ...otherThreadIds], [status, ...wanted]);
+    });
+    const goes = (type: string, threadId: ThreadId) =>
+      handle({ type, threadId }, { ...threads, projectOf: () => Effect.succeed(null) });
+    const both = Effect.gen(function* () {
+      yield* todos.update({ id: todo.id, status: "todo" });
+      yield* has("todo");
+      yield* send("to b", threadB, [todo]);
+      // Also if the first one has stopped by then, and once however often its message is read.
+      yield* send("to c", threadC, [todo]);
+      yield* send("to c", threadC, [todo]);
+      yield* has("doing", threadB, threadC);
+    });
+
+    // Another message does not take it while one of them is at work, whichever that is.
+    for (const busy of [threadB, threadC]) {
+      yield* both;
+      working.add(busy);
+      yield* send("late", threadA, [added]);
+      yield* has("doing", threadB, threadC);
+      working.clear();
+    }
+    yield* send("late", threadA, [added]);
+    yield* has("doing", threadA);
+
+    // One that is gone, or whose turn is rewound, leaves it to the other; the last one gives it back.
+    for (const [first, last] of [
+      [threadB, threadC],
+      [threadC, threadB],
+    ] as const) {
+      yield* both;
+      yield* goes("thread.settled", first);
+      yield* has("doing", last);
+      yield* goes("thread.settled", last);
+      yield* has("todo", last);
+    }
+    yield* both;
+    yield* runIs(runOf("to b"), threadB, "rolled_back");
+    yield* has("doing", threadC);
+    yield* runIs(runOf("to c"), threadC, "rolled_back");
+    assert.deepStrictEqual(yield* shown, ["a:todo"]);
+    yield* both;
+    yield* runIs(runOf("to c"), threadC, "rolled_back");
+    yield* has("doing", threadB);
+
+    // At start, each of them is asked about.
+    yield* both;
+    projects.delete(threadC);
+    yield* TodoThreadLinks.catchUp(threads);
+    yield* has("doing", threadB);
+    projects.set(threadC, app);
+
+    // Whoever finishes it, or the user who moves it, ends it for all of them.
+    yield* both;
+    yield* completes(added, threadC, runOf("to c"), { shared: "send" });
+    yield* has("done", threadC);
+    yield* goes("thread.deleted", threadB);
+    yield* has("done", threadC);
+
+    // What a thread finished or gave back stays in the project it leaves, without a link to it.
+    const other = yield* todos.add({ projectId: app, text: "other" });
+    yield* send("other", threadC, [other]);
+    yield* goes("thread.settled", threadC);
+    yield* shows("a:done thread-c", "other:todo thread-c");
+    yield* handle(
+      { type: "thread.metadata-updated", threadId: threadC },
+      { ...threads, projectOf: () => Effect.succeed(game) },
+    );
+    yield* shows("a:done", "other:todo");
   }).pipe(Effect.provide(layer())),
 );
 

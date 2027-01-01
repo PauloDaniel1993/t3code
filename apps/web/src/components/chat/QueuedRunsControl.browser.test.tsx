@@ -42,15 +42,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
   useQuietThreadShellSelector: ((
     target: { readonly threadId: string } | null,
     select: (shell: object | null) => unknown,
-  ) =>
-    select(
-      target === null || target.threadId === "thread:not-loaded"
-        ? null
-        : {
-            projectId: state.threadProject,
-            source: { activityRunStatus: target.threadId === "thread:at-work" ? "running" : null },
-          },
-    )) as never,
+  ) => select(target === null ? null : { projectId: state.threadProject })) as never,
 }));
 
 vi.mock(import("../../state/environments"), async (importOriginal) => ({
@@ -124,6 +116,7 @@ vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
 
 import "~/index.css";
 import { environmentShell } from "../../state/shell";
+import { environmentThreadShells } from "../../state/threads";
 import { ToastProvider } from "../ui/toast";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
 
@@ -392,9 +385,18 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
       },
     ],
   };
+  const shells: Record<string, Atom.Atom<object | null>> = {
+    "thread:at-work": Atom.make({ source: { activityRunStatus: "running" } }),
+    "thread:stopped": Atom.make({ source: { status: "completed" } }),
+    "thread:not-loaded": Atom.make(null),
+    "thread:not-loaded-yet": Atom.make(null),
+  };
   using threads = vi
     .spyOn(environmentShell, "statusAtom")
     .mockReturnValue(Atom.make("live") as never);
+  using _shells = vi
+    .spyOn(environmentThreadShells, "quietThreadShellAtom")
+    .mockImplementation(({ threadId }) => shells[threadId] as never);
   // The names say what its agent will be told: the words of now, or to leave it out and why.
   const at = "2027-01-01T10:00:00.000Z";
   for (const [todos, name] of [
@@ -408,6 +410,17 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
       "Task, Fix the sidebar. Left out: another thread has it",
     ],
     [[{ ...task, status: "doing", threadId: "thread:stopped" }], "Task, Fix the sidebar"],
+    [
+      [
+        {
+          ...task,
+          status: "doing",
+          threadId: "thread:stopped",
+          otherThreadIds: ["thread:at-work"],
+        },
+      ],
+      "Task, Fix the sidebar. Left out: another thread has it",
+    ],
     [[{ ...task, status: "doing", threadId: "thread:not-loaded" }], "Task, Fix the sidebar"],
     [[], "Task, Fix the sidebar. Left out: deleted"],
   ] as const) {
@@ -418,7 +431,7 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
   }
   // Until the threads are here, one that is missing may be at work.
   threads.mockReturnValue(Atom.make("synchronizing") as never);
-  state.todos = [{ ...task, status: "doing", threadId: "thread:not-loaded" }];
+  state.todos = [{ ...task, status: "doing", threadId: "thread:not-loaded-yet" }];
   await using _loading = await renderQueue();
   await expect.element(page.getByLabelText(/Left out: another thread has it/)).toBeVisible();
   threads.mockReturnValue(Atom.make("live") as never);
