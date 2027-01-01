@@ -740,6 +740,17 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       const warn = (refused: UnsendableTodo | null) => {
         if (refused === null) return false;
+        // Told once: sent again, the message asks for that completion to be redone.
+        const drafts = useComposerDraftStore.getState();
+        const { redo } = refused;
+        if (
+          redo &&
+          drafts
+            .getComposerDraft(composerDraftTarget)
+            ?.environmentContexts.some(({ contextId }) => contextId === redo.contextId)
+        ) {
+          drafts.addEnvironmentContexts(composerDraftTarget, [redo]);
+        }
         const title =
           refused.text.length > 80 ? `${sliceCodeUnits(refused.text, 80)}…` : refused.text;
         const [heading, description] =
@@ -748,30 +759,35 @@ export function useComposerSend(input: ComposerSendInput) {
                 msg("Attached task was deleted"),
                 msg`"${{ title }}" is no longer on this project's list. Remove it to send.`,
               ]
-            : refused.reason === "reworded"
+            : refused.reason === "finished"
               ? [
-                  msg("Attached task was reworded"),
-                  msg("Its words changed on the list. Check the message, then send again."),
+                  msg("Attached task is already complete"),
+                  msg`"${{ title }}" was finished after you attached it. Send again to have it redone, or remove it.`,
                 ]
-              : refused.reason === "unchecked"
+              : refused.reason === "reworded"
                 ? [
-                    msg("Attached task could not be checked"),
-                    msg`The list did not answer for "${{ title }}". Send again, or remove the task to send without it.`,
+                    msg("Attached task was reworded"),
+                    msg("Its words changed on the list. Check the message, then send again."),
                   ]
-                : refused.holder === activeThread?.id
-                  ? // Only a side chat is refused a task its own thread has.
-                    [
-                      msg("Attached task stays with this thread"),
-                      refused.reason === "queued"
-                        ? msg`"${{ title }}" waits in this thread's queue. Remove it to start the side chat.`
-                        : msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+                : refused.reason === "unchecked"
+                  ? [
+                      msg("Attached task could not be checked"),
+                      msg`The list did not answer for "${{ title }}". Send again, or remove the task to send without it.`,
                     ]
-                  : [
-                      msg("Attached task is with another thread"),
-                      refused.reason === "queued"
-                        ? msg`"${{ title }}" waits in another thread's queue. Remove it to send, or remove that message first.`
-                        : msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
-                    ];
+                  : refused.holder === activeThread?.id
+                    ? // Only a side chat is refused a task its own thread has.
+                      [
+                        msg("Attached task stays with this thread"),
+                        refused.reason === "queued"
+                          ? msg`"${{ title }}" waits in this thread's queue. Remove it to start the side chat.`
+                          : msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
+                      ]
+                    : [
+                        msg("Attached task is with another thread"),
+                        refused.reason === "queued"
+                          ? msg`"${{ title }}" waits in another thread's queue. Remove it to send, or remove that message first.`
+                          : msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
+                      ];
         toastManager.add(
           stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),
         );

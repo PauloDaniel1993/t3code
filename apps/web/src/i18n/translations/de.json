@@ -6029,6 +6029,8 @@
   "7b203a4bbb5dd4da": ["„", ["title"], "“ steht auf der Liste eines anderen Projekts oder Rechners. Entferne sie, um zu senden."],
   "aff93896e484399c": "Die angehängte Aufgabe wurde gelöscht",
   "5c7956e04a4d31db": ["„", ["title"], "“ steht nicht mehr auf der Liste dieses Projekts. Entferne sie, um zu senden."],
+  "5ad518bd47bd4e41": "Die angehängte Aufgabe ist bereits erledigt",
+  "20949cf8f698e846": ["„", ["title"], "“ wurde erledigt, nachdem du sie angehängt hast. Sende erneut, um sie noch einmal erledigen zu lassen, oder entferne sie."],
   "25e4ee2b408af462": "Die angehängte Aufgabe wurde umformuliert",
   "da338a51b370c6e3": "Ihr Wortlaut wurde in der Liste geändert. Prüfe die Nachricht und sende sie dann erneut.",
   "6acac9b9bf7f3aa7": "Die angehängte Aufgabe konnte nicht geprüft werden",

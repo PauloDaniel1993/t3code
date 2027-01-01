@@ -1,4 +1,5 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import {
   type Todo,
   TODO_COMPLETED_LIMIT_MAX,
@@ -61,11 +62,13 @@ export const sentTodosInput = (
 ): TodoListInput => ({ projectId, todoIds: sentTodoIds(sent) });
 
 export interface UnsendableTodo {
-  readonly reason: "other-thread" | "queued" | "deleted" | "reworded" | "unchecked";
+  readonly reason: "other-thread" | "queued" | "deleted" | "finished" | "reworded" | "unchecked";
   /** The task's words as they are now, or as they were sent for one that is gone or unread. */
   readonly text: string;
   /** The thread that is doing it or has it in its queue. */
   readonly holder?: ThreadId;
+  /** For one that was finished since it was attached: the record that asks to redo it. */
+  readonly redo?: TodoContextRecord;
 }
 
 /**
@@ -74,7 +77,7 @@ export interface UnsendableTodo {
  * The thread a `sideChat` is opened from goes on with its tasks, so it keeps them when stopped.
  */
 export function unsendableTodo(
-  sent: ReadonlyArray<{ readonly todoId: Todo["id"]; readonly text: string }>,
+  sent: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "text" | "completedAt">>,
   threadId: ThreadId | null,
   tasks: {
     readonly read: () => TodoListResult | null;
@@ -109,6 +112,10 @@ export function unsendableTodo(
           text: todo.text,
           ...(holder === undefined ? {} : { holder }),
         };
+      }
+      // Nobody asked for finished work to be redone, unless the message says it knew.
+      if (todo.status === "done" && todo.completedAt !== record.completedAt) {
+        return { reason: "finished", text: todo.text, redo: todoContextRecord(todo) };
       }
       // The agent would be told to do words the list no longer has.
       if (todo.text !== record.text) return { reason: "reworded", text: todo.text };
@@ -169,11 +176,14 @@ export const liveTodos = (
 });
 
 /**
- * The records of the tasks a draft holds, as those tasks are now: their words, and the completion
- * that sending a finished one asks to have done again.
+ * The records of the tasks a draft holds, in the words those tasks have now. Which completion a
+ * message asks to redo is the user's choice, so that stays as it was attached.
  */
-export const heldTodoRecords = (list: TodoListResult, held: ReadonlySet<string>) =>
-  list.todos.map(todoContextRecord).filter((record) => held.has(record.contextId));
+export const heldTodoRecords = (list: TodoListResult, held: ReadonlyArray<TodoContextRecord>) =>
+  list.todos.flatMap((todo) => {
+    const record = held.find(({ todoId }) => todoId === todo.id);
+    return record ? [todoContextRecord({ ...todo, completedAt: record.completedAt })] : [];
+  });
 
 /**
  * Unsaved work in a task list, kept outside any component so it survives the list leaving the

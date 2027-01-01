@@ -1089,7 +1089,7 @@ it("holds a message until its attached task is checked against the list as it is
   expect(sends()).toEqual([]);
 
   // The draft asks about both tasks now. That error is still up, and the wait shows all the same;
-  // its answer has other words for the first task than its chip.
+  // its answer has other words for the first task than its chip, and says it was finished.
   await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
@@ -1100,11 +1100,11 @@ it("holds a message until its attached task is checked against the list as it is
     completedAt: "2026-12-31T01:00:00.000Z",
   };
   answers[1]!.resolve({ todos: [reworded, second], completedCount: 0 });
-  await expect.element(page.getByText("Attached task was reworded")).toBeVisible();
+  await expect.element(page.getByText("Attached task is already complete")).toBeVisible();
   expect(sends()).toEqual([]);
 
-  // The chip took the new words, so the message goes with them. That task is finished: the message
-  // says which completion it asks to redo, and its agent opens it, so the send itself does not.
+  // The user was told, and the chip took the new words. Sent again, the message says which
+  // completion it asks to redo, and its agent opens the task, so the send itself does not.
   await expect.element(editor).toHaveTextContent("Fix the export and the import Fix the import");
   const update = vi.fn(() => Effect.succeed(todo));
   using _update = answerRpc(WS_METHODS.todosUpdate, update);

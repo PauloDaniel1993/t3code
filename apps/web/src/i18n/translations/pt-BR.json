@@ -5809,6 +5809,8 @@
   "7b203a4bbb5dd4da": ["\"", ["title"], "\" está na lista de outro projeto ou de outra máquina. Remova-a para enviar."],
   "aff93896e484399c": "A tarefa anexada foi excluída",
   "5c7956e04a4d31db": ["\"", ["title"], "\" não está mais na lista deste projeto. Remova-a para enviar."],
+  "5ad518bd47bd4e41": "A tarefa anexada já está concluída",
+  "20949cf8f698e846": ["\"", ["title"], "\" foi concluída depois que você a anexou. Envie de novo para que seja refeita ou remova-a."],
   "25e4ee2b408af462": "A tarefa anexada foi reescrita",
   "da338a51b370c6e3": "O texto dela mudou na lista. Confira a mensagem e envie de novo.",
   "6acac9b9bf7f3aa7": "Não foi possível verificar a tarefa anexada",

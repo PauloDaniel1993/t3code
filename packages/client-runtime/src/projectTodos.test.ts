@@ -1,5 +1,6 @@
 import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import type { Todo, TodoListResult, TodoStatus } from "@t3tools/contracts/todo";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Atom from "effect/reactivity/Atom";
@@ -7,6 +8,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  heldTodoRecords,
   keepsTodos,
   liveTodos,
   sentTodosInput,
@@ -78,9 +80,9 @@ it("lets a thread keep its tasks while it is at work, or may be", () => {
 it("refuses to send a task another thread is doing, or one that was deleted", async () => {
   const mine = task("a", "doing", here);
   const taken = task("b", "doing", ThreadId.make("thread-b"));
-  const old = task("c", "done");
+  const old = { ...task("c", "done"), completedAt: "2026-12-31T11:00:00.000Z" };
   const waits = { ...task("d", "todo"), queuedIn: taken.threadId };
-  const chip = (todo: Todo) => ({ todoId: todo.id, text: todo.text });
+  const chip = todoContextRecord;
   // The message's tasks as they are now: one that is not among them is gone.
   const known = (...todos: Todo[]) => ({
     read: () => ({ todos, completedCount: 150 }),
@@ -118,6 +120,21 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   });
   // A finished task may be sent again, however many were finished after it.
   expect(unsendableTodo([chip(old)], here, known(old), keeps)).toBeNull();
+  // One that was finished since it was attached, once or once more, is not redone unasked. Its
+  // draft keeps asking for what the user attached, whatever else the list says of it now.
+  const reworded = { ...old, text: "c, reworded" };
+  for (const attached of [
+    chip(task("c", "todo")),
+    chip({ ...old, completedAt: "2026-12-31T10:30:00.000Z" }),
+  ]) {
+    const refused = unsendableTodo([attached], here, known(old), keeps);
+    expect(refused).toEqual({ reason: "finished", text: "c", redo: chip(old) });
+    const [held] = heldTodoRecords({ todos: [reworded, mine], completedCount: 1 }, [attached]);
+    expect(held).toEqual(chip({ ...reworded, completedAt: attached.completedAt }));
+  }
+  // Nothing to ask for one that is open again.
+  const again = { ...task("c", "todo") };
+  expect(unsendableTodo([chip(old)], here, known(again), keeps)).toBeNull();
   const gone = chip(task("gone", "todo"));
   expect(unsendableTodo([chip(old), gone], here, known(old), keeps)).toEqual({
     reason: "deleted",
@@ -166,7 +183,7 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
 it("never checks a send against the last answer of a subscription that failed", async () => {
   const registry = AtomRegistry.make();
   const mine = task("a", "todo");
-  const chip = { todoId: mine.id, text: mine.text };
+  const chip = todoContextRecord(mine);
   const answers: Array<Stream.Stream<TodoListResult, string>> = [
     Stream.succeed({ todos: [mine], completedCount: 0 }).pipe(Stream.concat(Stream.fail("lost"))),
     // The second answer takes a moment, as a server's does: asked again is not yet answered.

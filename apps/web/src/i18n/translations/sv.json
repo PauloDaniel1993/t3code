@@ -5616,6 +5616,8 @@
   "7b203a4bbb5dd4da": ["”", ["title"], "” finns på listan för ett annat projekt eller en annan dator. Ta bort den för att skicka."],
   "aff93896e484399c": "Den bifogade uppgiften har tagits bort",
   "5c7956e04a4d31db": ["”", ["title"], "” finns inte längre på det här projektets lista. Ta bort den för att skicka."],
+  "5ad518bd47bd4e41": "Den bifogade uppgiften är redan klar",
+  "20949cf8f698e846": ["”", ["title"], "” blev klar efter att du bifogade den. Skicka igen för att få den gjord på nytt, eller ta bort den."],
   "25e4ee2b408af462": "Den bifogade uppgiften har formulerats om",
   "da338a51b370c6e3": "Dess text har ändrats i listan. Kontrollera meddelandet och skicka igen.",
   "6acac9b9bf7f3aa7": "Den bifogade uppgiften kunde inte kontrolleras",

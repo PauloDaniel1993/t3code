@@ -66,8 +66,12 @@ export interface Threads<E> {
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
   /** A thread only keeps an item from the others while it is at work. */
   readonly atWork: (threadId: ThreadId) => Effect.Effect<boolean, E>;
-  readonly isQueued: (threadId: ThreadId, runId: RunId) => Effect.Effect<boolean, E>;
+  /** The messages in its queue, first one first. */
+  readonly waiting: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<Waiting>, E>;
 }
+export type Waiting = Pick<OrchestrationV2ConversationMessage, "text" | "context"> & {
+  readonly runId: RunId;
+};
 
 /** The items a message links, as its run's claim on them. Null when it has none. */
 const claim = Effect.fnUntraced(function* <E>(
@@ -99,6 +103,31 @@ const claim = Effect.fnUntraced(function* <E>(
   return { threadId, projectId, runId, todos: records, idle };
 });
 
+/**
+ * Removes a run's notes. An item that another message of the thread's queue links as well goes on
+ * to wait there, and is never without a note in between.
+ */
+const unqueue = Effect.fnUntraced(function* <E>(
+  threads: Threads<E>,
+  threadId: ThreadId,
+  runId: RunId,
+) {
+  const todos = yield* ProjectTodos.ProjectTodos;
+  if (!(yield* todos.hasQueued(runId))) return;
+  const gone = (yield* threads.projectOf(threadId)) === null;
+  for (const message of gone ? [] : yield* threads.waiting(threadId)) {
+    if (message.runId === runId) continue;
+    const next = yield* claim(threads, threadId, message.runId, message);
+    if (next !== null) yield* todos.queue({ ...next, leaving: runId });
+  }
+  yield* todos.unqueue(runId);
+});
+
+const isQueued = <E>(threads: Threads<E>, threadId: ThreadId, runId: RunId) =>
+  Effect.map(threads.waiting(threadId), (waiting) =>
+    waiting.some((message) => message.runId === runId),
+  );
+
 /** Gives back the items of those of these threads that are gone or in another project. */
 const releaseGone = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
@@ -120,8 +149,8 @@ export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   yield* releaseGone(threads, [...holders]);
   // Read again: what is left belongs to threads that are still there.
   for (const { threadId, queuedRun } of yield* todos.holders) {
-    if (queuedRun !== null && !(yield* threads.isQueued(threadId, queuedRun))) {
-      yield* todos.unqueue(queuedRun);
+    if (queuedRun !== null && !(yield* isQueued(threads, threadId, queuedRun))) {
+      yield* unqueue(threads, threadId, queuedRun);
     }
   }
 });
@@ -144,14 +173,14 @@ export const handle = Effect.fnUntraced(
         const { runId } = event.payload;
         if (runId === null) return;
         const claimed = yield* claim(threads, event.threadId, runId, event.payload);
-        yield* todos.unqueue(runId);
-        if (claimed !== null && (yield* threads.isQueued(event.threadId, runId))) {
+        yield* unqueue(threads, event.threadId, runId);
+        if (claimed !== null && (yield* isQueued(threads, event.threadId, runId))) {
           yield* todos.queue(claimed);
         }
         return;
       }
       case "run.updated": {
-        yield* todos.unqueue(event.payload.id);
+        yield* unqueue(threads, event.threadId, event.payload.id);
         if (event.payload.status !== "rolled_back") return;
         const holders = yield* todos.undo(event.payload.id, event.occurredAt);
         // An item may be back with a thread that was archived or moved since.
@@ -211,10 +240,19 @@ export const layer = Layer.effectDiscard(
         engine
           .getThreadShell(threadId)
           .pipe(Effect.map((thread) => thread !== null && threadIsAtWork(thread))),
-      isQueued: (threadId, runId) =>
-        engine
-          .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
-          .pipe(Effect.map(({ runs }) => runs[0]?.status === "queued")),
+      waiting: Effect.fnUntraced(function* (threadId) {
+        const { runs } = yield* engine.getThreadRecords(threadId, ["runs"], {
+          runStatuses: ["queued"],
+        });
+        if (runs.length === 0) return [];
+        const { messages } = yield* engine.getThreadRecords(threadId, ["messages"], {
+          messageIds: runs.map((run) => run.userMessageId),
+        });
+        return runs.flatMap((run) => {
+          const message = messages.find(({ id }) => id === run.userMessageId);
+          return message === undefined ? [] : [{ ...message, runId: run.id }];
+        });
+      }),
     };
     // A failed stream comes back after the last event handled, so no change is skipped.
     let handled: number | undefined;

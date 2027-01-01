@@ -991,7 +991,7 @@ describe("composerDraftStore environment contexts", () => {
     );
     const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
 
-    // A task reworded or finished since it was attached is refreshed, not kept.
+    // A task that is attached again with new words, or as finished, is refreshed, not kept.
     const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1") };
     store.addEnvironmentContexts(threadRef, [todoContextRecord({ ...task, text: "Fix it" })]);
     const reworded = todoContextRecord({ ...task, text: "Fix the sidebar" });

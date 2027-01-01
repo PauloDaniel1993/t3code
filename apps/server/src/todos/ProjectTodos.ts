@@ -45,6 +45,9 @@ export interface TodoClaim {
   readonly idle?: ReadonlyArray<ThreadId>;
 }
 
+/** What a waiting message notes on its items, in place of the notes of a run that is `leaving`. */
+export type TodoQueueNote = TodoClaim & { readonly leaving?: RunId };
+
 export class ProjectTodos extends Context.Service<
   ProjectTodos,
   {
@@ -72,16 +75,18 @@ export class ProjectTodos extends Context.Service<
     /**
      * Puts the items of a message that a run's agent received at `at` in Doing, with that run. It
      * takes those of the thread's project that are in To do, with one of the `idle` threads, or
-     * sent to be done again. One that was moved or finished since it was sent stays as it is.
+     * sent to be done again. One that was moved or finished since it was sent stays as it is, and
+     * so does one that waits in the queue of a thread that is not `idle`.
      */
     readonly take: (
       input: TodoClaim & { readonly at: DateTime.Utc },
     ) => Effect.Effect<void, TodoError>;
     /**
      * Notes on the items of a queued run's message where they wait, until the run leaves the queue
-     * or the item is finished. It changes nothing else, and another run may still take them.
+     * or the item is finished. An item has one note, which a thread that is not `idle` keeps.
      */
-    readonly queue: (input: TodoClaim) => Effect.Effect<void, TodoError>;
+    readonly queue: (input: TodoQueueNote) => Effect.Effect<void, TodoError>;
+    readonly hasQueued: (runId: RunId) => Effect.Effect<boolean, TodoError>;
     /** Removes a run's notes: it left the queue, or its message no longer links an item. */
     readonly unqueue: (runId: RunId) => Effect.Effect<void, TodoError>;
     /**
@@ -372,8 +377,9 @@ const make = Effect.gen(function* () {
           if (open !== undefined && todoRevision(open.text) !== revision) {
             return yield* new TodoError({ message: unconfirmed(id, open.text), todoId: id });
           }
-          // Whoever finished a task keeps it when another thread completes it again. The thread
-          // that was doing it stays on the row, for a rewind.
+          // Whoever finished a task keeps it when another turn completes it again, as one sent to
+          // redo it may do before the follower has its message: that one then finds a newer
+          // completion. The thread that was doing it stays on the row, for a rewind.
           return yield* sql`
             UPDATE project_todos SET
               queued_thread_id = CASE WHEN status = 'done' THEN queued_thread_id END,
@@ -382,7 +388,8 @@ const make = Effect.gen(function* () {
                 ELSE ${caller.threadId} END,
               done_run_id = CASE WHEN status = 'done' THEN done_run_id
                 ELSE ${caller.runId ?? null} END,
-              status_at = CASE WHEN status = 'done' THEN status_at ELSE ${now} END,
+              status_at = CASE WHEN status = 'done' AND done_run_id IS ${caller.runId ?? null}
+                THEN status_at ELSE ${now} END,
               status = 'done'
             WHERE todo_id = ${id} AND ${allowed(caller)}
             RETURNING ${columns}
@@ -413,6 +420,8 @@ const make = Effect.gen(function* () {
           done_thread_id = NULL, done_run_id = NULL, status_at = ${at}
         WHERE ${claimed(input)} AND status_at <= ${at}
           AND (status <> 'doing' OR thread_id IN ${sql.in(input.idle ?? [])})
+          AND (queued_run_id IS NULL
+            OR queued_thread_id IN ${sql.in([input.threadId, ...(input.idle ?? [])])})
         RETURNING ${columns}
       `,
     );
@@ -426,12 +435,19 @@ const make = Effect.gen(function* () {
           UPDATE project_todos SET
             queued_thread_id = ${input.threadId}, queued_run_id = ${input.runId}
           WHERE ${claimed(input)}
-            AND (queued_run_id IS NULL OR queued_thread_id IN ${sql.in(input.idle ?? [])})
+            AND (queued_run_id IS NULL OR queued_run_id = ${input.leaving ?? null}
+              OR queued_thread_id IN ${sql.in(input.idle ?? [])})
           RETURNING ${columns}
         `,
       );
     },
   );
+
+  const hasQueued: ProjectTodos["Service"]["hasQueued"] = (runId) =>
+    sql`SELECT 1 FROM project_todos WHERE queued_run_id = ${runId} LIMIT 1`.pipe(
+      Effect.map((rows) => rows.length > 0),
+      Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+    );
 
   const unqueue: ProjectTodos["Service"]["unqueue"] = Effect.fn("ProjectTodos.unqueue")(
     function* (runId) {
@@ -474,7 +490,7 @@ const make = Effect.gen(function* () {
     function* (threadId, stays) {
       const now = yield* nowIso;
       const doing = sql`(status = 'doing' AND thread_id = ${threadId})`;
-      const queued = sql`queued_thread_id IS ${threadId}`;
+      const queued = sql`queued_thread_id = ${threadId}`;
       yield* write(
         "Could not release the thread's tasks.",
         sql`
@@ -513,6 +529,7 @@ const make = Effect.gen(function* () {
     complete,
     take,
     queue,
+    hasQueued,
     unqueue,
     undo,
     release,

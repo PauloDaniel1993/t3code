@@ -5889,6 +5889,8 @@
   "7b203a4bbb5dd4da": ["« ", ["title"], " » est sur la liste d'un autre projet ou d'une autre machine. Retirez-la pour envoyer."],
   "aff93896e484399c": "La tâche jointe a été supprimée",
   "5c7956e04a4d31db": ["« ", ["title"], " » ne figure plus sur la liste de ce projet. Retirez-la pour envoyer."],
+  "5ad518bd47bd4e41": "La tâche jointe est déjà terminée",
+  "20949cf8f698e846": ["« ", ["title"], " » a été terminée après que vous l'avez jointe. Renvoyez pour la faire refaire, ou retirez-la."],
   "25e4ee2b408af462": "La tâche jointe a été reformulée",
   "da338a51b370c6e3": "Son texte a changé dans la liste. Vérifiez le message, puis renvoyez-le.",
   "6acac9b9bf7f3aa7": "La tâche jointe n'a pas pu être vérifiée",

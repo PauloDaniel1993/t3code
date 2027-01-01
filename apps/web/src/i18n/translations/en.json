@@ -5355,6 +5355,8 @@
   "7b203a4bbb5dd4da": ["\"", ["title"], "\" is on the list of another project or machine. Remove it to send."],
   "aff93896e484399c": "Attached task was deleted",
   "5c7956e04a4d31db": ["\"", ["title"], "\" is no longer on this project's list. Remove it to send."],
+  "5ad518bd47bd4e41": "Attached task is already complete",
+  "20949cf8f698e846": ["\"", ["title"], "\" was finished after you attached it. Send again to have it redone, or remove it."],
   "25e4ee2b408af462": "Attached task was reworded",
   "da338a51b370c6e3": "Its words changed on the list. Check the message, then send again.",
   "6acac9b9bf7f3aa7": "Attached task could not be checked",

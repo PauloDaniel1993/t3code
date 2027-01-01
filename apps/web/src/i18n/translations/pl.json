@@ -6412,6 +6412,8 @@
   "7b203a4bbb5dd4da": ["„", ["title"], "” jest na liście innego projektu lub innego komputera. Usuń je, aby wysłać."],
   "aff93896e484399c": "Załączone zadanie zostało usunięte",
   "5c7956e04a4d31db": ["„", ["title"], "” nie ma już na liście tego projektu. Usuń je, aby wysłać."],
+  "5ad518bd47bd4e41": "Załączone zadanie jest już ukończone",
+  "20949cf8f698e846": ["„", ["title"], "” ukończono po załączeniu. Wyślij ponownie, aby wykonać je jeszcze raz, albo je usuń."],
   "25e4ee2b408af462": "Załączone zadanie zostało przeredagowane",
   "da338a51b370c6e3": "Jego treść zmieniła się na liście. Sprawdź wiadomość i wyślij ją ponownie.",
   "6acac9b9bf7f3aa7": "Nie udało się sprawdzić załączonego zadania",

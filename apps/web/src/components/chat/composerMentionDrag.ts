@@ -13,7 +13,6 @@ export const COMPOSER_PULL_REQUEST_DRAG_TYPE = "application/x-t3code-pull-reques
 export const COMPOSER_TODO_DRAG_TYPE = "application/x-t3code-todo";
 
 /** What a dragged item of the project's to-do list carries. */
-export type TodoDragItem = Pick<Todo, "id" | "projectId" | "text" | "status" | "threadId">;
 const TodoDragPayload = Schema.fromJsonString(
   Schema.Struct({
     id: Todo.fields.id,
@@ -25,6 +24,7 @@ const TodoDragPayload = Schema.fromJsonString(
     completedAt: Todo.fields.completedAt,
   }),
 );
+export type TodoDragItem = typeof TodoDragPayload.Type;
 
 /** What the user is told when a task cannot go into the message. */
 export const TODO_REFUSAL_MESSAGES = {

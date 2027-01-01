@@ -9,9 +9,9 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 
 /**
- * Keeps the draft's task chips to what their tasks are now, in words and completion, whether or not the task list is
- * on screen. Only the draft's own tasks are followed, and only while it holds one; a send reads
- * the same answer to tell whether each is still there to take.
+ * Keeps the draft's task chips to their tasks' words, whether or not the task list is on screen.
+ * Only the draft's own tasks are followed, and only while it holds one; a send reads the same
+ * answer to tell whether each is still there to take.
  */
 export function useDraftTodoRefresh(
   environmentId: EnvironmentId,
@@ -28,7 +28,7 @@ export function useDraftTodoRefresh(
   // restored from a stash, pasted, or taken back out of a sent message.
   const chips = useComposerDraftStore((drafts) =>
     sent(drafts)
-      .map((record) => `${record.contextId}\n${record.completedAt}\n${record.text}`)
+      .map((record) => `${record.contextId}\n${record.text}`)
       .join("\n\n"),
   );
   const { data: live } = useEnvironmentQuery(
@@ -40,13 +40,10 @@ export function useDraftTodoRefresh(
   useEffect(() => {
     if (!live || chips === "") return;
     const drafts = useComposerDraftStore.getState();
-    const held = new Set(
+    const held =
       drafts
         .getComposerDraft(composerTarget)
-        ?.environmentContexts.flatMap((record) =>
-          record.kind === "todo" ? [record.contextId] : [],
-        ),
-    );
+        ?.environmentContexts.filter((record) => record.kind === "todo") ?? [];
     // Adding a task the draft already holds changes nothing but its words.
     drafts.addEnvironmentContexts(composerTarget, heldTodoRecords(live, held));
   }, [live, composerTarget, chips]);

@@ -4659,7 +4659,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
           const attached = get().draftsByThreadKey[threadKey]?.environmentContexts ?? [];
-          // A task reworded or finished since it was attached: its chip and record follow it.
+          // A task reworded since it was attached, or attached again once it was finished.
           const changed = new Map(
             records.flatMap((record) =>
               record.kind === "todo" &&

@@ -15,5 +15,6 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_thread ON project_todos(thread_id) WHERE thread_id IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_run ON project_todos(run_id) WHERE run_id IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_done_run ON project_todos(done_run_id) WHERE done_run_id IS NOT NULL`;
+  yield* sql`CREATE INDEX IF NOT EXISTS project_todos_queued_thread ON project_todos(queued_thread_id) WHERE queued_thread_id IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_queued_run ON project_todos(queued_run_id) WHERE queued_run_id IS NOT NULL`;
 });
