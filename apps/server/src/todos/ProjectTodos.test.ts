@@ -287,6 +287,10 @@ it.effect("returns an item to To do when its queued message never runs", () =>
     yield* discarded("setup", sentNow);
     yield* sent("setup", threadA, [second, first], sentNow);
     assert.deepStrictEqual(yield* statuses, ["a:done", "b:done"]);
+    // One edit takes a finished item out and the next puts it back: that asks for it again too.
+    yield* sent("setup", threadA, [second], yield* tick);
+    yield* sent("setup", threadA, [second, first], yield* tick);
+    assert.deepStrictEqual(yield* statuses, ["a:doing", "b:done"]);
     yield* todos.update({ id: first.id, status: "todo" });
     // A steer that restarts a turn says "starting" too. The turn had its items from its start, so
     // one the user took from it stays in To do.
@@ -507,6 +511,20 @@ it.effect("gives an item to another thread only when its own is gone or stopped"
     yield* TodoThreadLinks.releaseGone({ ...both, projectOf: () => Effect.succeed(null) });
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
 
+    // The other completes it in a later turn, and that turn is rewound. Its message that came
+    // with the item still stands, so it has the item, not To do.
+    messages = [];
+    yield* todos.complete(
+      todo.id,
+      { ...runB, threadId: threadA, idleHolder: threadB },
+      todoRevision(todo.text),
+    );
+    yield* handle(discardedRun("answer", yield* tick, "rolled_back", runB.runId), both);
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    yield* todos.update({ id: todo.id, status: "todo" });
+    messages = [carrier(threadB, "for b")];
+    yield* sent("for b", threadB, [todo], yield* tick);
+
     // The one that has it ends its turn with the item open, while the other works: it keeps it.
     // The user may have taken it from the other by hand to send it there, and may go on there.
     messages = [carrier(threadA, "to a")];
@@ -515,21 +533,35 @@ it.effect("gives an item to another thread only when its own is gone or stopped"
     yield* handle({ type: "run.updated", threadId: threadB, occurredAt: at, payload }, both);
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
     // A message sent since takes it from a stopped thread, but not from one that still has a
-    // subagent in the background.
-    const asks = Effect.fnUntraced(function* (threadId: ThreadId, messageId: string) {
-      messages.push(carrier(threadId, messageId));
+    // subagent in the background, and not while that message is held back itself.
+    const asks = Effect.fnUntraced(function* (threadId: ThreadId, messageId: string, held = false) {
+      if (!held) messages.push(carrier(threadId, messageId));
       yield* handle(message(messageId, threadId, [todo], yield* tick), both);
     });
     background.add(threadB);
     yield* asks(threadA, "too soon");
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
     background.delete(threadB);
-    // That one was sent before it: neither an edit nor its start takes the item.
-    yield* asks(threadA, "too soon");
-    yield* handle(discardedRun("too soon", yield* tick, "starting"), {
-      ...both,
-      runMessages: () => Effect.succeed([carrier(threadA, "too soon")]),
+    yield* asks(threadA, "held back", true);
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    // Once it is sent on, its agent has the item.
+    const start = Effect.fnUntraced(function* (messageId: string) {
+      const started = carrier(threadA, messageId);
+      messages.push(started);
+      yield* handle(discardedRun(messageId, yield* tick, "starting"), {
+        ...both,
+        runMessages: () => Effect.succeed([started]),
+      });
     });
+    yield* start("held back");
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    // The user takes it from that one by hand and sends it in the other thread, which stops. It
+    // stays there when the first message is edited or set up again: that one had its turn.
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* asks(threadB, "moved by hand");
+    messages = [carrier(threadA, "held back")];
+    yield* asks(threadA, "held back");
+    yield* start("held back");
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
     yield* asks(threadA, "sent since");
     assert.deepStrictEqual(yield* status, ["doing", threadA]);

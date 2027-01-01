@@ -154,7 +154,8 @@ const releaseThread = Effect.fnUntraced(function* <E>(
 
 /**
  * Links a message's items to it, also those left open by a thread that has stopped working. Until
- * then they stay there: the user may go on in that thread.
+ * then they stay there: the user may go on in that thread. So they do while the message is held
+ * back by a stop: no agent gets it until the user sends it on.
  */
 const link = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
@@ -169,7 +170,12 @@ const link = Effect.fnUntraced(function* <E>(
   const idle = yield* Effect.filter([...holders], (holder) =>
     Effect.map(threads.atWork(holder), (busy) => !busy),
   );
-  yield* todos.linkFromMessage({ ...message, idle });
+  const goes =
+    idle.length > 0 &&
+    (yield* threads.carrying(message.threadId)).some(
+      ({ messageId }) => messageId === message.messageId,
+    );
+  yield* todos.linkFromMessage({ ...message, idle: goes ? idle : [] });
 });
 
 /**
@@ -201,6 +207,7 @@ export const handle = Effect.fnUntraced(
         const todoIds = todoIdsOf(event.payload);
         // An edited queued message may have lost a chip it was sent with.
         yield* releaseMessage(threads, event.threadId, id, event.occurredAt, todoIds);
+        yield* todos.keepCarried(id, todoIds);
         if (todoIds.length === 0) return;
         // A thread only takes on its own project's items, so lists never mix.
         const projectId = yield* threads.projectOf(event.threadId);
@@ -225,7 +232,7 @@ export const handle = Effect.fnUntraced(
           const projectId = yield* threads.projectOf(event.threadId);
           if (projectId === null) return;
           for (const { messageId, todoIds } of carried) {
-            yield* todos.linkFromMessage({
+            yield* link(threads, {
               threadId: event.threadId,
               projectId,
               messageId,

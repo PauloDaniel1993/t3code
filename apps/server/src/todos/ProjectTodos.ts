@@ -79,9 +79,9 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<Todo, TodoError>;
     /**
      * Moves the items a message carries to Doing, if they are of the thread's project and in To
-     * do. The first time it carries one, as sent or added by an edit, it also reopens a finished
-     * one and takes one from the `idle` threads. Later, when it is edited, started or steered, it
-     * does not: what was done or moved meanwhile stays.
+     * do. It reopens a finished one only the first time it carries it, as sent or added by an
+     * edit, and takes one from the `idle` threads only if it never had it. So when it is edited,
+     * started or steered later, what was done or moved meanwhile stays.
      */
     readonly linkFromMessage: (input: {
       readonly threadId: ThreadId;
@@ -91,6 +91,11 @@ export class ProjectTodos extends Context.Service<
       readonly at: DateTime.Utc;
       readonly idle?: ReadonlyArray<ThreadId>;
     }) => Effect.Effect<void, TodoError>;
+    /** Forgets that a message carried any items but these, for an edit that adds one again. */
+    readonly keepCarried: (
+      messageId: MessageId,
+      todoIds: ReadonlyArray<TodoId>,
+    ) => Effect.Effect<void, TodoError>;
     /** The items a message holds in Doing, without those it `stillCarries`. */
     readonly heldByMessage: (
       messageId: MessageId,
@@ -365,6 +370,9 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** Where `carried_by` keeps a message. */
+  const carriedAt = (messageId: MessageId) => `$."${messageId}"`;
+
   const complete: ProjectTodos["Service"]["complete"] = Effect.fn("ProjectTodos.complete")(
     function* (id, caller, revision) {
       const now = yield* nowIso;
@@ -379,11 +387,17 @@ const make = Effect.gen(function* () {
           if (open !== undefined && todoRevision(open.text) !== revision) {
             return yield* new TodoError({ message: unconfirmed(id, open.text), todoId: id });
           }
-          // Whoever finished a task keeps it when another thread completes it again.
+          // Whoever finished a task keeps it when another thread completes it again. A thread that
+          // completes one another was doing has it by its own latest message with it, if any, should
+          // a rewind reopen it.
           return yield* sql`
             UPDATE project_todos SET
-              message_id = CASE WHEN status = 'done' OR thread_id = ${caller.threadId}
-                THEN message_id ELSE NULL END,
+              message_id = CASE
+                WHEN status = 'done' OR thread_id = ${caller.threadId} THEN message_id
+                WHEN status = 'doing' THEN (
+                  SELECT key FROM json_each(carried_by)
+                  WHERE value ->> 'thread' = ${caller.threadId} ORDER BY id DESC LIMIT 1
+                ) END,
               thread_id = CASE WHEN status = 'done' THEN thread_id ELSE ${caller.threadId} END,
               done_run_id = CASE WHEN status = 'done' THEN done_run_id
                 ELSE ${caller.runId ?? null} END,
@@ -405,7 +419,8 @@ const make = Effect.gen(function* () {
     if (todoIds.length === 0) return;
     const at = DateTime.formatIso(sentAt);
     const mine = sql`todo_id IN ${sql.in(todoIds)} AND project_id = ${projectId}`;
-    const isNew = sql`NOT EXISTS (SELECT 1 FROM json_each(carried_by) WHERE value = ${messageId})`;
+    const key = carriedAt(messageId);
+    const record = (held: boolean) => JSON.stringify({ thread: threadId, held });
     yield* write(
       "Could not link the task to its thread.",
       Effect.gen(function* () {
@@ -413,19 +428,37 @@ const make = Effect.gen(function* () {
         const linked = yield* sql`
           UPDATE project_todos SET
             status = 'doing', thread_id = ${threadId}, message_id = ${messageId},
-            status_at = ${at}, done_run_id = NULL
+            status_at = ${at}, done_run_id = NULL,
+            carried_by = json_set(carried_by, ${key}, json(${record(true)}))
           WHERE ${mine} AND status_at <= ${at} AND (status = 'todo'
-            OR (${isNew} AND (status = 'done' OR thread_id IN ${sql.in(idle)})))
+            OR (status = 'done' AND carried_by -> ${key} IS NULL)
+            OR (status = 'doing' AND thread_id IN ${sql.in(idle)}
+              AND COALESCE(carried_by -> ${key} ->> 'held', 0) = 0))
           RETURNING ${columns}
         `;
         yield* sql`
-          UPDATE project_todos SET carried_by = json_insert(carried_by, '$[#]', ${messageId})
-          WHERE ${mine} AND ${isNew}
+          UPDATE project_todos
+          SET carried_by = json_insert(carried_by, ${key}, json(${record(false)}))
+          WHERE ${mine}
         `;
         return linked;
       }).pipe(sql.withTransaction),
     );
   });
+
+  const keepCarried: ProjectTodos["Service"]["keepCarried"] = Effect.fn("ProjectTodos.keepCarried")(
+    function* (messageId, todoIds) {
+      const key = carriedAt(messageId);
+      yield* sql`
+        UPDATE project_todos SET carried_by = json_remove(carried_by, ${key})
+        WHERE carried_by -> ${key} IS NOT NULL AND todo_id NOT IN ${sql.in(todoIds)}
+      `.pipe(
+        Effect.mapError(
+          (cause) => new TodoError({ message: "Could not update the message's tasks.", cause }),
+        ),
+      );
+    },
+  );
 
   const heldWhere = (condition: Statement.Fragment) =>
     sql<HeldTodo>`
@@ -469,7 +502,9 @@ const make = Effect.gen(function* () {
             `
           : sql`
               UPDATE project_todos SET
-                thread_id = ${heir.threadId}, message_id = ${heir.messageId}
+                thread_id = ${heir.threadId}, message_id = ${heir.messageId},
+                carried_by = json_set(carried_by, ${carriedAt(heir.messageId)},
+                  json(${JSON.stringify({ thread: heir.threadId, held: true })}))
               WHERE ${mine} RETURNING ${columns}
             `;
       }).pipe(
@@ -510,6 +545,7 @@ const make = Effect.gen(function* () {
     delete: remove,
     complete,
     linkFromMessage,
+    keepCarried,
     heldByMessage,
     heldByThread,
     release,
