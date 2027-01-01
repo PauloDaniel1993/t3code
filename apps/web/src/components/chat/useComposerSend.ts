@@ -1,13 +1,6 @@
 import * as Equal from "effect/Equal";
 import { recoverFailedSendDraft, removeFailedOptimisticMessage } from "./failedSendRecovery";
 import { type M, useMessages, msg } from "gt-react";
-import {
-  liveTodos,
-  sentTodosInput,
-  type UnsendableTodo,
-  unsendableTodo,
-} from "@t3tools/client-runtime/project-todos";
-import { sliceCodeUnits } from "@t3tools/shared/String";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -61,7 +54,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { createModelSelection, trimMessageText } from "@t3tools/shared/model";
+import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
@@ -122,7 +115,7 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { startComposerTurn, threadEnvironment, threadKeepsTodos } from "../../state/threads";
+import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
@@ -131,7 +124,6 @@ import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
-  heldBackAfterWait,
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
@@ -463,7 +455,7 @@ export function useComposerSend(input: ComposerSendInput) {
     resetLocalDispatch,
     setThreadError,
   });
-  const { sendInFlight: sendInFlightRef, sentTo } = draftSendState(routeThreadKey);
+  const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
   const composerSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
   // A send awaits uploads before it declines, so it reads the approvals pending by then.
@@ -716,134 +708,22 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
-    /** False at once for a message without a task, which most are. */
-    const warnUnsendableTask = (
-      text: string,
-      records: ReadonlyArray<ComposerContextRecord>,
-      sideChat = false,
-    ): boolean | Promise<boolean> => {
-      if (!activeProject) return false;
-      const sent = sentTodoContexts(text, records);
-      if (sent.length === 0) return false;
-      const foreign = sent.find((record) => record.projectId !== activeProject.id);
-      if (foreign) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "warning",
-            title: m(msg("Attached task is on another list")),
-            description: m(
-              msg`"${{ title: foreign.label }}" is on the list of another project or machine. Remove it to send.`,
-            ),
-          }),
-        );
-        return true;
-      }
-      const warn = (refused: UnsendableTodo | null) => {
-        if (refused === null) return false;
-        // Told once: sent again, the message asks for that completion to be redone.
-        const drafts = useComposerDraftStore.getState();
-        const { redo } = refused;
-        if (
-          redo &&
-          drafts
-            .getComposerDraft(composerDraftTarget)
-            ?.environmentContexts.some(({ contextId }) => contextId === redo.contextId)
-        ) {
-          drafts.addEnvironmentContexts(composerDraftTarget, [redo]);
-        }
-        const title =
-          refused.text.length > 80 ? `${sliceCodeUnits(refused.text, 80)}…` : refused.text;
-        const [heading, description] =
-          refused.reason === "deleted"
-            ? [
-                msg("Attached task was deleted"),
-                msg`"${{ title }}" is no longer on this project's list. Remove it to send.`,
-              ]
-            : refused.reason === "finished"
-              ? [
-                  msg("Attached task is already complete"),
-                  msg`"${{ title }}" was finished after you attached it. Send again to have it redone, or remove it.`,
-                ]
-              : refused.reason === "reworded"
-                ? [
-                    msg("Attached task was reworded"),
-                    msg("Its words changed on the list. Check the message, then send again."),
-                  ]
-                : refused.reason === "unchecked"
-                  ? [
-                      msg("Attached task could not be checked"),
-                      msg`The list did not answer for "${{ title }}". Send again, or remove the task to send without it.`,
-                    ]
-                  : refused.holder === activeThread?.id
-                    ? // Only a side chat is refused a task its own thread has.
-                      [
-                        msg("Attached task stays with this thread"),
-                        msg`This thread is doing "${{ title }}". Remove it to start the side chat.`,
-                      ]
-                    : [
-                        msg("Attached task is with another thread"),
-                        msg`Another thread is doing "${{ title }}". Remove it to send, or move it to To do first.`,
-                      ];
-        toastManager.add(
-          stackedThreadToast({ type: "warning", title: m(heading), description: m(description) }),
-        );
-        return true;
-      };
-      // The composer follows these tasks while its draft holds them, so they are as they are now.
-      const tasks = serverEnvironment.todosLive({
-        environmentId,
-        input: sentTodosInput(activeProject.id, sent),
-      });
-      const refused = unsendableTodo(
-        sent,
-        activeThread?.id ?? null,
-        liveTodos(appAtomRegistry, tasks),
-        threadKeepsTodos(environmentId),
-        {
-          // One message to one thread is no retry of a send to several models.
-          sentTo: sendCtx?.multipleModelSelections ? sentTo.get(trimMessageText(text)) : undefined,
-          sideChat,
-        },
+    /** The task is not on this project's list, so its agent would be told to leave it out. */
+    const warnForeignTask = (text: string, records: ReadonlyArray<ComposerContextRecord>) => {
+      const foreign = sentTodoContexts(text, records).find(
+        (record) => activeProject && record.projectId !== activeProject.id,
       );
-      return refused instanceof Promise ? refused.then(warn) : warn(refused);
-    };
-    /**
-     * Waits for a task check that had to ask the server, with no second send in between. A side
-     * chat opens beside the thread on screen, so it is also dropped if the user left meanwhile.
-     */
-    const taskRefused = async (check: true | Promise<boolean>, sideChat = false) => {
-      if (check === true) return true;
-      sendInFlightRef.current = true;
-      const held = await heldBackAfterWait(
-        check,
-        () => useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
-        {
-          onScreen: isCurrentRouteThread,
-          setSending: (sending) => {
-            // A send that queues behind a setup leaves the setup's own state on screen.
-            if (sendQueuesBehindSetup) return;
-            if (!sending) return resetLocalDispatch();
-            // An error left by an earlier try reads as the server's answer and ends the state.
-            if (activeThread) setThreadError(activeThread.id, null);
-            beginLocalDispatch({
-              submissionIntent:
-                submissionIntent === "background" && !isLocalDraftThread
-                  ? "foreground"
-                  : submissionIntent,
-            });
-          },
-        },
-        sideChat,
-      ).finally(() => {
-        sendInFlightRef.current = false;
-      });
-      if (held === "changed" && activeThread) {
-        setThreadError(
-          activeThread.id,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
-        );
-      }
-      return held !== null;
+      if (!foreign) return false;
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Attached task is on another list")),
+          description: m(
+            msg`"${{ title: foreign.label }}" is on the list of another project or machine. Remove it to send.`,
+          ),
+        }),
+      );
+      return true;
     };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
@@ -882,8 +762,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
-      const sideTasks = warnUnsendableTask(prompt, sendCtx.environmentContexts, true);
-      if (sideTasks !== false && (await taskRefused(sideTasks, true))) return;
+      if (warnForeignTask(prompt, sendCtx.environmentContexts)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,
@@ -1069,8 +948,7 @@ export function useComposerSend(input: ComposerSendInput) {
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
-    const sentTasks = warnUnsendableTask(promptForSend, composerEnvironmentContexts);
-    if (sentTasks !== false && (await taskRefused(sentTasks))) return;
+    if (warnForeignTask(promptForSend, composerEnvironmentContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {

@@ -1336,7 +1336,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
     .toMatchObject([{ text: "Write the release notes" }]);
   drafts.setEnvironmentContexts(threadRef, []);
   // A task's words may hold blank lines, two in a row too. The composer asks for its tasks by
-  // their ids, as a send does, and never reads an id back out of the words.
+  // their ids, and never reads an id back out of the words.
   const paragraphs = todoContextRecord({
     id: TodoId.make("todo:paragraphs"),
     projectId,

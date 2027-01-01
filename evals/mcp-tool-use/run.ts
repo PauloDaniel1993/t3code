@@ -298,15 +298,8 @@ const McpToolUseExpect = Schema.Struct({
   everyCall: Schema.optional(Schema.Array(McpToolUseCall)),
   /** Tool name to the argument that all its calls, failed ones included, send with one value. */
   sameArgs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  /**
-   * First calls of these tools, or first calls matching these entries, happen in this order. A
-   * list is one step: all of its calls, in any order, or one call that matches several.
-   */
-  order: Schema.optional(
-    Schema.Array(
-      Schema.Union([Schema.String, McpToolUseExpectedCall, Schema.Array(McpToolUseExpectedCall)]),
-    ),
-  ),
+  /** First calls of these tools happen in this order. */
+  order: Schema.optional(Schema.Array(Schema.String)),
   /**
    * One `args`-style value per new top-level thread the agent asks for, by `t3_thread_launch` or a
    * `create_threads` entry. Each matches a different thread's request; no other thread is asked for.
@@ -3229,21 +3222,9 @@ export const gradeSample = (
     add(`sameArgs ${tool} ${arg}`, new Set(values).size <= 1);
   }
   if (expect.order !== undefined) {
-    const entries = expect.order.map((step) => (Array.isArray(step) ? step : [step]));
-    const firsts = entries.map((step) =>
-      step.map((entry) =>
-        calls.findIndex((call) =>
-          typeof entry === "string" ? call.tool === entry : found(entry, [call]),
-        ),
-      ),
-    );
-    const inOrder = firsts.every(
-      (at, i) => Math.min(...at) > Math.max(-1, ...(firsts[i - 1] ?? [])),
-    );
-    const steps = entries.map((step) =>
-      step.map((entry) => (typeof entry === "string" ? entry : label(entry))).join(" + "),
-    );
-    add(`order ${steps.join(" > ")}`, inOrder);
+    const firsts = expect.order.map((tool) => calls.findIndex((call) => call.tool === tool));
+    const inOrder = firsts.every((at, i) => at > (firsts[i - 1] ?? -1));
+    add(`order ${expect.order.join(" > ")}`, inOrder);
   }
   for (const [t, n] of Object.entries(expect.minCalls ?? {}))
     add(`minCalls ${t} >= ${n}`, count(t) >= n);

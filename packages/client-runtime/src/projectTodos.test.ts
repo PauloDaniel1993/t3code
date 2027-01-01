@@ -1,21 +1,15 @@
 import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
-import type { Todo, TodoListResult, TodoStatus } from "@t3tools/contracts/todo";
+import type { Todo, TodoStatus } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
-import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
   heldTodoRecords,
   keepsTodos,
-  liveTodos,
   sentTodosInput,
   TODO_PAGE,
   todoRefusal,
   todoSections,
-  unsendableTodo,
 } from "./projectTodos.ts";
 
 const app = ProjectId.make("project-app");
@@ -73,142 +67,27 @@ it("lets a thread keep its tasks while it is at work, or may be", () => {
   expect(shell({ pendingBackgroundTasks: [{ kind: "command" }] })).toBe(false);
 });
 
-it("refuses to send a task another thread is doing, or one that was deleted", async () => {
+it("gives a draft's tasks the words they have now, and asks for each once", () => {
   const mine = task("a", "doing", here);
-  const taken = task("b", "doing", ThreadId.make("thread-b"));
   const old = { ...task("c", "done"), completedAt: "2026-12-31T11:00:00.000Z" };
   const chip = todoContextRecord;
-  // The message's tasks as they are now: one that is not among them is gone.
-  const known = (...todos: Todo[]) => ({
-    read: () => ({ todos, completedCount: 150 }),
-    wait: () => Promise.reject(new Error("waited for tasks that are here")),
-  });
-  expect(unsendableTodo([chip(taken)], here, known(taken), keeps)).toEqual({
-    reason: "other-thread",
-    text: "b",
-    holder: taken.threadId,
-  });
-  expect(unsendableTodo([chip(taken)], here, known(taken), () => false)).toBeNull();
-  expect(unsendableTodo([chip(mine)], here, known(mine), keeps)).toBeNull();
-  // A side chat cannot take what the thread it left is doing, though that one stopped to ask.
-  const idle = () => false;
-  const sideChat = { sideChat: true };
-  expect(unsendableTodo([chip(mine)], here, known(mine), idle, sideChat)).toMatchObject({
-    reason: "other-thread",
-    holder: here,
-  });
-  expect(unsendableTodo([chip(taken)], here, known(taken), idle, sideChat)).toBeNull();
-  // A retry for a model that failed goes beside the model that got the task, but never with words
-  // the list no longer has.
-  const sentTo = new Set([taken.threadId!]);
-  expect(unsendableTodo([chip(taken)], here, known(taken), keeps, { sentTo })).toBeNull();
-  expect(unsendableTodo([chip(taken)], here, known(), keeps, { sentTo })).toMatchObject({
-    reason: "deleted",
-  });
-  expect(unsendableTodo([chip(mine)], null, known(mine), keeps, { sentTo })).toMatchObject({
-    holder: here,
-  });
-  // A finished task may be sent again, however many were finished after it.
-  expect(unsendableTodo([chip(old)], here, known(old), keeps)).toBeNull();
-  // One that was finished since it was attached, once or once more, is not redone unasked. Its
-  // draft keeps asking for what the user attached, whatever else the list says of it now.
+  // Finished since it was attached, once or once more: its draft keeps asking for what the user
+  // attached, whatever else the list says of it now.
   const reworded = { ...old, text: "c, reworded" };
   for (const attached of [
     chip(task("c", "todo")),
     chip({ ...old, completedAt: "2026-12-31T10:30:00.000Z" }),
   ]) {
-    const refused = unsendableTodo([attached], here, known(old), keeps);
-    expect(refused).toEqual({ reason: "finished", text: "c", redo: chip(old) });
     const [held] = heldTodoRecords({ todos: [reworded, mine], completedCount: 1 }, [attached]);
     expect(held).toEqual(chip({ ...reworded, completedAt: attached.completedAt }));
   }
-  // Nothing to ask for one that is open again.
-  const again = { ...task("c", "todo") };
-  expect(unsendableTodo([chip(old)], here, known(again), keeps)).toBeNull();
+  // Open again, there is nothing to redo.
+  const again = task("c", "todo");
   const reopened = { todos: [again, mine], completedCount: 0 };
   expect(heldTodoRecords(reopened, [chip(old)])).toEqual([chip(again)]);
-  const gone = chip(task("gone", "todo"));
-  expect(unsendableTodo([chip(old), gone], here, known(old), keeps)).toEqual({
-    reason: "deleted",
-    text: "gone",
-  });
-  // A chip with words its task no longer has, as in a draft restored a moment ago: the message
-  // would tell the agent to do the old ones.
-  expect(
-    unsendableTodo([chip(mine)], here, known({ ...mine, text: "a, reworded" }), keeps),
-  ).toEqual({
-    reason: "reworded",
-    text: "a, reworded",
-  });
-  expect(sentTodosInput(app, [gone, chip(old), gone])).toEqual({
+  expect(sentTodosInput(app, [chip(old), chip(mine), chip(old)])).toEqual({
     projectId: app,
-    todoIds: [old.id, gone.todoId],
-  });
-
-  // Tasks that are not here yet, as in a draft restored a moment ago, are waited for.
-  const cold = (later: { todos: Todo[]; completedCount: number } | null) => ({
-    read: () => null,
-    wait: () => Promise.resolve(later),
-  });
-  expect(await unsendableTodo([gone], here, cold({ todos: [], completedCount: 0 }), keeps)).toEqual(
-    {
-      reason: "deleted",
-      text: "gone",
-    },
-  );
-  expect(
-    await unsendableTodo([chip(mine)], here, cold({ todos: [mine], completedCount: 0 }), keeps),
-  ).toBeNull();
-  // No answer in time, or a failed one: the message waits for a check that worked.
-  expect(await unsendableTodo([chip(mine), gone], here, cold(null), keeps)).toEqual({
-    reason: "unchecked",
-    text: "a",
-  });
-
-  // A message without a task never asks for anything: most sends are that message.
-  const unasked = () => {
-    throw new Error("asked for the tasks of a message without one");
-  };
-  expect(unsendableTodo([], here, { read: unasked, wait: unasked }, keeps)).toBeNull();
-});
-
-it("never checks a send against the last answer of a subscription that failed", async () => {
-  const registry = AtomRegistry.make();
-  const mine = task("a", "todo");
-  const chip = todoContextRecord(mine);
-  const answers: Array<Stream.Stream<TodoListResult, string>> = [
-    Stream.succeed({ todos: [mine], completedCount: 0 }).pipe(Stream.concat(Stream.fail("lost"))),
-    // The second answer takes a moment, as a server's does: asked again is not yet answered.
-    Stream.fromEffect(Effect.promise(async () => ({ todos: [], completedCount: 0 }))).pipe(
-      Stream.concat(Stream.never),
-    ),
-  ];
-  const asked = Atom.make(() => answers.shift() ?? Stream.fail("lost again"));
-  using _mounted = { [Symbol.dispose]: registry.mount(asked) };
-  const tasks = liveTodos(registry, asked, "50 millis");
-  // The subscription answered once, then broke: what it said then may no longer be so.
-  expect(registry.get(asked)).toMatchObject({ _tag: "Failure" });
-  expect(tasks.read()).toBeNull();
-  // Asked again, the task turns out to be gone meanwhile.
-  expect(await unsendableTodo([chip], here, tasks, keeps)).toEqual({
-    reason: "deleted",
-    text: "a",
-  });
-  expect(tasks.read()).toEqual({ todos: [], completedCount: 0 });
-
-  // A subscription that keeps failing ends the wait at once, and one that says nothing in time.
-  registry.refresh(asked);
-  expect(registry.get(asked)).toMatchObject({ _tag: "Failure" });
-  expect(await unsendableTodo([chip], here, tasks, keeps)).toEqual({
-    reason: "unchecked",
-    text: "a",
-  });
-  const silent = Atom.make(() => Stream.never as Stream.Stream<TodoListResult, string>);
-  expect(
-    await unsendableTodo([chip], here, liveTodos(registry, silent, "50 millis"), keeps),
-  ).toEqual({
-    reason: "unchecked",
-    text: "a",
+    todoIds: [mine.id, old.id],
   });
 });
 

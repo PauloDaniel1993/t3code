@@ -29,15 +29,7 @@ const readCaller = Effect.gen(function* () {
   if (threadId === undefined) return yield* invalid("Call this from a T3 Code thread.");
   const thread = yield* readThread(threadId);
   if (thread === null) return yield* invalid("This thread no longer exists.");
-  // A background subagent that outlives its run still completes for that run, which the user may
-  // have followed with another.
-  const outlived = new Set(
-    (thread.pendingBackgroundTasks ?? []).flatMap((task) =>
-      task.kind === "subagent" ? [task.runId] : [],
-    ),
-  );
-  const [subagentRun] = outlived.size === 1 ? outlived : [];
-  const runId = thread.activeRunId ?? subagentRun ?? thread.latestRunId;
+  const runId = thread.activeRunId ?? thread.latestRunId;
   return { threadId, projectId: thread.projectId, runId };
 });
 

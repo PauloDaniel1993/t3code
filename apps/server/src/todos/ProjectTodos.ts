@@ -38,7 +38,7 @@ const COMPLETED_SHOWN = 100;
 export interface TodoCaller {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
-  /** The run its agent is in: rewinding that run reopens what it completed. */
+  /** The run its agent is in: rewinding that run reopens what it completes now. */
   readonly runId?: RunId | null;
   /** A thread that is not at work, which therefore does not keep its items from the caller. */
   readonly idleHolder?: ThreadId | undefined;
@@ -89,14 +89,10 @@ export class ProjectTodos extends Context.Service<
       input: TodoClaim & { readonly runId: RunId; readonly at: DateTime.Utc },
     ) => Effect.Effect<void, TodoError>;
     /**
-     * Undoes what a rewound run did: what its agent completed is open again, with the run that had
-     * it, and what the run itself had is in To do. One that another run or the user finished stays
-     * finished. Returns the threads that have an item back.
+     * Puts what a rewound run took or completed back in To do. What a later run or the user did
+     * with it since stays.
      */
-    readonly undo: (
-      runId: RunId,
-      at: DateTime.Utc,
-    ) => Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
+    readonly undo: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
      * Puts what a thread is doing back in To do, or only items that are not of the project it
      * `stays` in.
@@ -207,7 +203,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const changes = yield* PubSub.unbounded<ProjectId>();
   const columns = sql`todo_id AS "id", project_id AS "projectId", text, status,
-    COALESCE(done_thread_id, thread_id) AS "threadId", created_at AS "createdAt", status_at AS "statusAt"`;
+    thread_id AS "threadId", created_at AS "createdAt", status_at AS "statusAt"`;
 
   const list = Effect.fn("ProjectTodos.list")(function* (input: TodoListInput) {
     const { projectId } = input;
@@ -361,9 +357,7 @@ const make = Effect.gen(function* () {
           UPDATE project_todos SET
             text = COALESCE(${text ?? null}, text),
             thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
-            run_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE run_id END,
-            done_thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE done_thread_id END,
-            done_run_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE done_run_id END,
+            run_id = CASE WHEN ${next} IS NULL THEN run_id END,
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${next}, status)
@@ -413,14 +407,11 @@ const make = Effect.gen(function* () {
           if (current !== undefined && todoRevision(current.text) !== revision) {
             return yield* new TodoError({ message: unconfirmed(id, current.text), todoId: id });
           }
-          // Whoever finished a task keeps it when it is completed again. The thread that was doing
-          // it stays on the row, for a rewind.
+          // Whoever finished a task keeps it when it is completed again.
           return yield* sql`
             UPDATE project_todos SET
-              thread_id = CASE WHEN ${redone} THEN ${caller.threadId} ELSE thread_id END,
-              run_id = CASE WHEN ${redone} THEN ${caller.runId ?? null} ELSE run_id END,
-              done_thread_id = CASE WHEN ${open} THEN ${caller.threadId} ELSE done_thread_id END,
-              done_run_id = CASE WHEN ${open} THEN ${caller.runId ?? null} ELSE done_run_id END,
+              thread_id = CASE WHEN ${open} THEN ${caller.threadId} ELSE thread_id END,
+              run_id = CASE WHEN ${open} THEN ${caller.runId ?? null} ELSE run_id END,
               status_at = CASE WHEN ${open} THEN ${now} ELSE status_at END,
               status = 'done'
             WHERE todo_id = ${id} AND ${allowed(caller)}
@@ -450,8 +441,7 @@ const make = Effect.gen(function* () {
       "Could not link the task to its thread.",
       sql`
         UPDATE project_todos SET
-          status = 'doing', thread_id = ${input.threadId}, run_id = ${input.runId},
-          done_thread_id = NULL, done_run_id = NULL, status_at = ${at}
+          status = 'doing', thread_id = ${input.threadId}, run_id = ${input.runId}, status_at = ${at}
         WHERE ${claimed(input)} AND status_at <= ${at}
           AND (status <> 'doing' OR thread_id IN ${sql.in(input.idle ?? [])})
         RETURNING ${columns}
@@ -461,26 +451,15 @@ const make = Effect.gen(function* () {
 
   const undo: ProjectTodos["Service"]["undo"] = Effect.fn("ProjectTodos.undo")(
     function* (runId, at) {
-      const now = DateTime.formatIso(at);
-      const had = sql`run_id IS ${runId}`;
-      const open = sql`(status <> 'done' OR done_run_id IS ${runId})`;
-      const undone = yield* write(
+      yield* write(
         "Could not undo the turn's tasks.",
         sql`
           UPDATE project_todos SET
-            status = CASE WHEN NOT ${open} THEN 'done'
-              WHEN run_id IS NULL OR ${had} THEN 'todo' ELSE 'doing' END,
-            status_at = CASE WHEN ${open} THEN ${now} ELSE status_at END,
-            done_thread_id = CASE WHEN ${open} THEN NULL
-              ELSE COALESCE(done_thread_id, thread_id) END,
-            done_run_id = CASE WHEN ${open} THEN NULL ELSE done_run_id END,
-            thread_id = CASE WHEN ${had} THEN NULL ELSE thread_id END,
-            run_id = CASE WHEN ${had} THEN NULL ELSE run_id END
-          WHERE run_id = ${runId} OR done_run_id = ${runId}
+            status = 'todo', status_at = ${DateTime.formatIso(at)}, thread_id = NULL, run_id = NULL
+          WHERE run_id = ${runId}
           RETURNING ${columns}
         `,
       );
-      return undone.flatMap((todo) => (todo.status === "doing" ? (todo.threadId ?? []) : []));
     },
   );
 

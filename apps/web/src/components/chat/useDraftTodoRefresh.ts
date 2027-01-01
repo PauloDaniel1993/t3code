@@ -10,8 +10,7 @@ import { serverEnvironment } from "../../state/server";
 
 /**
  * Keeps the draft's task chips to their tasks' words, whether or not the task list is on screen.
- * Only the draft's own tasks are followed, and only while it holds one; a send reads the same
- * answer to tell whether each is still there to take.
+ * Only the draft's own tasks are followed, and only while it holds one.
  */
 export function useDraftTodoRefresh(
   environmentId: EnvironmentId,

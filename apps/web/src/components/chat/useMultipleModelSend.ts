@@ -7,7 +7,6 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
 import { useNavigate } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
@@ -86,11 +85,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   });
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
-  const {
-    sendInFlight: sendInFlightRef,
-    uncertainSubmissions: uncertainSubmissionsRef,
-    sentTo,
-  } = draftSendState(routeThreadKey);
+  const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =
+    draftSendState(routeThreadKey);
 
   return async ({
     threadId,
@@ -130,10 +126,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let releasedComposer = false;
     let canRestoreDraft = () => false;
     let startedCount = 0;
-    const threadsSentTo = sentTo.get(sendSnapshot.messageText) ?? new Set();
-    // Only a message with a task is ever looked up.
-    if (sentTodoContexts(sendSnapshot.messageText, sendSnapshot.environmentContexts).length > 0)
-      sentTo.set(sendSnapshot.messageText, threadsSentTo);
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
@@ -192,7 +184,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
-              threadsSentTo.add(targetThreadId);
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -274,7 +265,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       failedSelections.push(...selections);
       setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg("Failed to send messages.")));
     }
-    if (failedSelections.length === 0) sentTo.delete(sendSnapshot.messageText);
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {

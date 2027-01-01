@@ -17,7 +17,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as ProjectTodos from "../../../todos/ProjectTodos.ts";
-import * as TodoThreadLinks from "../../../todos/TodoThreadLinks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
@@ -31,12 +30,10 @@ const threadId = ThreadId.make("todo-tools-thread");
 const own = ProjectId.make("project:mcp-test");
 const otherProject = ProjectId.make("project:other");
 const other = ThreadId.make("thread:other-model");
-const ended = RunId.make("run:ended");
+const current = RunId.make("run:mcp-test");
 
 /** What the tools find when they ask about threads. Each test starts with this. */
 const unasked = {
-  // A background subagent may call after its run ended: the thread then has no active run.
-  outlivesRun: false,
   otherShell: { activityRunStatus: "running" } as object,
   sentInRun: [] as ReadonlyArray<{ status: string; runId: RunId; type: string }>,
 };
@@ -76,21 +73,7 @@ const threadsLayer = Layer.effect(
                 ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
                 ...asked.otherShell,
               }
-            : asked.outlivesRun
-              ? {
-                  ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
-                  // The user followed it with another run, which is not the subagent's.
-                  latestRunId: RunId.make("run:follow-up"),
-                  pendingBackgroundTasks: [
-                    {
-                      kind: "subagent",
-                      runId: ended,
-                      providerInstanceId: ProviderInstanceId.make("codex"),
-                    },
-                    { kind: "command", runId: RunId.make("run:dev-server") },
-                  ] as never,
-                }
-              : McpToolAccessTestkit.liveThreadShell(id),
+            : McpToolAccessTestkit.liveThreadShell(id),
         ),
     }),
   ),
@@ -170,6 +153,9 @@ it.layer(layerServices)("the to-do tools", (it) => {
       expect(yield* call("list_todos", { includeCompleted: true })).toMatchObject({
         todos: [{ id, status: "done" }],
       });
+      // The completion is its turn's, so rewinding that turn opens the to-do again.
+      yield* todos.undo(current, yield* DateTime.now);
+      expect((yield* todos.find(own, id))?.status).toBe("todo");
       yield* todos.delete(id);
       expect((yield* todos.list({ projectId: own })).todos).toEqual([]);
     }),
@@ -230,37 +216,6 @@ it.layer(layerServices)("the to-do tools", (it) => {
     }),
   );
 
-  it.effect("complete for the caller's run, which a rewind undoes", () =>
-    Effect.gen(function* () {
-      const { todos, call } = yield* harness;
-      // A completion belongs to its caller's run, so rewinding that run reopens it. A background
-      // subagent that outlives its run completes for the run it came from.
-      const threads: TodoThreadLinks.Threads<never> = {
-        projectOf: () => Effect.succeed(own),
-        keeps: () => Effect.succeed(false),
-        resent: () => Effect.undefined,
-      };
-      for (const runId of [RunId.make("run:mcp-test"), ended]) {
-        asked.outlivesRun = runId === ended;
-        const text = `Completed in ${runId}`;
-        const { id: unsent } = yield* todos.add({ projectId: own, text });
-        expect(
-          yield* call("complete_todo", { todoId: unsent, revision: todoRevision(text) }),
-        ).toMatchObject({ status: "done" });
-        yield* TodoThreadLinks.handle(
-          {
-            type: "run.updated",
-            threadId,
-            occurredAt: yield* DateTime.now,
-            payload: { id: runId, status: "rolled_back" },
-          } as never,
-          threads,
-        ).pipe(Effect.provideService(ProjectTodos.ProjectTodos, todos));
-        expect((yield* todos.find(own, unsent))?.status).toBe("todo");
-      }
-    }),
-  );
-
   it.effect("finish a finished to-do again only when this turn was sent it", () =>
     Effect.gen(function* () {
       const { todos, call } = yield* harness;
@@ -280,12 +235,11 @@ it.layer(layerServices)("the to-do tools", (it) => {
         // Steered into the turn, and not read yet.
         [{ text, context: { records: redo }, status: "pending" }, true],
         // Sent to another turn.
-        [{ text, context: { records: redo }, runId: ended }, true],
+        [{ text, context: { records: redo }, runId: RunId.make("run:ended") }, true],
         [{ text, context: { records: redo } }, false],
       ] as const) {
-        const runId = RunId.make("run:mcp-test");
         asked.sentInRun = [
-          { type: "user_message", status: "completed", runId, ...message } as never,
+          { type: "user_message", status: "completed", runId: current, ...message } as never,
         ];
         yield* TestClock.adjust("1 second");
         yield* finish;

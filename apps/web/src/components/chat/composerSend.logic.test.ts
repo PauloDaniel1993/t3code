@@ -6,7 +6,6 @@ import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import {
   composerDraftContentChanged,
   environmentsReadingEveryThread,
-  heldBackAfterWait,
   multipleModelSendBlock,
 } from "./composerSend.logic";
 
@@ -67,60 +66,6 @@ it("detects draft edits during upload preparation without treating upload metada
       images: [{ ...image, file: new File(["after"], "a.png", { type: "image/png" }) }],
     }),
   ).toBe(true);
-});
-
-it("shows a send as sending while a check is out, and holds it back if the draft changed", async () => {
-  const draft = { prompt: "Do this" } as ComposerThreadDraftState;
-  let now = draft;
-  let onScreen = true;
-  let sending = false;
-  const seen: string[] = [];
-  const screen = {
-    onScreen: () => onScreen,
-    setSending: (next: boolean) => {
-      sending = next;
-      seen.push(next ? "sending" : "idle");
-    },
-  };
-  const answer = (refuses: boolean, during: () => void = () => {}) =>
-    new Promise<boolean>((resolve) => {
-      queueMicrotask(() => {
-        seen.push(sending ? "asked while sending" : "asked while idle");
-        during();
-        resolve(refuses);
-      });
-    });
-  const waited = async (...input: Parameters<typeof answer> | [boolean, () => void, true]) => {
-    now = draft;
-    onScreen = true;
-    seen.length = 0;
-    return heldBackAfterWait(answer(input[0], input[1]), () => now, screen, input[2] ?? false);
-  };
-
-  expect(await waited(false)).toBeNull();
-  expect(seen).toEqual(["sending", "asked while sending", "idle"]);
-  expect(await waited(true)).toBe("refused");
-  expect(sending).toBe(false);
-  // Typed during the wait: sending the text read before it would drop these words.
-  expect(await waited(false, () => (now = { ...draft, prompt: "Do this and that" }))).toBe(
-    "changed",
-  );
-  expect(sending).toBe(false);
-
-  // The user opened another thread meanwhile: that composer is left alone. A message still goes
-  // to its own thread, but a side chat opens beside the thread on screen, so it is dropped.
-  const leave = () => (onScreen = false);
-  expect(await waited(false, leave)).toBeNull();
-  expect(seen).toEqual(["sending", "asked while sending"]);
-  expect(await waited(false, leave, true)).toBe("left");
-  expect(await waited(false, () => {}, true)).toBeNull();
-
-  // Started from a thread that is not on screen: nothing is shown at all.
-  now = draft;
-  onScreen = false;
-  seen.length = 0;
-  expect(await heldBackAfterWait(answer(false), () => now, screen)).toBeNull();
-  expect(seen).toEqual(["asked while idle"]);
 });
 
 describe("multipleModelSendBlock", () => {

@@ -8,11 +8,7 @@ import {
   type TodoStatus,
 } from "@t3tools/contracts/todo";
 import { holdsTodos, todoContextRecord } from "@t3tools/shared/composerContextReferences";
-import type * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
 
@@ -57,118 +53,6 @@ export const sentTodosInput = (
   projectId: ProjectId,
   sent: ReadonlyArray<{ readonly todoId: Todo["id"] }>,
 ): TodoListInput => ({ projectId, todoIds: sentTodoIds(sent) });
-
-export interface UnsendableTodo {
-  readonly reason: "other-thread" | "deleted" | "finished" | "reworded" | "unchecked";
-  /** The task's words as they are now, or as they were sent for one that is gone or unread. */
-  readonly text: string;
-  /** The thread that is doing it. */
-  readonly holder?: ThreadId;
-  /** For one that was finished since it was attached: the record that asks to redo it. */
-  readonly redo?: TodoContextRecord;
-}
-
-/**
- * The first of a message's tasks that must not go as it is, or that got no answer in time.
- * `sentTo` has the threads this message already went to for other models: one may be doing it.
- * The thread a `sideChat` is opened from goes on with its tasks, so it keeps them when stopped.
- */
-export function unsendableTodo(
-  sent: ReadonlyArray<Pick<TodoContextRecord, "todoId" | "text" | "completedAt">>,
-  threadId: ThreadId | null,
-  tasks: {
-    readonly read: () => TodoListResult | null;
-    readonly wait: () => Promise<TodoListResult | null>;
-  },
-  keeps: (threadId: ThreadId) => boolean,
-  {
-    sentTo = new Set(),
-    sideChat = false,
-  }: { readonly sentTo?: ReadonlySet<ThreadId> | undefined; readonly sideChat?: boolean } = {},
-): UnsendableTodo | null | Promise<UnsendableTodo | null> {
-  const judge = (list: TodoListResult | null): UnsendableTodo | null => {
-    // Sent unchecked, it could tell an agent to do deleted, reworded or taken work.
-    if (list === null) return { reason: "unchecked", text: sent[0]!.text };
-    for (const record of sent) {
-      const todo = list.todos.find((candidate) => candidate.id === record.todoId);
-      if (todo === undefined) return { reason: "deleted", text: record.text };
-      const refusal = todoRefusal(
-        todo,
-        {
-          projectId: todo.projectId,
-          threadId: sideChat ? null : threadId,
-          answeringQuestion: false,
-        },
-        (id) => id === threadId || (!sentTo.has(id) && keeps(id)),
-      );
-      if (refusal !== null) {
-        return {
-          reason: "other-thread",
-          text: todo.text,
-          ...(todo.threadId === undefined ? {} : { holder: todo.threadId }),
-        };
-      }
-      // Nobody asked for finished work to be redone, unless the message says it knew.
-      if (todo.status === "done" && todo.completedAt !== record.completedAt) {
-        return { reason: "finished", text: todo.text, redo: todoContextRecord(todo) };
-      }
-      // The agent would be told to do words the list no longer has.
-      if (todo.text !== record.text) return { reason: "reworded", text: todo.text };
-    }
-    return null;
-  };
-  if (sent.length === 0) return null;
-  const now = tasks.read();
-  return now === null ? tasks.wait().then(judge) : judge(now);
-}
-
-/**
- * A message's tasks as they are now, for `unsendableTodo`, from the subscription its draft
- * follows. A failed subscription keeps its last answer, which is no longer the list as it is: it
- * is asked again, and the wait ends without an answer if it fails again or takes `timeout`.
- */
-export const liveTodos = (
-  registry: AtomRegistry.AtomRegistry,
-  tasks: Atom.Atom<AsyncResult.AsyncResult<TodoListResult, unknown>>,
-  timeout: Duration.Input = "3 seconds",
-) => ({
-  read: () => {
-    const now = registry.get(tasks);
-    return AsyncResult.isSuccess(now) ? now.value : null;
-  },
-  wait: () =>
-    Effect.runPromise(
-      Effect.callback<TodoListResult | null>((resume) => {
-        if (AsyncResult.isFailure(registry.get(tasks))) registry.refresh(tasks);
-        let stopped = false;
-        let stop = () => {
-          stopped = true;
-        };
-        const cancel = registry.subscribe(
-          tasks,
-          (now) => {
-            // A failure that is still waiting is the subscription being asked again.
-            const settled =
-              AsyncResult.isSuccess(now) || (AsyncResult.isFailure(now) && !now.waiting);
-            if (stopped || !settled) return;
-            stop();
-            resume(Effect.succeed(AsyncResult.isSuccess(now) ? now.value : null));
-          },
-          { immediate: true },
-        );
-        // The first value comes during `subscribe`, before there is anything to cancel.
-        if (stopped) cancel();
-        stop = () => {
-          stopped = true;
-          cancel();
-        };
-        return Effect.sync(() => stop());
-      }).pipe(
-        Effect.timeout(timeout),
-        Effect.orElseSucceed(() => null),
-      ),
-    ),
-});
 
 /**
  * The records of the tasks a draft holds, in the words those tasks have now. Which completion a

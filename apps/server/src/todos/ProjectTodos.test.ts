@@ -291,60 +291,38 @@ it.effect("puts an item in Doing when an agent gets its message, and not before"
   }).pipe(Effect.provide(layer())),
 );
 
-it.effect("undoes what a rewound turn did", () =>
+it.effect("puts what a rewound turn took or completed back in To do", () =>
   Effect.gen(function* () {
     const todos = yield* ProjectTodos.ProjectTodos;
-    const a = yield* todos.add({ projectId: app, text: "a" });
-    const b = yield* todos.add({ projectId: app, text: "b" });
+    const [a, b, c] = yield* Effect.forEach(["a", "b", "c"], (text) =>
+      todos.add({ projectId: app, text }),
+    );
     const [first, second] = [runOf("first"), runOf("second")];
-    const rewind = (runId: RunId, threadId = threadA) => runIs(runId, threadId, "rolled_back");
+    const rewind = (runId: RunId) => runIs(runId, threadA, "rolled_back");
 
-    // What the turn was sent goes back to To do, finished or not, and steered into it or not.
-    yield* send("first", threadA, [a]);
-    yield* send("steered", threadA, [b], { into: first });
-    yield* completes(a, threadA, first);
-    yield* shows("a:done thread-a", "b:doing thread-a");
+    // Sent to the turn or steered into it, finished or not. What the user ticked stays.
+    yield* send("first", threadA, [a!, c!]);
+    yield* send("steered", threadA, [b!], { into: first });
+    yield* completes(a!, threadA, first);
+    yield* todos.update({ id: c!.id, status: "done" });
     yield* rewind(first);
-    yield* shows("a:todo", "b:todo");
-    // So does what it took from the list unsent. What the user ticked stays.
-    yield* completes(a, threadA, first);
-    yield* send("first", threadA, [b]);
-    yield* todos.update({ id: b.id, status: "done" });
-    yield* rewind(first);
-    yield* shows("a:todo", "b:done thread-a");
+    yield* shows("a:todo", "b:todo", "c:done thread-a");
 
-    // One that a later turn finished is open again with the turn that was sent it, and in To do
-    // once that turn is rewound as well, in either order.
-    for (const order of [
-      [second, first],
-      [first, second],
-    ]) {
-      yield* send("first", threadA, [a]);
-      yield* completes(a, threadA, second);
-      yield* rewind(order[0]!);
-      yield* shows(order[0] === second ? "a:doing thread-a" : "a:done thread-a", "b:done thread-a");
-      yield* rewind(order[1]!);
-      yield* shows("a:todo", "b:done thread-a");
+    // One that a later turn finished, for its own thread or for another that had stopped, is open
+    // again when that turn is rewound, and only then.
+    for (const [threadId, holder] of [
+      [threadA, undefined],
+      [threadB, threadA],
+    ] as const) {
+      yield* send("first", threadA, [a!]);
+      yield* completes(a!, threadId, second, { idleHolder: holder });
+      // Completed once more, that one is not this turn's.
+      yield* completes(c!, threadId, second);
+      yield* rewind(first);
+      yield* shows(`a:done ${threadId}`, "b:todo", "c:done thread-a");
+      yield* rewind(second);
+      yield* shows("a:todo", "b:todo", "c:done thread-a");
     }
-
-    // One that was sent to be redone is open again with the turn that redid it.
-    yield* send("first", threadA, [a]);
-    const { completedAt: redoes } = yield* completes(a, threadA, first);
-    yield* completes(a, threadA, second, { redoes });
-    yield* rewind(second);
-    yield* shows("a:todo", "b:done thread-a");
-
-    // One a thread finished for another that had stopped goes back to that one.
-    yield* send("first", threadA, [a]);
-    yield* completes(a, threadB, second, { idleHolder: threadA });
-    yield* shows("a:done thread-b", "b:done thread-a");
-    yield* rewind(second, threadB);
-    yield* shows("a:doing thread-a", "b:done thread-a");
-    // Not if that one moved to another project since, where its agent cannot complete it.
-    yield* completes(a, threadB, second, { idleHolder: threadA });
-    projects.set(threadA, game);
-    yield* rewind(second, threadB);
-    yield* shows("a:todo", "b:done thread-a");
   }).pipe(Effect.provide(layer())),
 );
 
@@ -435,6 +413,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const log = [
       { sequence: 5, event: event("message.updated", { role: "assistant", runId: runOf("m1") }) },
       { sequence: 6, event: item("m1", sent, "completed") },
+      { sequence: 7, event: event("run.updated", { id: runOf("m1"), status: "rolled_back" }) },
       { sequence: 8, event: item("m3", orphan, "pending") },
       { sequence: 9, event: item("m4", late, "completed") },
       // Resume sends again what "unsent" could not, and has no words or tasks of its own.
@@ -511,12 +490,9 @@ it.effect("follows the stored events, and comes back after the last one it handl
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    yield* until(
-      "late:doing thread-a",
-      "orphan:todo",
-      "resumed:doing thread-a",
-      "sent:doing thread-a",
-    ).pipe(Effect.timeout("10 seconds"));
+    yield* until("late:doing thread-a", "orphan:todo", "resumed:doing thread-a", "sent:todo").pipe(
+      Effect.timeout("10 seconds"),
+    );
     yield* Deferred.succeed(archive, undefined);
     yield* until("late:todo", "orphan:todo", "resumed:todo", "sent:todo");
     // The second connection starts after the last event the first one handled.
@@ -834,23 +810,13 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     assert.strictEqual(full.reason, "full");
     const stillDone = yield* todos.update({ id: finished.id, status: "todo" }).pipe(Effect.flip);
     assert.strictEqual(stillDone.reason, "full");
-    const [listed, sent] = [open[0]!, open[1]!];
-    yield* send("over", threadA, [sent]);
-    const statusOf = (id: Todo["id"]) =>
-      todos.find(app, id).pipe(Effect.map((found) => found?.status));
-    // What a rewound turn completed is open again, though the places it freed
-    // are taken: nobody's work stands behind it any more.
-    const agent = { threadId: threadA, projectId: app, runId: RunId.make("run-full") };
-    for (const { id, text } of [sent, listed]) yield* todos.complete(id, agent, todoRevision(text));
-    const takers = yield* Effect.forEach(["Takes the place", "Takes the other"], (text) =>
-      todos.add({ projectId: app, text }),
-    );
-    yield* runIs(agent.runId, threadA, "rolled_back");
-    assert.deepStrictEqual(
-      [yield* statusOf(sent.id), yield* statusOf(listed.id)],
-      ["doing", "todo"],
-    );
-    yield* Effect.forEach(takers, ({ id }) => todos.delete(id));
+    // What a rewound turn completed is open again, though the place it freed is taken: nobody's
+    // work stands behind it any more.
+    yield* completes(open[0]!, threadA, runOf("full"));
+    const taker = yield* todos.add({ projectId: app, text: "Takes the place" });
+    yield* runIs(runOf("full"), threadA, "rolled_back");
+    assert.strictEqual((yield* todos.find(app, open[0]!.id))?.status, "todo");
+    yield* todos.delete(taker.id);
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);
     assert.lengthOf(openOnly.todos, 200);

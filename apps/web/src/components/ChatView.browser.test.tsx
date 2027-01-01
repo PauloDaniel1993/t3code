@@ -10,7 +10,6 @@ import {
   BearerConnectionRegistration,
   BearerConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import { sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
@@ -31,7 +30,6 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import type { Todo, TodoListResult } from "@t3tools/contracts/todo";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -61,9 +59,8 @@ import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
-import { serverEnvironment } from "../state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import { environmentThreadDetails } from "~/state/threads";
 import {
   composerFileNeedsReattach,
   DraftId,
@@ -98,7 +95,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
-import { draftFanoutSelectionsAtom, draftSendState } from "~/components/chat/chatViewSend";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, fakeTimers, stubGlobal } from "../../test/render";
 
@@ -833,17 +830,6 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   await page.viewport(1400, 900);
   const thread = threadWithHistory("side-attachments", 1);
   let holdFork = false;
-  const todo = {
-    id: TodoId.make("todo:side"),
-    projectId: PROJECT_ID,
-    text: "Name the import",
-    status: "doing" as const,
-    threadId: thread.id,
-    createdAt: "2026-12-31T00:00:00.000Z",
-  };
-  using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
-    Stream.concat(Stream.make({ todos: [todo], completedCount: 0 }), Stream.never),
-  );
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
     holdCommand: (command) => holdFork && command.type === "thread.fork",
@@ -853,18 +839,6 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
-  // The thread has stopped with its task open. It goes on with it, so a side chat does not take it.
-  await userEvent.click(editor);
-  await insertText("/side which one for ");
-  useComposerDraftStore
-    .getState()
-    .addEnvironmentContexts(scopeThreadRef(ENVIRONMENT_ID, thread.id), [todoContextRecord(todo)]);
-  await expect.element(editor).toHaveTextContent("/side which one for Name the import");
-  await userEvent.keyboard("{End}{Enter}");
-  await expect.element(page.getByText("Attached task stays with this thread")).toBeVisible();
-  expect(dispatchedCommands().map(({ type }) => type)).not.toContain("thread.fork");
-  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
-
   const image = page.getByRole("img", { name: "shot.png" });
   const sendImageToSideChat = async () => {
     await userEvent.click(editor);
@@ -1042,107 +1016,15 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
 });
 
-it("holds a message until its attached task is checked against the list as it is now", async () => {
-  const thread = threadWithHistory("stale-task", 1);
-  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  const todo = {
-    id: TodoId.make("todo:export"),
-    projectId: PROJECT_ID,
-    text: "Fix the export",
-    status: "todo" as const,
-    createdAt: "2026-12-31T00:00:00.000Z",
-  };
-  // The list answers when the test lets it, as it does on a slow link. A draft that holds other
-  // tasks asks again.
-  const answers = [0, 1].map(() => Promise.withResolvers<TodoListResult>());
-  let asked = 0;
-  using _list = answerRpc(WS_METHODS.todosSubscribe, () => {
-    const answer = answers[Math.min(asked++, 1)]!;
-    return Stream.concat(Stream.fromEffect(Effect.promise(() => answer.promise)), Stream.never);
-  });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  useComposerDraftStore.getState().addEnvironmentContexts(threadRef, [todoContextRecord(todo)]);
-  await expect.element(editor).toHaveTextContent("Fix the export");
-  await vi.waitFor(() => expect(asked).toBe(1));
-  const sends = () => dispatchedCommands().filter(({ type }) => type === "message.dispatch");
-
-  // No answer: the wait shows as sending, and the message stays rather than go unchecked.
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
-  await expect
-    .element(page.getByText("Attached task could not be checked"), { timeout: 6_000 })
-    .toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
-  expect(sends()).toEqual([]);
-
-  // The answer comes during the next try, after a second task joined the draft: held for review.
-  const second = { ...todo, id: TodoId.make("todo:import"), text: "Fix the import" };
-  await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
-  useComposerDraftStore.getState().addEnvironmentContexts(threadRef, [todoContextRecord(second)]);
-  answers[0]!.resolve({ todos: [todo], completedCount: 0 });
-  await expect.element(page.getByText(/Draft changed while preparing this message/)).toBeVisible();
-  expect(sends()).toEqual([]);
-
-  // The draft asks about both tasks now. That error is still up, and the wait shows all the same;
-  // its answer has other words for the first task than its chip, and says it was finished.
-  await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
-  await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByRole("button", { name: "Submitting message" })).toBeVisible();
-  const reworded = {
-    ...todo,
-    text: "Fix the export and the import",
-    status: "done" as const,
-    completedAt: "2026-12-31T01:00:00.000Z",
-  };
-  answers[1]!.resolve({ todos: [reworded, second], completedCount: 0 });
-  await expect.element(page.getByText("Attached task is already complete")).toBeVisible();
-  expect(sends()).toEqual([]);
-
-  // The user was told, and the chip took the new words. Sent again, the message says which
-  // completion it asks to redo, and its agent opens the task, so the send itself does not.
-  await expect
-    .element(editor)
-    .toHaveTextContent("Redo: Fix the export and the import Fix the import");
-  // Its chip goes on to say so, for a user who missed the message.
-  await expect
-    .element(editor.getByLabelText("Completed task to redo, Fix the export and the import"))
-    .toBeVisible();
-  const update = vi.fn(() => Effect.succeed(todo));
-  using _update = answerRpc(WS_METHODS.todosUpdate, update);
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(sends()).toHaveLength(1));
-  expect(update).not.toHaveBeenCalled();
-  const record = todoContextRecord(reworded);
-  expect(record.completedAt).toBe(reworded.completedAt);
-  expect(JSON.stringify(sends()[0])).toContain(JSON.stringify(record));
-});
-
-it("sends a task to every model, and again for one that failed beside the one doing it", async () => {
+it("sends a task to every model, and never one from another project's list", async () => {
   using _environment = installFakeEnvironment([]);
   const task = todoContextRecord({
     id: TodoId.make("todo:several-models"),
     projectId: PROJECT_ID,
     text: "/goal Fix the export",
   });
-  const todo: Todo = {
-    id: task.todoId,
-    projectId: PROJECT_ID,
-    text: task.text,
-    status: "todo",
-    createdAt: "2026-12-31T00:00:00.000Z",
-  };
-  const taken = Promise.withResolvers<TodoListResult>();
-  using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
-    Stream.concat(
-      Stream.make({ todos: [todo], completedCount: 0 }),
-      Stream.concat(Stream.fromEffect(Effect.promise(() => taken.promise)), Stream.never),
-    ),
-  );
+  // The list never answers, as on a slow link: a send does not wait for it.
+  using _list = answerRpc(WS_METHODS.todosSubscribe, () => Stream.never);
   // A worktree launch waits for the project's layout commands.
   using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
     Effect.succeed({ commands: [] }),
@@ -1174,6 +1056,18 @@ it("sends a task to every model, and again for one that failed beside the one do
   await using _app = await openApp(`/draft/${draftId}`);
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
+  const foreign = todoContextRecord({
+    id: TodoId.make("todo:foreign"),
+    projectId: ProjectId.make("another-project"),
+    text: "Balance the dragon",
+  });
+  store.addEnvironmentContexts(draftId, [foreign]);
+  await expect.element(editor).toHaveTextContent(foreign.text);
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Attached task is on another list")).toBeVisible();
+  expect(launches).toEqual([]);
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
   store.addEnvironmentContexts(draftId, [task]);
   await expect.element(editor).toHaveTextContent(task.text);
   appAtomRegistry.set(
@@ -1193,57 +1087,13 @@ it("sends a task to every model, and again for one that failed beside the one do
     // Each is told to do it, whichever is first.
     expect(initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
   }
-  // The draft is put back for the failed model. By now the other one's thread is doing the task.
-  const chip = editor.getByLabelText(`Task, ${task.text}`, { exact: true });
-  await expect.element(chip).toBeVisible();
-  const holder = launches.find((launch) => launch.modelSelection.model === "gpt-5.4")!.threadId!;
-  taken.resolve({ todos: [{ ...todo, status: "doing", threadId: holder }], completedCount: 0 });
-  const live = serverEnvironment.todosLive({
-    environmentId: ENVIRONMENT_ID,
-    input: sentTodosInput(PROJECT_ID, [task]),
-  });
-  await vi.waitFor(() => expect(JSON.stringify(appAtomRegistry.get(live))).toContain(holder));
-  using _started = installFakeEnvironment([
-    {
-      ...threadWithHistory("holder", 1),
-      id: holder,
-      pendingBackgroundTasks: [{ taskId: "task", kind: "subagent" }] as never,
-    },
-  ]);
-  const shell = { environmentId: ENVIRONMENT_ID, threadId: holder };
-  await vi.waitFor(() =>
-    expect(appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(shell))).not.toBeNull(),
-  );
-  const fanout = draftFanoutSelectionsAtom(
-    scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId)),
-  );
-  // To one model it is a message of its own, which must not go beside that thread.
-  const failedModels = appAtomRegistry.get(fanout);
-  const refusal = page.getByText("Attached task is with another thread");
-  appAtomRegistry.set(fanout, null);
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Enter}");
-  await expect.element(refusal).toBeVisible();
-  expect(launches).toHaveLength(2);
-  appAtomRegistry.set(fanout, failedModels);
+  // The draft is put back for the failed model, which is told to do it as well.
+  await expect.element(editor.getByLabelText(`Task, ${task.text}`, { exact: true })).toBeVisible();
   await userEvent.click(editor);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
   expect(launches[2]!.initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
-  // It failed again. With more words it is another message, which must not go beside that thread.
-  await expect.element(chip).toBeVisible();
-  await userEvent.click(editor);
-  await userEvent.keyboard("{End}now{Enter}");
-  await vi.waitFor(() => expect(refusal.elements()).toHaveLength(2));
-  expect(launches).toHaveLength(3);
-  // Only a failed message with a task is remembered: that one may go beside its other threads.
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Control>}a{/Control}Plain words{Enter}");
-  await vi.waitFor(() => expect(launches).toHaveLength(4));
-  await expect.element(editor).toHaveTextContent("Plain words");
-  const { sentTo } = draftSendState(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId)));
-  expect([...sentTo.keys()]).toEqual([formatComposerContextReference(task)]);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

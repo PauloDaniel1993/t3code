@@ -83,24 +83,15 @@ const claim = Effect.fnUntraced(function* <E>(
   return { threadId, projectId, todos: records, idle };
 });
 
-/** Gives back the items of those of these threads that are gone or in another project. */
-const releaseGone = Effect.fnUntraced(function* <E>(
-  threads: Threads<E>,
-  holders: ReadonlyArray<ThreadId>,
-) {
-  const todos = yield* ProjectTodos.ProjectTodos;
-  for (const threadId of holders) {
-    yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
-  }
-});
-
 /**
  * Run at start: a thread may have been deleted, archived or moved while the server was down, or an
- * event may have failed every retry.
+ * event may have failed every retry. Gives back what such a thread was doing.
  */
 export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  yield* releaseGone(threads, yield* todos.holders);
+  for (const threadId of yield* todos.holders) {
+    yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
+  }
 });
 
 /** Follows threads for the to-do items sent to them. */
@@ -121,12 +112,9 @@ export const handle = Effect.fnUntraced(
         const at = item.completedAt ?? event.occurredAt;
         return yield* todos.take({ ...claimed, runId: item.runId, at });
       }
-      case "run.updated": {
+      case "run.updated":
         if (event.payload.status !== "rolled_back") return;
-        const holders = yield* todos.undo(event.payload.id, event.occurredAt);
-        // An item may be back with a thread that was archived or moved since.
-        return yield* releaseGone(threads, holders);
-      }
+        return yield* todos.undo(event.payload.id, event.occurredAt);
       case "thread.deleted":
       case "thread.archived":
         return yield* todos.release(event.threadId);
