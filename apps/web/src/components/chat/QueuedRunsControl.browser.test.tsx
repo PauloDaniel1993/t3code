@@ -94,6 +94,8 @@ vi.mock(import("../../state/threads"), async (importOriginal) => {
   ).pipe(Atom.keepAlive);
   return {
     ...(await importOriginal()),
+    useThreadKeepsTodos: ((_environmentId: never, threadId: string | undefined) =>
+      threadId === "thread:at-work") as never,
     environmentThreadDetails: createEnvironmentThreadDetailAtoms(() => state.threadState),
   };
 });
@@ -356,7 +358,6 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     text: "Fix the sidebar",
   };
   const record = todoContextRecord(task);
-  state.todos = [{ ...task, text: "Fix the header" }];
   const text = `First ${formatComposerContextReference(record)} then tell me`;
   state.workflow = {
     activeRun: { id: "run:active" },
@@ -378,8 +379,24 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
       },
     ],
   };
-  await using _screen = await renderQueue();
-
-  await expect.element(page.getByLabelText("Task, Fix the header")).toBeVisible();
-  await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
+  // The names say what its agent will be told: the words of now, or to leave it out and why.
+  const at = "2027-01-01T10:00:00.000Z";
+  for (const [todos, name] of [
+    [[{ ...task, status: "todo", text: "Fix the header" }], "Task, Fix the header"],
+    [
+      [{ ...task, status: "done", completedAt: at }],
+      "Task, Fix the sidebar. Left out: already complete",
+    ],
+    [
+      [{ ...task, status: "doing", threadId: "thread:at-work" }],
+      "Task, Fix the sidebar. Left out: another thread is doing it",
+    ],
+    [[{ ...task, status: "doing", threadId: "thread:stopped" }], "Task, Fix the sidebar"],
+    [[], "Task, Fix the sidebar. Left out: deleted"],
+  ] as const) {
+    state.todos = todos;
+    await using _screen = await renderQueue();
+    await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
+    await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
+  }
 });

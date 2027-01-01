@@ -14,6 +14,7 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   formatComposerContextReference,
+  goneTodo,
   formatComposerContextHref,
   isImageReferencesOnly,
   parseComposerContextHref,
@@ -232,6 +233,30 @@ describe("provider projection", () => {
     );
     expect(projected).toContain("Fix the sidebar");
     expect(projected.split("</t3_context>")).toHaveLength(2);
+    // Some clients list their tools only in a search: an agent that skips it thinks it has none.
+    expect(projected).toContain("search your tools for it before");
+  });
+
+  it("tells which waiting task its thread will leave out", () => {
+    const [own, other] = [ThreadId.make("own"), ThreadId.make("other")];
+    const at = "2027-01-01T10:00:00.000Z";
+    const gone = (
+      todo: Parameters<typeof goneTodo>[1],
+      record: Parameters<typeof goneTodo>[0] = {},
+      atWork = true,
+    ) => goneTodo(record, todo, own, () => atWork);
+    expect(gone({ status: "todo" })).toBeNull();
+    expect(gone(null)).toBe("deleted");
+    expect(gone({ status: "done", completedAt: at })).toBe("finished");
+    expect(gone({ status: "done", completedAt: at }, { completedAt: at })).toBeNull();
+    expect(gone({ status: "doing", threadId: other })).toBe("taken");
+    expect(gone({ status: "doing", threadId: other }, {}, false)).toBeNull();
+    expect(gone({ status: "doing", threadId: own })).toBeNull();
+    // Each of several models does it, also beside or after the others. None does a deleted one.
+    const shared = { shared: true } as const;
+    expect(gone({ status: "doing", threadId: other }, shared)).toBeNull();
+    expect(gone({ status: "done", completedAt: at }, shared)).toBeNull();
+    expect(gone(null, shared)).toBe("deleted");
   });
 
   it("keeps a skill name in a linked task from starting the skill, and unlinks a task as its words", () => {

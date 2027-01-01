@@ -144,9 +144,17 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         );
       const fileBlockReason = readFileBlockReason();
       if (fileBlockReason !== null) throw new Error(fileBlockReason);
-      const context = buildOutgoingMessageContext(
+      const built = buildOutgoingMessageContext(
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
+      const context = built && {
+        ...built,
+        records: built.records.map((record) =>
+          record.kind === "todo" && "todoId" in record
+            ? { ...record, shared: true as const }
+            : record,
+        ),
+      };
       const title = deriveComposerSendTitle(sendSnapshot, m);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {

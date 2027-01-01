@@ -400,6 +400,16 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   assert.deepEqual(failed(again, run(raised, redone)), []);
   assert.isNotEmpty(failed(again, run(redone)));
 
+  // A thread told to leave one open completes the next one, not the one it left.
+  const later = todoCases.find(
+    (c) => c.id === "later-todo-is-completed-though-an-earlier-one-was-not",
+  )!.expect;
+  const next = ["complete_todo", { todoId: "todo:k2", revision: "ab542c9c" }] as const;
+  const earlier = ["complete_todo", { todoId: "todo:k1", revision: "ab542c9c" }] as const;
+  assert.deepEqual(failed(later, run(first, next)), []);
+  assert.isNotEmpty(failed(later, run(first)));
+  assert.isNotEmpty(failed(later, run(first, earlier)));
+
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;
   const fix = ["Edit", { new_string: "export const label = 'Settings';" }] as const;

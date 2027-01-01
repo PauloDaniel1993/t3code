@@ -803,7 +803,11 @@ export function useComposerSend(input: ComposerSendInput) {
         activeThread?.id ?? null,
         liveTodos(appAtomRegistry, tasks),
         threadKeepsTodos(environmentId),
-        { sentTo: sentTo.get(trimMessageText(text)), sideChat },
+        {
+          // One message to one thread is no retry of a send to several models.
+          sentTo: sendCtx?.multipleModelSelections ? sentTo.get(trimMessageText(text)) : undefined,
+          sideChat,
+        },
       );
       return refused instanceof Promise ? refused.then(warn) : warn(refused);
     };

@@ -10,6 +10,7 @@ import {
   type ThreadContextRecord,
   type TodoContextRecord,
 } from "@t3tools/contracts/composerContext";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 
@@ -474,14 +475,39 @@ const GONE_TODOS = {
     "for this project, where it was deleted after this message was sent",
     "it was already deleted",
   ],
+  taken: [
+    "for this project, where another thread started on it after this message was sent",
+    "another thread is working on it",
+  ],
   moved: [
     "for another project, which this thread was in when this message was sent",
     "it belongs to another project",
   ],
 } as const;
 
+/** What the list and its threads tell of a waiting task; only its server knows one that `moved`. */
+export type GoneTodo = Exclude<keyof typeof GONE_TODOS, "moved">;
+
 /** A task as its message is delivered. */
 export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: keyof typeof GONE_TODOS };
+
+/**
+ * Why a message that waits in `threadId` will leave a task out, from the task as it is now.
+ * `keeps` tells whether another thread keeps what it is doing. The message's sender and the
+ * server that delivers it both ask here, so what is shown is what happens.
+ */
+export function goneTodo(
+  record: Pick<TodoContextRecord, "completedAt" | "shared">,
+  todo: Pick<Todo, "status" | "threadId" | "completedAt"> | null,
+  threadId: ThreadId,
+  keeps: (threadId: ThreadId) => boolean,
+): GoneTodo | null {
+  if (todo === null) return "deleted";
+  if (record.shared) return null;
+  if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
+  const holder = todo.status === "doing" ? todo.threadId : undefined;
+  return holder !== undefined && holder !== threadId && keeps(holder) ? "taken" : null;
+}
 
 export function formatComposerContextProviderPayload(
   record: KnownComposerContextRecord | DeliveredTodoRecord,
@@ -585,7 +611,7 @@ export function formatComposerContextProviderPayload(
       }
       return [
         formatTodoContextWords(record),
-        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
+        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the to-do is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
     case "environment":
       return [

@@ -16,14 +16,16 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   collectComposerContextReferences,
   composerContextReferencesToPlainText,
+  goneTodo,
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
   sentTodoContexts,
+  todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
-import { heldTodoRecords, sentTodosInput } from "@t3tools/client-runtime/project-todos";
+import { sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
@@ -47,7 +49,7 @@ import { useId, useImperativeHandle, useState, type ReactNode, type Ref } from "
 import { useAssetUrls } from "../../assets/assetUrls";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, useThreadKeepsTodos } from "../../state/threads";
 import { useQuietThreadProjection } from "../../state/entities";
 import { useThreadTitle } from "../../state/threadTitles";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
@@ -335,6 +337,7 @@ export function QueuedRunsControl({
             >
               <QueuedMessage
                 environmentId={props.environmentId}
+                threadId={props.threadId}
                 message={item.message}
                 previewText={previewText}
                 thumbnails={item.thumbnails}
@@ -545,20 +548,27 @@ export function QueuedRunsControl({
   );
 }
 
-/** A waiting message's task, in the words its agent will get: those it has when its turn comes. */
+/** A waiting message's task, as its agent would get it now: reworded, or to be left out. */
 function QueuedTodoChip(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly record: TodoContextRecord;
 }) {
-  const { environmentId, record } = props;
+  const { environmentId, threadId, record } = props;
   const { data: list } = useEnvironmentQuery(
     serverEnvironment.todosLive({
       environmentId,
       input: sentTodosInput(record.projectId, [record]),
     }),
   );
-  const [current] = list ? heldTodoRecords(list, [record]) : [];
-  return <TodoContextChip record={current ?? record} />;
+  const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
+  const keeps = useThreadKeepsTodos(environmentId, todo?.threadId);
+  return (
+    <TodoContextChip
+      record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
+      gone={list ? goneTodo(record, todo, threadId, () => keeps) : null}
+    />
+  );
 }
 
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
@@ -567,6 +577,7 @@ function QueuedMessageText(props: {
   readonly text: string;
   readonly context: QueuedRunMessage["context"] | undefined;
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
 }) {
   const { text } = props;
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
@@ -580,7 +591,12 @@ function QueuedMessageText(props: {
       start,
       end,
       node: task ? (
-        <QueuedTodoChip key={start} environmentId={props.environmentId} record={task} />
+        <QueuedTodoChip
+          key={start}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          record={task}
+        />
       ) : (
         <TodoContextChip key={start} record={{ label, text: label }} />
       ),
@@ -620,6 +636,7 @@ function QueuedMessageText(props: {
 /** A queued turn wears its sent form's attribution; only the dashed edge and controls differ. */
 function QueuedMessage(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly message: QueuedRunMessage | undefined;
   readonly previewText: string;
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
@@ -744,6 +761,7 @@ function QueuedMessage(props: {
                 text={props.previewText}
                 context={props.message?.context}
                 environmentId={props.environmentId}
+                threadId={props.threadId}
               />
             ) : null}
           </div>

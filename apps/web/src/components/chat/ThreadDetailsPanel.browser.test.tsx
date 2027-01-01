@@ -1072,6 +1072,10 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   );
   await using screen = await render(listIn(threadRef.threadId));
   await expect.element(page.getByText("In this thread")).toBeVisible();
+  // Not read out as unchecked, like one nobody has started.
+  await expect
+    .element(page.getByRole("checkbox", { name: "Fix the sidebar" }))
+    .toBePartiallyChecked();
   await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
   // The turn ended or was stopped without completing the task: it is still this thread's.
   appAtomRegistry.set(running, false);

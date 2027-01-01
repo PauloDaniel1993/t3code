@@ -13,9 +13,11 @@ import {
 } from "@t3tools/contracts/todo";
 import {
   type DeliveredTodoRecord,
+  goneTodo,
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -27,6 +29,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
+
+import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 
 const COMPLETED_SHOWN = 100;
 
@@ -156,36 +160,39 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
 
 /**
  * A message with its tasks as they are when it reaches an agent, which may be long after it was
- * sent: with their words of now, and marked if one is no longer to be done. Only a turn that is
- * resumed can find its thread in another project: a thread with unfinished work does not move.
+ * sent: with their words of now, and marked if one is no longer to be done here. What can't be
+ * read goes as it was sent.
  */
 export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(function* <
-  Message extends Pick<OrchestrationV2ConversationMessage, "context">,
->(todos: Option.Option<ProjectTodos["Service"]>, message: Message, projectId?: ProjectId) {
-  const { context } = message;
+  Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId">,
+>(
+  todos: Option.Option<ProjectTodos["Service"]>,
+  threads: Pick<ProjectionStoreV2Shape, "getThreadShell">,
+  message: Message,
+) {
+  const { context, threadId } = message;
   if (Option.isNone(todos) || !context?.records.some(isTodoRecord)) {
     return message;
   }
   const { find } = todos.value;
-  const current = (record: ComposerContextRecord): Effect.Effect<ComposerContextRecord> => {
-    if (!isTodoRecord(record)) return Effect.succeed(record);
-    if (record.projectId !== (projectId ?? record.projectId)) {
-      return Effect.succeed<DeliveredTodoRecord>({ ...record, gone: "moved" });
-    }
-    return find(record.projectId, record.todoId).pipe(
-      Effect.map((todo): DeliveredTodoRecord => {
-        if (todo === null) return { ...record, gone: "deleted" };
-        const { label, text } = todoContextRecord(todo);
-        const reworded = { ...record, label, text };
-        return todo.status === "done" && todo.completedAt !== record.completedAt
-          ? { ...reworded, gone: "finished" }
-          : reworded;
-      }),
-      // Unread, it goes as it was sent.
-      Effect.orElseSucceed(() => record),
-    );
-  };
-  const records = yield* Effect.forEach(context.records, current);
+  const shellOf = (id: ThreadId) =>
+    threads.getThreadShell(id).pipe(Effect.orElseSucceed(() => null));
+  const projectId = (yield* shellOf(threadId))?.projectId;
+  const current = Effect.fnUntraced(function* (record: TodoContextRecord) {
+    if (record.projectId !== (projectId ?? record.projectId)) return { ...record, gone: "moved" };
+    const todo = yield* find(record.projectId, record.todoId);
+    const holder = todo?.threadId && todo.threadId !== threadId && (yield* shellOf(todo.threadId));
+    const gone = goneTodo(record, todo, threadId, () => !!holder && threadIsAtWork(holder));
+    const { label, text } = todo === null ? record : todoContextRecord(todo);
+    return { ...record, label, text, ...(gone === null ? {} : { gone }) };
+  });
+  const records = yield* Effect.forEach(
+    context.records,
+    (record): Effect.Effect<ComposerContextRecord | DeliveredTodoRecord> =>
+      isTodoRecord(record)
+        ? current(record).pipe(Effect.orElseSucceed(() => record))
+        : Effect.succeed(record),
+  );
   return { ...message, context: { ...context, records } };
 });
 
@@ -520,6 +527,12 @@ const make = Effect.gen(function* () {
       const now = yield* nowIso;
       const doing = sql`(status = 'doing' AND thread_id = ${threadId})`;
       const queued = sql`queued_thread_id = ${threadId}`;
+      const held = sql`(${doing} OR ${queued}) AND project_id IS NOT ${stays ?? null}`;
+      // Asked at each change of any thread, nearly all of which hold nothing: those only read.
+      const holds = yield* sql`SELECT 1 FROM project_todos WHERE ${held} LIMIT 1`.pipe(
+        Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+      );
+      if (holds.length === 0) return;
       yield* write(
         "Could not release the thread's tasks.",
         sql`
@@ -529,7 +542,7 @@ const make = Effect.gen(function* () {
             thread_id = CASE WHEN ${doing} THEN NULL ELSE thread_id END,
             run_id = CASE WHEN ${doing} THEN NULL ELSE run_id END,
             queued_thread_id = CASE WHEN ${queued} THEN NULL ELSE queued_thread_id END
-          WHERE (${doing} OR ${queued}) AND project_id IS NOT ${stays ?? null}
+          WHERE ${held}
           RETURNING ${columns}
         `,
       );

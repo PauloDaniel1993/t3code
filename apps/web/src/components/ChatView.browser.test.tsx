@@ -1190,7 +1190,8 @@ it("sends a task to every model, and again for one that failed beside the one do
   await vi.waitFor(() => expect(launches).toHaveLength(2));
   for (const { initialMessage } of launches) {
     expect(initialMessage?.text.trim()).toBe(formatComposerContextReference(task));
-    expect(initialMessage?.context?.records).toEqual([task]);
+    // Each is told to do it, whichever is first.
+    expect(initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
   }
   // The draft is put back for the failed model. By now the other one's thread is doing the task.
   const chip = editor.getByLabelText(`Task, ${task.text}`, { exact: true });
@@ -1213,16 +1214,28 @@ it("sends a task to every model, and again for one that failed beside the one do
   await vi.waitFor(() =>
     expect(appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(shell))).not.toBeNull(),
   );
+  const fanout = draftFanoutSelectionsAtom(
+    scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId)),
+  );
+  // To one model it is a message of its own, which must not go beside that thread.
+  const failedModels = appAtomRegistry.get(fanout);
+  const refusal = page.getByText("Attached task is with another thread");
+  appAtomRegistry.set(fanout, null);
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(refusal).toBeVisible();
+  expect(launches).toHaveLength(2);
+  appAtomRegistry.set(fanout, failedModels);
   await userEvent.click(editor);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
-  expect(launches[2]!.initialMessage?.context?.records).toEqual([task]);
+  expect(launches[2]!.initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
   // It failed again. With more words it is another message, which must not go beside that thread.
   await expect.element(chip).toBeVisible();
   await userEvent.click(editor);
   await userEvent.keyboard("{End}now{Enter}");
-  await expect.element(page.getByText("Attached task is with another thread")).toBeVisible();
+  await vi.waitFor(() => expect(refusal.elements()).toHaveLength(2));
   expect(launches).toHaveLength(3);
   // Only a failed message with a task is remembered: that one may go beside its other threads.
   await userEvent.click(editor);

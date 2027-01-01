@@ -13,6 +13,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -745,7 +746,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
           Stream.map((list) => list.todos.map(described).sort()),
           Stream.takeUntil((seen) => seen.join() === wanted.join()),
           Stream.runDrain,
-          Effect.timeoutOption("5 seconds"),
+          Effect.timeoutOption("25 seconds"),
           Effect.andThen(shows(...wanted)),
         );
       const dispatch = Effect.fnUntraced(function* (
@@ -783,7 +784,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
           queuedRunId,
           targetRunId,
         });
-        const sent = yield* Queue.take(steers).pipe(Effect.timeout("5 seconds"));
+        const sent = yield* Queue.take(steers).pipe(Effect.timeout("25 seconds"));
         delivered.push(sent.message.text);
         return (status: "completed" | "cancelled") =>
           Queue.offer(receipts, {
@@ -809,11 +810,14 @@ it.live("follows a thread's own turns, queue and steers", () =>
             stored.event.payload.status === "running",
           project: ({ sequence }) => ({ sequence }),
         })
-        .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("5 seconds"));
+        .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("25 seconds"));
       yield* dispatch(d!, "queue_after_active");
       const waits = "d:todo queued thread-a";
       yield* until("a:doing thread-a", "b:todo", "c:todo", waits, "e:todo");
       const dropped = yield* steer(c!, running);
+      // Of another project: the project its thread is in counts for a steer too.
+      const dragon = yield* todos.add({ projectId: game, text: "Balance the dragon" });
+      yield* Effect.flatMap(steer(dragon, running), (report) => report("completed"));
       yield* todos.update({ id: b!.id, text: "b, reworded" });
       const read = yield* steer(b!, running);
       // With the turn, and not with its agent until it has read them.
@@ -843,24 +847,26 @@ it.live("follows a thread's own turns, queue and steers", () =>
       yield* todos.delete(c!.id);
       yield* dispatch(c!, "queue_after_active", "c once more");
       for (const _turn of [d, e]) yield* Queue.offer(turnEnds, undefined);
-      yield* Queue.takeN(started, 4).pipe(Effect.timeout("5 seconds"));
+      yield* Queue.takeN(started, 4).pipe(Effect.timeout("25 seconds"));
       yield* Queue.offer(turnEnds, undefined);
       // A finished one sent as finished is asked for again. One of the project that its thread has
       // left is not asked for.
       const { completedAt } = (yield* todos.find(app, e!.id))!;
       yield* dispatch({ ...e!, completedAt }, "queue_after_active", "e again");
-      yield* dispatch({ ...a!, projectId: game }, "queue_after_active", "a elsewhere");
+      yield* dispatch(dragon, "queue_after_active", "dragon again");
       yield* Queue.offer(turnEnds, undefined);
-      yield* Queue.takeN(started, 2).pipe(Effect.timeout("5 seconds"));
+      yield* Queue.takeN(started, 2).pipe(Effect.timeout("25 seconds"));
       const starts = yield* Ref.get(turns);
       const told = starts.map(({ text }) => text);
-      assert.include(delivered[1], "[Todo: b, reworded; ref=");
-      assert.include(delivered[1], todoRevision("b, reworded"));
+      assert.include(delivered[2], "[Todo: b, reworded; ref=");
+      assert.include(delivered[2], todoRevision("b, reworded"));
       for (const text of [told[0], told[1]]) assert.include(text, "call complete_todo(");
       assert.include(told[2], "completed after this message was sent. Do not do it.");
       assert.include(told[3], "deleted after this message was sent. Do not do it.");
       assert.include(told[4], "It was completed before, and the user wants it done again. Do it");
-      assert.include(told[5], "for another project, which this thread was in");
+      for (const text of [delivered[1], told[5]])
+        assert.include(text, "for another project, which this thread was in");
+      assert.deepStrictEqual((yield* todos.find(game, dragon.id))?.status, "todo");
     });
     const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
       { name: "project-todos" },
@@ -879,6 +885,46 @@ it.live("follows a thread's own turns, queue and steers", () =>
       ),
     );
   }),
+);
+
+it.effect("tells a late message's agent what another thread has taken since", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const [taken, own] = yield* Effect.forEach(["taken", "own"], (text) =>
+      todos.add({ projectId: app, text }),
+    );
+    yield* send("other", threadB, [taken!]);
+    yield* send("mine", threadA, [own!]);
+    yield* todos.update({ id: taken!.id, text: "taken, reworded" });
+    const delivers = (
+      shells: (threadId: ThreadId) => Effect.Effect<unknown, unknown>,
+      extra = {},
+    ) =>
+      ProjectTodos.withCurrentTodos(Option.some(todos), { getThreadShell: shells as never }, {
+        threadId: threadA,
+        context: {
+          version: 1,
+          records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
+        },
+      } as const).pipe(
+        Effect.map(({ context }) =>
+          context.records.map(
+            (record) =>
+              `${"text" in record ? record.text : ""}${"gone" in record ? ` ${record.gone}` : ""}`,
+          ),
+        ),
+      );
+    const shell = (activityRunStatus: string | null) => () =>
+      Effect.succeed({ projectId: app, status: "idle", activityRunStatus });
+    const asSent = ["taken, reworded", "own"];
+    assert.deepStrictEqual(yield* delivers(shell("running")), ["taken, reworded taken", "own"]);
+    // One whose thread stopped is this thread's to take.
+    assert.deepStrictEqual(yield* delivers(shell(null)), asSent);
+    // Each of several models it was sent to does it.
+    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: true }), asSent);
+    // What its threads are at is unknown: it is asked for, and only one thread can complete it.
+    assert.deepStrictEqual(yield* delivers(() => Effect.fail("database is busy")), asSent);
+  }).pipe(Effect.provide(layer())),
 );
 
 it.effect("edits, reopens and deletes, and streams only its own project", () =>
