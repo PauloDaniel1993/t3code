@@ -214,7 +214,7 @@ describe("buildThreadListItems", () => {
     });
     expect(threadGroupHeadingsEqual(heading, { ...heading, group: groupA })).toBe(false);
     expect(rows[0]).toMatchObject({ heading: { pullRequestCount: 2 } });
-    // Active groupA is toggled collapsed (no selected thread -> 0 rows under its heading).
+    // Active groupA is toggled collapsed, keeping only its thread that waits on the user.
     // Snoozed groupB starts collapsed, keeping only the selected thread with groupEnd/groupActive.
     expect(
       rows.map((row) =>
@@ -226,11 +226,35 @@ describe("buildThreadListItems", () => {
       ),
     ).toEqual([
       "group:active:group-a:true:false",
+      `${active!.id}:end=true:active=false:wake=false:div=true`,
       `${pinned!.id}:end=false:active=false:wake=false:div=false`,
       "list-snoozed-shelf",
       "group:snoozed:group-b:true:true",
       `${settledOpen!.id}:end=true:active=true:wake=false:div=false`,
     ]);
+
+    // A member whose task asks for approval also stays, ends the line, and the question outranks it.
+    const asking = buildThreadListItems({
+      threads: threads.map((thread) =>
+        thread.id === working!.id && thread.group
+          ? { ...thread, pendingSubagentRequest: "approval" as const, runningSubagentCount: 2 }
+          : thread,
+      ),
+      environmentId: active!.environmentId,
+      searchQuery: "",
+      now: NOW,
+      toggledGroupKeys: new Set([groupA.id]),
+    });
+    expect(asking.groupHeadings![0]!.heading.activity).toEqual({
+      runningSubagents: 2,
+      waiting: 2,
+      waitingFor: "input",
+    });
+    expect(
+      asking.items
+        .filter((item) => item.thread.group?.id === groupA.id)
+        .map((item) => `${item.thread.id}:end=${item.groupEnd === true}`),
+    ).toEqual([`${working!.id}:end=false`, `${active!.id}:end=true`]);
   });
 
   it("sorts pinned and active threads once per shell update for move order and layout", () => {

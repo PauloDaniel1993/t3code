@@ -44,7 +44,7 @@ terminal or open it in an editor on web and desktop. Diffs and file lists show f
 - **Copy reference** prefers the PR. Use **Copy link** (**Copy thread** on mobile) for the conversation or **Copy other → Thread ID** for scripts.
 - On web and desktop, click **Pinned** or **Active** to collapse or expand the section.
 - Pin or drag threads to reorder them. On mobile use **Arrange threads**. **Settings → General → Working section** moves busy threads out of Active until they finish or need you. **Boring sidebar (group by project)** disables this and manual thread ordering.
-- Enable **Settings → Labs → Thread groups** on each machine. From the thread menu choose **Add to group**, **Move to group** or **Remove from group** (long-press → **More** on mobile). Use the group menu to start a thread, edit or ungroup. Reopen a settled member to find a fully settled group. Joining an entirely snoozed group can snooze the new member too.
+- Enable **Settings → Labs → Thread groups** on each machine. From the thread menu choose **Add to group**, **Move to group** or **Remove from group** (long-press → **More** on mobile). Use the group menu to start a thread, edit or ungroup. The heading counts the subagents its threads run and the threads that wait on you, and a collapsed group keeps those threads listed. Reopen a settled member to find a fully settled group. Joining an entirely snoozed group can snooze the new member too.
 
 ## Settle, snooze, and archive
 

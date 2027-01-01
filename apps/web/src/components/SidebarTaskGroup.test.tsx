@@ -591,13 +591,19 @@ describe("open task row", () => {
       { ...task("one"), latestRun: null },
       { ...task("two"), latestRun: null },
     ];
-    const view = (openThreadKey: string | null) => (
+    const view = (openThreadKey: string | null, startsClosed = false) => (
       <>
-        <SidebarTaskDisclosure parent={parent} tasks={settled} openThreadKey={openThreadKey} />
+        <SidebarTaskDisclosure
+          parent={parent}
+          tasks={settled}
+          openThreadKey={openThreadKey}
+          startsClosed={startsClosed}
+        />
         <SidebarTaskGroup
           parent={parent}
           tasks={settled}
           openThreadKey={openThreadKey}
+          startsClosed={startsClosed}
           {...callbacks}
           renamingThreadKey={null}
           renamingTitle=""
@@ -611,6 +617,12 @@ describe("open task row", () => {
     expect(renderer!.root.findAllByType("button")).toHaveLength(1);
     act(() => renderer!.update(view("local:two")));
     expect(current()).toHaveLength(1);
+    expect(renderer!.root.findAllByType("button")[0]!.props["aria-label"]).toBe("Hide 2 tasks");
+    // Under a collapsed thread group the list starts closed and still keeps the open task.
+    act(() => renderer!.update(view("local:two", true)));
+    expect(current()).toHaveLength(1);
+    expect(renderer!.root.findAllByType("button")[0]!.props["aria-label"]).toBe("Show 2 tasks");
+    act(() => renderer!.update(view("local:two")));
     const disclosure = renderer!.root.findAllByType("button")[0]!;
     act(() => disclosure.props.onClick({ stopPropagation() {}, preventDefault() {} }));
     // Collapsed by hand, the list keeps the open task and nothing else.

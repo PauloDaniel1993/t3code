@@ -59,6 +59,12 @@ SHALL be unchanged by owning tasks.
 - **THEN** it renders expanded while any task is running or has undelivered results, and collapsed
   otherwise
 
+#### Scenario: Parent kept under a collapsed thread group
+
+- **WHEN** a collapsed thread group keeps a parent's row and the parent's group has no persisted
+  collapse state
+- **THEN** it renders collapsed, showing only the open task and tasks that wait on the user
+
 ### Requirement: Mark parents with unread task results
 
 The sidebar SHALL show a blue dot on a parent row when a task returned results and resumed that

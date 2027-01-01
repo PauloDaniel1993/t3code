@@ -7207,6 +7207,8 @@
   "3399ff8d8652ca56": "Trådarna stannar i sina nuvarande listor.",
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " subagent körs"], "other": [["count"], " subagenter körs"] }]],
+  "efaf8b561247d789": ["Väntar på dig: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",
   "5de57696f3ecc2e5": "Döljer gruppens trådar.",
   "1055bdbfa8f7525f": "Trådar i en grupp listas tillsammans, även över projekt och datorer.",

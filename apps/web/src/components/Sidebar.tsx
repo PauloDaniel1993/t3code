@@ -274,6 +274,7 @@ import {
 } from "./ThreadGroupDialog";
 import {
   outlineGroupId,
+  outlineHidesRow,
   outlineSection,
   SidebarThreadGroup,
   useSidebarOutlines,
@@ -2728,8 +2729,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             key,
             section,
             group,
-            // A collapsed group keeps the open thread's row, so the user can see where they are.
-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
+            ...(outlineHidesRow(outline, key) ? { hidden: true } : {}),
           },
         ];
       });
@@ -4334,9 +4334,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             nativeThreadsByParent.get(threadKey) ?? EMPTY_SIDEBAR_TASKS
                           }
                           variant={rowVariant}
-                          lastInGroup={
-                            outline?.collapsed === true || outline?.members.at(-1) === thread
-                          }
+                          lastInGroup={outline?.lastKey === threadKey}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
                             dragState?.activeKey === threadKey && !rowsAtRest
@@ -4345,6 +4343,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
+                          inCollapsedGroup={outline?.collapsed === true}
                           layout={rowLayout}
                           section={section}
                           navigationParent={outline?.id ?? folderRow ?? `shelf:${section}`}

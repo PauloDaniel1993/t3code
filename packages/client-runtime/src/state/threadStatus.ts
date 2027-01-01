@@ -86,6 +86,12 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
   return null;
 }
 
+/** An approval, a question or a guest's message, on the thread or on one of its tasks. */
+export function threadWaitsOnUser(thread: ThreadListStatusInput) {
+  const request = resolveThreadRequest(thread);
+  return request === "action" || request === null ? null : request;
+}
+
 export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
   const request = resolveThreadRequest(thread);
   if (request) return request;

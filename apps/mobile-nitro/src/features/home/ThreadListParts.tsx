@@ -162,6 +162,7 @@ export function ThreadGroupHeader(props: {
   const inactiveNameColor = flattenThemeColor(themeColorWithAlpha(titleColor, 0.25), mutedColor);
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
+  const { runningSubagents, waiting } = heading.activity;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
@@ -369,7 +370,8 @@ export function ThreadGroupHeader(props: {
           >
             {heading.group.name}
           </Text>
-          {heading.dot !== null ? (
+          {/* The waiting count below carries the attention dot. */}
+          {heading.dot !== null && !(heading.dot === "attention" && waiting > 0) ? (
             <View
               layout={GROUP_DOT_LAYOUT}
               style={{ background: FOLDER_DOT_COLOR[heading.dot](theme), cornerRadius: 3 }}
@@ -388,6 +390,30 @@ export function ThreadGroupHeader(props: {
               <Icon name="pull-request" size={11} color={mutedColor} />
               <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
                 {pullRequestLabel}
+              </Text>
+            </View>
+          ) : null}
+          {runningSubagents > 0 ? (
+            <View layout={GROUP_PR_LAYOUT}>
+              <Icon name="robot" size={11} color={mutedColor} />
+              <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
+                {String(runningSubagents)}
+              </Text>
+            </View>
+          ) : null}
+          {waiting > 0 ? (
+            <View layout={GROUP_WAKE_LAYOUT}>
+              <View
+                layout={GROUP_DOT_LAYOUT}
+                style={{ background: FOLDER_DOT_COLOR.attention(theme), cornerRadius: 3 }}
+              />
+              <Text
+                fontSize={12}
+                color={theme.warningForeground}
+                numberOfLines={1}
+                iosRenderer="core-text"
+              >
+                {String(waiting)}
               </Text>
             </View>
           ) : null}

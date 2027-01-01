@@ -934,6 +934,8 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  /** Outline rows: the group is collapsed and keeps this row. */
+  inCollapsedGroup?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -1124,6 +1126,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         onRenameTitleChange={props.onRenameTitleChange}
         renamingThreadKey={props.taskRenamingThreadKey ?? null}
         openThreadKey={props.taskOpenThreadKey ?? null}
+        startsClosed={props.inCollapsedGroup === true}
         renamingTitle={props.taskRenamingTitle ?? ""}
         onNewTask={props.onNewTask}
       />
@@ -1532,6 +1535,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       tasks={taskThreads}
       nativeThreads={nativeThreads}
       openThreadKey={props.taskOpenThreadKey ?? null}
+      startsClosed={props.inCollapsedGroup === true}
     />
   ) : null;
   const workspaceFoldersChip = props.preview ? null : (

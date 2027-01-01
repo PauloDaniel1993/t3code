@@ -826,6 +826,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   );
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
+  const { runningSubagents, waiting } = heading.activity;
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
@@ -952,6 +953,18 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     )}`,
     ...(props.sharedWakeLabelText ? [props.sharedWakeLabelText] : []),
     ...(heading.pullRequestCount > 0 ? [gt`Pull requests: ${{ count: pullRequestLabel }}`] : []),
+    ...(runningSubagents > 0
+      ? [
+          gt`${plural(
+            { count: runningSubagents },
+            {
+              one: part`${{ count: runningSubagents }} subagent running`,
+              other: part`${{ count: runningSubagents }} subagents running`,
+            },
+          )}`,
+        ]
+      : []),
+    ...(waiting > 0 ? [gt`Waiting on you: ${{ count: waiting }}`] : []),
   ].join(", ");
   return (
     <View
@@ -1003,7 +1016,8 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           >
             {heading.group.name}
           </Text>
-          {heading.dot ? (
+          {/* The waiting count below carries the attention dot. */}
+          {heading.dot && !(heading.dot === "attention" && waiting > 0) ? (
             <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[heading.dot])} />
           ) : null}
           {props.sharedWakeLabelText ? (
@@ -1027,6 +1041,18 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
                 tintColorClassName={mutedTint}
               />
               <Text className={cn("text-xs tabular-nums", mutedText)}>{pullRequestLabel}</Text>
+            </View>
+          ) : null}
+          {runningSubagents > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              <SymbolView name="robot" size={11} tintColorClassName={mutedTint} />
+              <Text className={cn("text-xs tabular-nums", mutedText)}>{runningSubagents}</Text>
+            </View>
+          ) : null}
+          {waiting > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-1">
+              <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME.attention)} />
+              <Text className="text-xs tabular-nums text-warning-foreground">{waiting}</Text>
             </View>
           ) : null}
           <Text className={cn("min-w-3 text-center text-xs tabular-nums", mutedText)}>

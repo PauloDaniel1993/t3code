@@ -7461,6 +7461,8 @@
   "3399ff8d8652ca56": "Les fils restent dans leurs listes actuelles.",
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " fil"], "other": [["shown"], " fils"] }]],
   "5ca008b1629ffacb": ["Pull requests : ", ["count"]],
+  "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " sous-agent en cours"], "other": [["count"], " sous-agents en cours"] }]],
+  "efaf8b561247d789": ["En attente de toi : ", ["count"]],
   "3e9a8eef15d24479": "Affiche les fils du groupe.",
   "5de57696f3ecc2e5": "Masque les fils du groupe.",
   "1055bdbfa8f7525f": "Les fils d'un groupe s'affichent ensemble, y compris entre projets et machines.",

@@ -42,6 +42,8 @@ type GroupProps = {
   nativeThreads?: ReadonlyArray<EnvironmentThreadShell>;
   /** Scoped key of the open thread; marks the matching task row as current. */
   openThreadKey?: string | null;
+  /** Under a collapsed thread group the list starts closed, until the user opens it. */
+  startsClosed?: boolean;
 };
 
 function taskTimestamp(value: string | null | undefined): number {
@@ -58,6 +60,7 @@ function useTaskGroup({
   tasks,
   nativeThreads = EMPTY_SIDEBAR_TASKS,
   openThreadKey = null,
+  startsClosed = false,
 }: GroupProps) {
   const parentRef = scopeThreadRef(parent.environmentId, parent.id);
   const presentation = useKnownSidebarTaskPresentation(parentRef);
@@ -127,7 +130,7 @@ function useTaskGroup({
     rollup,
     agentCount,
     unread,
-    expanded: override ?? defaultOpen,
+    expanded: override ?? (defaultOpen && !startsClosed),
     setExpanded,
   };
 }
@@ -168,7 +171,8 @@ export const SidebarTaskDisclosure = memo(
     before.parent === after.parent &&
     before.tasks === after.tasks &&
     before.nativeThreads === after.nativeThreads &&
-    before.openThreadKey === after.openThreadKey,
+    before.openThreadKey === after.openThreadKey &&
+    before.startsClosed === after.startsClosed,
 );
 
 export type TaskGroupProps = GroupProps & {
