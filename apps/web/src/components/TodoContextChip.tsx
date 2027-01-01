@@ -20,7 +20,7 @@ export function TodoContextChip(props: {
   const leftOut = {
     finished: gt`Left out: already complete`,
     deleted: gt`Left out: deleted`,
-    taken: gt`Left out: another thread is doing it`,
+    taken: gt`Left out: another thread has it`,
   };
   const reason = props.gone ? leftOut[props.gone] : null;
   const name = redo ? gt`Completed task to redo, ${{ label }}` : gt`Task, ${{ label }}`;
@@ -35,7 +35,7 @@ export function TodoContextChip(props: {
         >
           {redo ? <ListRestartIcon /> : <ListTodoIcon />}
           <ContextChipLabel
-            className={reason ? "line-through decoration-current opacity-60" : undefined}
+            className={reason ? "text-muted-foreground line-through decoration-current" : undefined}
           >
             {redo ? gt`Redo: ${{ label }}` : label}
           </ContextChipLabel>

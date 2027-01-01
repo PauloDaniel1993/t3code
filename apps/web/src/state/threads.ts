@@ -104,15 +104,6 @@ export const threadKeepsTodos = (environmentId: EnvironmentId) => (threadId: Thr
     appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId })),
     appAtomRegistry.get(environmentShell.statusAtom(environmentId)) === "live",
   );
-const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
-/** The same, followed while it is on screen. */
-export function useThreadKeepsTodos(environmentId: EnvironmentId, threadId: ThreadId | undefined) {
-  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
-  const shell = threadId
-    ? environmentThreadShells.quietThreadShellAtom({ environmentId, threadId })
-    : NO_SHELL;
-  return useAtomValue(shell, (value) => keepsTodos(value, live));
-}
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

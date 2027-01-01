@@ -476,8 +476,8 @@ const GONE_TODOS = {
     "it was already deleted",
   ],
   taken: [
-    "for this project, where another thread started on it after this message was sent",
-    "another thread is working on it",
+    "for this project, where another thread was given it after this message was sent",
+    "another thread has it",
   ],
   moved: [
     "for another project, which this thread was in when this message was sent",
@@ -493,20 +493,24 @@ export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: keyof ty
 
 /**
  * Why a message that waits in `threadId` will leave a task out, from the task as it is now.
- * `keeps` tells whether another thread keeps what it is doing. The message's sender and the
- * server that delivers it both ask here, so what is shown is what happens.
+ * `atWork` tells whether another thread is: one that is not keeps nothing. The client that shows
+ * the message and the server that delivers it both ask here, so what is shown is what happens.
  */
 export function goneTodo(
   record: Pick<TodoContextRecord, "completedAt" | "shared">,
-  todo: Pick<Todo, "status" | "threadId" | "completedAt"> | null,
+  todo: Pick<Todo, "status" | "threadId" | "queuedIn" | "completedAt"> | null,
   threadId: ThreadId,
-  keeps: (threadId: ThreadId) => boolean,
+  atWork: (threadId: ThreadId) => boolean,
 ): GoneTodo | null {
   if (todo === null) return "deleted";
   if (record.shared) return null;
   if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
-  const holder = todo.status === "doing" ? todo.threadId : undefined;
-  return holder !== undefined && holder !== threadId && keeps(holder) ? "taken" : null;
+  const doing = todo.status === "doing" ? todo.threadId : undefined;
+  if (doing === threadId) return null;
+  const taken = [doing, todo.queuedIn].some(
+    (holder) => holder !== undefined && holder !== threadId && atWork(holder),
+  );
+  return taken ? "taken" : null;
 }
 
 export function formatComposerContextProviderPayload(

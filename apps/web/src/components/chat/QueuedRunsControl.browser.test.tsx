@@ -38,6 +38,17 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
     target === null || target.environmentId === "environment:linked"
       ? null
       : { title: "Release lead" }) as never,
+  useQuietThreadShellSelector: ((
+    target: { readonly threadId: string } | null,
+    select: (shell: object | null) => unknown,
+  ) =>
+    select(
+      target === null || target.threadId === "thread:not-loaded"
+        ? null
+        : {
+            source: { activityRunStatus: target.threadId === "thread:at-work" ? "running" : null },
+          },
+    )) as never,
 }));
 
 vi.mock(import("../../state/environments"), async (importOriginal) => ({
@@ -94,8 +105,6 @@ vi.mock(import("../../state/threads"), async (importOriginal) => {
   ).pipe(Atom.keepAlive);
   return {
     ...(await importOriginal()),
-    useThreadKeepsTodos: ((_environmentId: never, threadId: string | undefined) =>
-      threadId === "thread:at-work") as never,
     environmentThreadDetails: createEnvironmentThreadDetailAtoms(() => state.threadState),
   };
 });
@@ -389,9 +398,14 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     ],
     [
       [{ ...task, status: "doing", threadId: "thread:at-work" }],
-      "Task, Fix the sidebar. Left out: another thread is doing it",
+      "Task, Fix the sidebar. Left out: another thread has it",
+    ],
+    [
+      [{ ...task, status: "todo", queuedIn: "thread:at-work" }],
+      "Task, Fix the sidebar. Left out: another thread has it",
     ],
     [[{ ...task, status: "doing", threadId: "thread:stopped" }], "Task, Fix the sidebar"],
+    [[{ ...task, status: "doing", threadId: "thread:not-loaded" }], "Task, Fix the sidebar"],
     [[], "Task, Fix the sidebar. Left out: deleted"],
   ] as const) {
     state.todos = todos;

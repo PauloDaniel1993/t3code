@@ -1,6 +1,7 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  keepsTodos,
   TODO_PAGE,
   todoEditingRowsAtom,
   todoFieldAtom,
@@ -49,11 +50,8 @@ import {
 } from "../../speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
-import {
-  environmentThreadShells,
-  threadKeepsTodos,
-  useThreadKeepsTodos,
-} from "../../state/threads";
+import { environmentShell } from "../../state/shell";
+import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -238,7 +236,8 @@ function TodoThreadLink(props: {
   const { environmentId, threadId } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useAtomValue(shell, selectShellTitle);
-  const idle = !useThreadKeepsTodos(environmentId, threadId);
+  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
+  const idle = !useAtomValue(shell, (value) => keepsTodos(value, live));
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>

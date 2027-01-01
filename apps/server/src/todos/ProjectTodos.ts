@@ -91,8 +91,9 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<void, TodoError>;
     /**
      * Notes on these items, and no others, that a message that links them waits in this thread.
-     * An item has one note, which a thread that is not `idle` keeps. Finishing or reopening the
-     * item leaves it: the message still waits.
+     * An item has one note, which a thread that is not `idle` keeps. It is taken from a thread that
+     * is `idle`, so what that thread does next does not keep it from this message. Finishing or
+     * reopening the item leaves the note: the message still waits.
      */
     readonly queue: (input: TodoClaim) => Effect.Effect<void, TodoError>;
     readonly hasQueued: (threadId: ThreadId) => Effect.Effect<boolean, TodoError>;
@@ -181,8 +182,11 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
   const current = Effect.fnUntraced(function* (record: TodoContextRecord) {
     if (record.projectId !== (projectId ?? record.projectId)) return { ...record, gone: "moved" };
     const todo = yield* find(record.projectId, record.todoId);
-    const holder = todo?.threadId && todo.threadId !== threadId && (yield* shellOf(todo.threadId));
-    const gone = goneTodo(record, todo, threadId, () => !!holder && threadIsAtWork(holder));
+    const atWork = yield* Effect.filter(
+      [todo?.threadId, todo?.queuedIn].filter((id) => id !== undefined && id !== threadId),
+      (id) => Effect.map(shellOf(id!), (shell) => shell !== null && threadIsAtWork(shell)),
+    );
+    const gone = goneTodo(record, todo, threadId, (id) => atWork.includes(id));
     const { label, text } = todo === null ? record : todoContextRecord(todo);
     return { ...record, label, text, ...(gone === null ? {} : { gone }) };
   });
@@ -477,14 +481,19 @@ const make = Effect.gen(function* () {
       const { projectId, todos } = input;
       const ids = todos.map(({ todoId }) => todoId);
       const waits = sql`(project_id = ${projectId} AND todo_id IN ${sql.in(ids)})`;
+      const stopped = sql`(${waits} AND status = 'doing' AND thread_id IN ${sql.in(input.idle ?? [])})`;
       yield* write(
         "Could not link the task to its thread.",
         // Only rows that change, so the list is not sent again for the others.
         sql`
-          UPDATE project_todos
-          SET queued_thread_id = CASE WHEN ${waits} THEN ${input.threadId} END
+          UPDATE project_todos SET
+            queued_thread_id = CASE WHEN ${waits} THEN ${input.threadId} END,
+            status = CASE WHEN ${stopped} THEN 'todo' ELSE status END,
+            thread_id = CASE WHEN ${stopped} THEN NULL ELSE thread_id END,
+            run_id = CASE WHEN ${stopped} THEN NULL ELSE run_id END
           WHERE (queued_thread_id = ${input.threadId} AND NOT ${waits})
-            OR (${waits} AND queued_thread_id IS NOT ${input.threadId} AND ${unqueued(input)})
+            OR (${waits} AND ${unqueued(input)}
+              AND (queued_thread_id IS NOT ${input.threadId} OR ${stopped}))
           RETURNING ${columns}
         `,
       );

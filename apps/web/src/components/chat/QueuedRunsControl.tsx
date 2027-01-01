@@ -41,6 +41,9 @@ import {
   PencilIcon,
   XIcon,
 } from "lucide-react";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { TodoListResult } from "@t3tools/contracts/todo";
+import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -49,8 +52,8 @@ import { useId, useImperativeHandle, useState, type ReactNode, type Ref } from "
 import { useAssetUrls } from "../../assets/assetUrls";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { threadEnvironment, useThreadKeepsTodos } from "../../state/threads";
-import { useQuietThreadProjection } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useQuietThreadProjection, useQuietThreadShellSelector } from "../../state/entities";
 import { useThreadTitle } from "../../state/threadTitles";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -553,23 +556,28 @@ function QueuedTodoChip(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly record: TodoContextRecord;
+  /** The message's tasks as they are now. */
+  readonly list: TodoListResult | null;
 }) {
-  const { environmentId, threadId, record } = props;
-  const { data: list } = useEnvironmentQuery(
-    serverEnvironment.todosLive({
-      environmentId,
-      input: sentTodosInput(record.projectId, [record]),
-    }),
-  );
+  const { environmentId, threadId, record, list } = props;
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
-  const keeps = useThreadKeepsTodos(environmentId, todo?.threadId);
+  const [holder, queue] = [todo?.threadId, todo?.queuedIn];
+  const holderAtWork = useThreadAtWork(environmentId, holder);
+  const queueAtWork = useThreadAtWork(environmentId, queue);
+  const atWork = (id: ThreadId) => (id === holder && holderAtWork) || (id === queue && queueAtWork);
   return (
     <TodoContextChip
       record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, threadId, () => keeps) : null}
+      gone={list ? goneTodo(record, todo, threadId, atWork) : null}
     />
   );
 }
+
+/** As the server tells it: a thread this client has not loaded is not at work. */
+const selectAtWork = (shell: EnvironmentThreadShell | null) =>
+  shell !== null && threadIsAtWork(shell.source);
+const useThreadAtWork = (environmentId: EnvironmentId, threadId: ThreadId | undefined) =>
+  useQuietThreadShellSelector(threadId ? { environmentId, threadId } : null, selectAtWork);
 
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 
@@ -585,6 +593,14 @@ function QueuedMessageText(props: {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
   const tasks = sentTodoContexts(text, props.context?.records ?? []);
+  const { data: list } = useEnvironmentQuery(
+    tasks[0] === undefined
+      ? null
+      : serverEnvironment.todosLive({
+          environmentId: props.environmentId,
+          input: sentTodosInput(tasks[0].projectId, tasks),
+        }),
+  );
   for (const { contextId, label, start, end } of collectComposerContextReferences(text)) {
     const task = tasks.find((record) => record.contextId === contextId);
     chips.push({
@@ -596,6 +612,7 @@ function QueuedMessageText(props: {
           environmentId={props.environmentId}
           threadId={props.threadId}
           record={task}
+          list={list}
         />
       ) : (
         <TodoContextChip key={start} record={{ label, text: label }} />

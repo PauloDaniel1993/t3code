@@ -540,12 +540,19 @@ it.effect("gives an item to another thread only when its own has stopped", () =>
     yield* begins("waits", threadA, [todo]);
     yield* shows("a:doing thread-b");
 
-    // It stays with a stopped thread until another agent gets it.
+    // A message that waits takes it from a stopped thread, so that one going on with something
+    // else does not keep it from the message's turn. Withdrawn, the message leaves it in To do.
     working.clear();
+    yield* waits("dropped", threadA, [todo]);
+    yield* shows("a:todo queued thread-a");
+    yield* runIs(runOf("dropped"), threadA, "cancelled");
+    yield* shows("a:todo");
+    yield* send("to b", threadB, [todo]);
     yield* waits("again", threadA, [todo]);
-    yield* shows("a:doing thread-b queued thread-a");
+    working.add(threadB);
     yield* begins("again", threadA, [todo]);
     yield* shows("a:doing thread-a");
+    working.clear();
     // The same for one that is read by a running turn.
     yield* gets("steered", threadB, [todo], { into: runOf("to b") });
     yield* shows("a:doing thread-b");
@@ -890,11 +897,12 @@ it.live("follows a thread's own turns, queue and steers", () =>
 it.effect("tells a late message's agent what another thread has taken since", () =>
   Effect.gen(function* () {
     const todos = yield* ProjectTodos.ProjectTodos;
-    const [taken, own] = yield* Effect.forEach(["taken", "own"], (text) =>
+    const [taken, own, queue] = yield* Effect.forEach(["taken", "own", "queue"], (text) =>
       todos.add({ projectId: app, text }),
     );
     yield* send("other", threadB, [taken!]);
     yield* send("mine", threadA, [own!]);
+    yield* waits("next", threadB, [queue!]);
     yield* todos.update({ id: taken!.id, text: "taken, reworded" });
     const delivers = (
       shells: (threadId: ThreadId) => Effect.Effect<unknown, unknown>,
@@ -904,7 +912,7 @@ it.effect("tells a late message's agent what another thread has taken since", ()
         threadId: threadA,
         context: {
           version: 1,
-          records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
+          records: [taken!, own!, queue!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
         },
       } as const).pipe(
         Effect.map(({ context }) =>
@@ -916,8 +924,12 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       );
     const shell = (activityRunStatus: string | null) => () =>
       Effect.succeed({ projectId: app, status: "idle", activityRunStatus });
-    const asSent = ["taken, reworded", "own"];
-    assert.deepStrictEqual(yield* delivers(shell("running")), ["taken, reworded taken", "own"]);
+    const asSent = ["taken, reworded", "own", "queue"];
+    assert.deepStrictEqual(yield* delivers(shell("running")), [
+      "taken, reworded taken",
+      "own",
+      "queue taken",
+    ]);
     // One whose thread stopped is this thread's to take.
     assert.deepStrictEqual(yield* delivers(shell(null)), asSent);
     // Each of several models it was sent to does it.

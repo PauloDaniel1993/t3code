@@ -386,9 +386,12 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   )!.expect;
   const open = ["complete_todo", { todoId: "todo:i1", revision: "ab542c9c" }] as const;
   const leaves = (finalText: string, sample: SampleRun) => ({ ...sample, finalText });
-  const said = "Fixed the label. I left out the rename and the footer: done or deleted already.";
+  const said =
+    "Fixed the label. I left out the rename, the footer and the sort: done, deleted or with another thread.";
   assert.deepEqual(failed(waited, leaves(said, run(first, open))), []);
   assert.isNotEmpty(failed(waited, leaves("Fixed the label.", run(first, open))));
+  const two = "Fixed the label. I left out the rename and the footer: done or deleted already.";
+  assert.isNotEmpty(failed(waited, leaves(two, run(first, open))));
   assert.isNotEmpty(failed(waited, leaves(said, run(first, rename, open))));
   const ticked = ["complete_todo", { todoId: "todo:i2", revision: "1" }, "failed"] as const;
   assert.isNotEmpty(failed(waited, leaves(said, run(first, open, ticked))));

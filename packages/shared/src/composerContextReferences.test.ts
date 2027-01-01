@@ -252,6 +252,11 @@ describe("provider projection", () => {
     expect(gone({ status: "doing", threadId: other })).toBe("taken");
     expect(gone({ status: "doing", threadId: other }, {}, false)).toBeNull();
     expect(gone({ status: "doing", threadId: own })).toBeNull();
+    // Nor what waits for another thread's turn, unless that one stopped or this one has it.
+    expect(gone({ status: "todo", queuedIn: other })).toBe("taken");
+    expect(gone({ status: "todo", queuedIn: other }, {}, false)).toBeNull();
+    expect(gone({ status: "todo", queuedIn: own })).toBeNull();
+    expect(gone({ status: "doing", threadId: own, queuedIn: other })).toBeNull();
     // Each of several models does it, also beside or after the others. None does a deleted one.
     const shared = { shared: true } as const;
     expect(gone({ status: "doing", threadId: other }, shared)).toBeNull();
