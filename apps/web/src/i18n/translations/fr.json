@@ -10393,6 +10393,8 @@
   "739cf4c7b669957e": "Modifier",
   "85935b5ba331e51f": "Déplacer vers À faire",
   "1777ca96b5cb9773": "Supprimer",
+  "40988a11adcd6145": [["count", "plural", { "many": [["count"], " en attente de votre réponse"], "one": [["count"], " en attente de votre réponse"], "other": [["count"], " en attente de votre réponse"] }]],
+  "424f34b6d79b2d7e": [["count", "plural", { "many": [["count"], " inactives"], "one": [["count"], " inactive"], "other": [["count"], " inactives"] }]],
   "ddc995a65187a8a1": ["Réduire les tâches du projet, ", ["count"], " en attente"],
   "bf1491ae3e75dc51": ["Développer les tâches du projet, ", ["count"], " en attente"],
   "8dab85e829063e6c": "Tâches du projet",

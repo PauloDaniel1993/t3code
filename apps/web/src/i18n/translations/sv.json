@@ -10084,6 +10084,8 @@
   "739cf4c7b669957e": "Redigera",
   "85935b5ba331e51f": "Flytta till Att göra",
   "1777ca96b5cb9773": "Ta bort",
+  "40988a11adcd6145": [["count", "plural", { "one": [["count"], " väntar på dig"], "other": [["count"], " väntar på dig"] }]],
+  "424f34b6d79b2d7e": [["count", "plural", { "one": [["count"], " inaktiv"], "other": [["count"], " inaktiva"] }]],
   "ddc995a65187a8a1": ["Fäll ihop projektuppgifter, ", ["count"], " öppna"],
   "bf1491ae3e75dc51": ["Fäll ut projektuppgifter, ", ["count"], " öppna"],
   "8dab85e829063e6c": "Projektuppgifter",

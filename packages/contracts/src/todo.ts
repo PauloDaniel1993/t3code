@@ -49,7 +49,7 @@ export const Todo = Schema.Struct({
   /** That thread's title: a client may not have loaded the thread. */
   threadTitle: Schema.optional(Schema.String),
   /** The send to several models that thread got it from, as its message's record has it. */
-  shared: Schema.optional(ThreadId),
+  shared: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
   completedAt: Schema.optional(IsoDateTime),
 });

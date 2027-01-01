@@ -19,10 +19,8 @@ export type TodoRefusal = "other-project" | "other-thread" | "question";
  * is `live` leaves out only threads that settled long ago; before that, one that is missing may be
  * at work.
  */
-export const keepsTodos = (
-  shell: Pick<EnvironmentThreadShell, "remoteWorking" | "source"> | null,
-  live: boolean,
-) => (shell === null ? !live : shell.remoteWorking === true || holdsTodos(shell.source));
+export const keepsTodos = (shell: Pick<EnvironmentThreadShell, "source"> | null, live: boolean) =>
+  shell === null ? !live : holdsTodos(shell.source);
 
 /**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
@@ -62,7 +60,9 @@ export const heldTodoRecords = (list: TodoListResult, held: ReadonlyArray<TodoCo
   list.todos.flatMap((todo) => {
     const record = held.find(({ todoId }) => todoId === todo.id);
     const completedAt = todo.status === "done" ? record?.completedAt : undefined;
-    return record ? [todoContextRecord({ ...todo, completedAt })] : [];
+    if (record === undefined) return [];
+    const now = todoContextRecord({ ...todo, completedAt });
+    return [record.shared === undefined ? now : { ...now, shared: record.shared }];
   });
 
 /**
@@ -94,15 +94,15 @@ export interface TodoSection {
 }
 
 /**
- * The list as its three sections show it, a page at a time. `editing` holds the rows being
- * reworded, as they were when each edit began: such a row stays on screen where it was opened
- * until its edit ends, even if the task has moved, left the page or is no longer sent. It is
- * extra there: every count is the list's own, so a task is counted once, where it is now.
+ * The list a page at a time. A row in `editing`, as it was when its edit began, stays where it was
+ * opened until the edit ends, also once its task has moved or is no longer sent: it is extra there,
+ * and counted only where it is now. Tasks of `waiting` threads are on screen past their page.
  */
 export function todoSections(
   list: TodoListResult,
   shown: Readonly<Record<TodoStatus, number>>,
   editing: ReadonlyArray<Todo>,
+  waiting: ReadonlyArray<ThreadId>,
 ): Record<TodoStatus, TodoSection> {
   const opened = new Map(editing.map((todo) => [todo.id, todo.status]));
   const sent = new Set(list.todos.map((todo) => todo.id));
@@ -110,7 +110,7 @@ export function todoSections(
   const inSection = (status: TodoStatus) =>
     todos.filter((todo) => (opened.get(todo.id) ?? todo.status) === status);
   // What each section shows with no edit open: a row missing from it is there for its edit only.
-  const settled = editing.length === 0 ? null : todoSections(list, shown, []);
+  const settled = editing.length === 0 ? null : todoSections(list, shown, [], waiting);
   const held = (status: TodoStatus, rows: ReadonlyArray<Todo>) =>
     new Set(
       settled === null
@@ -122,13 +122,14 @@ export function todoSections(
     // The page is the list's own; a row kept for its edit is added to it, not counted in it.
     const rows = all.filter((todo, index) =>
       settled === null
-        ? index < shown[status]
+        ? index < shown[status] ||
+          (status === "doing" && todo.threadId !== undefined && waiting.includes(todo.threadId))
         : opened.has(todo.id) || settled[status].rows.some((row) => row.id === todo.id),
     );
     return {
       rows,
       count: settled?.[status].count ?? all.length,
-      more: settled?.[status].more ?? Math.max(0, Math.min(TODO_PAGE, all.length - shown[status])),
+      more: settled?.[status].more ?? Math.min(TODO_PAGE, all.length - rows.length),
       held: held(status, rows),
     };
   };

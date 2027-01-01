@@ -11035,6 +11035,8 @@
   "739cf4c7b669957e": "Edytuj",
   "85935b5ba331e51f": "Przenieś do sekcji Do zrobienia",
   "1777ca96b5cb9773": "Usuń",
+  "40988a11adcd6145": [["count", "plural", { "few": [["count"], " czekają na ciebie"], "many": [["count"], " czeka na ciebie"], "one": [["count"], " czeka na ciebie"], "other": [["count"], " czeka na ciebie"] }]],
+  "424f34b6d79b2d7e": [["count", "plural", { "few": [["count"], " bezczynne"], "many": [["count"], " bezczynnych"], "one": [["count"], " bezczynne"], "other": [["count"], " bezczynnych"] }]],
   "ddc995a65187a8a1": ["Zwiń zadania projektu, otwarte: ", ["count"]],
   "bf1491ae3e75dc51": ["Rozwiń zadania projektu, otwarte: ", ["count"]],
   "8dab85e829063e6c": "Zadania projektu",

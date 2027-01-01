@@ -10584,6 +10584,8 @@
   "739cf4c7b669957e": "Bearbeiten",
   "85935b5ba331e51f": "Nach „Zu erledigen“ verschieben",
   "1777ca96b5cb9773": "Löschen",
+  "40988a11adcd6145": [["count", "plural", { "one": [["count"], " wartet auf dich"], "other": [["count"], " warten auf dich"] }]],
+  "424f34b6d79b2d7e": [["count", "plural", { "one": [["count"], " inaktiv"], "other": [["count"], " inaktiv"] }]],
   "ddc995a65187a8a1": ["Projektaufgaben einklappen, ", ["count"], " offen"],
   "bf1491ae3e75dc51": ["Projektaufgaben ausklappen, ", ["count"], " offen"],
   "8dab85e829063e6c": "Projektaufgaben",

@@ -24,7 +24,7 @@ import { sliceCodeUnits } from "@t3tools/shared/String";
 import { Link } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, part, plural, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   CircleCheckIcon,
@@ -113,7 +113,8 @@ type Holder = "working" | "approval" | "input" | "action" | "idle";
 const holderState = (shell: EnvironmentThreadShell | null, live: boolean): Holder => {
   const request = shell === null ? null : resolveThreadRequest(shell);
   if (request !== null && request !== "request") return request;
-  return keepsTodos(shell, live) ? "working" : "idle";
+  // An agent of its own may be at work on another machine.
+  return shell?.remoteWorking === true || keepsTodos(shell, live) ? "working" : "idle";
 };
 const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 function useHolder(environmentId: EnvironmentId, threadId: ThreadId | undefined): Holder {
@@ -126,18 +127,19 @@ function useHolder(environmentId: EnvironmentId, threadId: ThreadId | undefined)
   );
 }
 
-/** How many of these threads wait for the user or have stopped, once for every task each has. */
-const holderCountsAtom = Atom.family((key: string) => {
+/** Which of these threads wait for the user, and how many stopped, once for every task each has. */
+const holdersAtom = Atom.family((key: string) => {
   const [environmentId, threadIds] = JSON.parse(key) as [EnvironmentId, Array<ThreadId>];
   return Atom.make((get) => {
     const live = get(environmentShell.statusAtom(environmentId)) === "live";
-    const holders = threadIds.map((threadId) => {
-      const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
-      return holderState(get(shell), live);
-    });
-    const idle = holders.filter((holder) => holder === "idle").length;
-    const working = holders.filter((holder) => holder === "working").length;
-    return { idle, waiting: holders.length - idle - working };
+    const state = (threadId: ThreadId) =>
+      holderState(
+        get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId })),
+        live,
+      );
+    const idle = threadIds.filter((threadId) => state(threadId) === "idle");
+    const waiting = threadIds.filter((threadId) => !["idle", "working"].includes(state(threadId)));
+    return { idle: idle.length, waiting };
   });
 });
 
@@ -185,6 +187,17 @@ function TodoField(props: {
         title: gt`This task is too long`,
         description: gt`It has ${{ count: trimmed.length }} characters. A task holds up to ${{ max: TODO_TEXT_MAX_CHARS }}.`,
       });
+      return;
+    }
+    if (props.onCancel === undefined) {
+      // A new task leaves the field at once, so the next one can be typed while it is saved. Its
+      // words come back, before any typed since, if it was not.
+      change("");
+      if (await props.onSubmit(trimmed)) return;
+      setField(({ text, ...current }) => ({
+        ...current,
+        text: text === null ? trimmed : `${trimmed}\n${text}`,
+      }));
       return;
     }
     setField((current) => ({ ...current, saving: true }));
@@ -382,7 +395,7 @@ function TodoStatusMark(props: {
       disabled={props.disabled}
       onClick={props.onToggle}
       className={cn(
-        "group/mark flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset not-disabled:cursor-pointer disabled:opacity-64",
+        "group/mark relative flex size-5 shrink-0 items-center justify-center rounded-full outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-2 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset not-disabled:cursor-pointer disabled:opacity-64",
         className,
       )}
     >
@@ -430,7 +443,8 @@ function focusFirstAdded(button: HTMLElement) {
     observer.disconnect();
     const active = list.ownerDocument.activeElement;
     if (active !== button && active !== list.ownerDocument.body) return;
-    added.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
+    // Its checkbox, or its menu for someone who can only read the list.
+    added.querySelector<HTMLElement>("button:enabled")?.focus();
   });
   observer.observe(list, { childList: true });
   setTimeout(() => observer.disconnect(), 10_000);
@@ -552,10 +566,15 @@ function TodoRow(props: {
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        "group/todo relative flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-2.5 hover:bg-foreground/4 active:cursor-grabbing",
+        "group/todo relative flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-1.5 hover:bg-foreground/4 active:cursor-grabbing",
         dragging && "opacity-50",
       )}
     >
+      {/* Says the row can be dragged; the whole row is the handle. */}
+      <GripVerticalIcon
+        aria-hidden
+        className="pointer-events-none absolute -start-0.5 top-2 size-3 text-muted-foreground/70 opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 pointer-coarse:hidden"
+      />
       <TodoStatusMark
         status={todo.status}
         idle={doing && holder === "idle"}
@@ -572,7 +591,7 @@ function TodoRow(props: {
           dir={textDirection(todo.text)}
           onDoubleClick={props.canEdit ? () => props.onEditingChange(true) : undefined}
           className={cn(
-            "text-xs/5 whitespace-pre-line wrap-anywhere group-hover/todo:fade-under-row-controls group-has-focus-visible/todo:fade-under-row-controls group-has-data-popup-open/todo:fade-under-row-controls",
+            "text-xs/5 whitespace-pre-line wrap-anywhere",
             !expanded && "line-clamp-3",
             done ? "text-muted-foreground" : "text-foreground/90",
           )}
@@ -601,13 +620,7 @@ function TodoRow(props: {
           />
         )}
       </div>
-      {/* Over the end of the words, which have the row's whole width; beside them on a touch screen. */}
-      <div className="absolute end-1.5 top-1 flex h-5 shrink-0 items-center opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:static pointer-coarse:opacity-100">
-        {/* Says the row can be dragged; the whole row is the handle. */}
-        <GripVerticalIcon
-          aria-hidden
-          className="size-3 text-muted-foreground/70 pointer-coarse:hidden"
-        />
+      <div className="-ms-1 flex h-5 shrink-0 items-center opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
         <Menu>
           <MenuTrigger
             render={
@@ -694,7 +707,7 @@ function TodoSectionHeader(props: {
           empty && "invisible",
         )}
       />
-      <span id={props.id} className="truncate">
+      <span id={props.id} className="shrink-0">
         {props.label}
       </span>
       {props.notes?.map((note) => (
@@ -702,7 +715,7 @@ function TodoSectionHeader(props: {
           · {note}
         </span>
       ))}
-      <span className="ms-auto tabular-nums">{props.count}</span>
+      <span className="ms-auto shrink-0 tabular-nums">{props.count}</span>
     </>
   );
   if (empty) return <div className={className}>{content}</div>;
@@ -780,11 +793,28 @@ export function ThreadDetailsTodos(props: {
     todo.status === "doing" && todo.threadId !== undefined ? [todo.threadId] : [],
   );
   const { waiting, idle } = useAtomValue(
-    holderCountsAtom(JSON.stringify([environmentId, doingThreads])),
+    holdersAtom(JSON.stringify([environmentId, doingThreads])),
   );
   const doingNotes = [
-    ...(waiting > 0 ? [gt`${{ count: waiting }} waiting on you`] : []),
-    ...(idle > 0 ? [gt`${{ count: idle }} idle`] : []),
+    ...(waiting.length > 0
+      ? [
+          gt`${plural(
+            { count: waiting.length },
+            {
+              one: part`${{ count: waiting.length }} waiting on you`,
+              other: part`${{ count: waiting.length }} waiting on you`,
+            },
+          )}`,
+        ]
+      : []),
+    ...(idle > 0
+      ? [
+          gt`${plural(
+            { count: idle },
+            { one: part`${{ count: idle }} idle`, other: part`${{ count: idle }} idle` },
+          )}`,
+        ]
+      : []),
   ];
   const { composerTarget } = props;
   if (!list && error !== null) {
@@ -803,7 +833,7 @@ export function ThreadDetailsTodos(props: {
   }
 
   // Until the list arrives the block shows its heading and the add field, so nothing below jumps.
-  const sections = todoSections(list ?? NO_TODOS, limits, editing);
+  const sections = todoSections(list ?? NO_TODOS, limits, editing, waiting);
   const openCount = sections.todo.count + sections.doing.count;
   const total = openCount + sections.done.count;
   const addToMessage = (todo: Todo) => {

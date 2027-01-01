@@ -46,8 +46,8 @@ it("refuses a task from another project, held by another thread, or in an answer
 });
 
 it("lets a thread keep its tasks while it is at work, or may be", () => {
-  const shell = (source: object, remoteWorking = false) =>
-    keepsTodos({ remoteWorking, source: { status: "completed", ...source } as never }, true);
+  const shell = (source: object) =>
+    keepsTodos({ source: { status: "completed", ...source } as never }, true);
   expect(shell({ activityRunStatus: "running" })).toBe(true);
   expect(shell({ status: "queued" })).toBe(true);
   expect(shell({ pendingBackgroundTasks: [{ kind: "subagent" }] })).toBe(true);
@@ -58,7 +58,6 @@ it("lets a thread keep its tasks while it is at work, or may be", () => {
   expect(asks("user_input")).toBe(false);
   expect(asks("user_input", false)).toBe(true);
   expect(asks("command")).toBe(true);
-  expect(shell({}, true)).toBe(true);
   // Not in the list of threads: until that is live it may be one at work, after it settled long ago.
   expect(keepsTodos(null, false)).toBe(true);
   expect(keepsTodos(null, true)).toBe(false);
@@ -81,6 +80,9 @@ it("gives a draft's tasks the words they have now, and asks for each once", () =
     const [held] = heldTodoRecords({ todos: [reworded, mine], completedCount: 1 }, [attached]);
     expect(held).toEqual(chip({ ...reworded, completedAt: attached.completedAt }));
   }
+  // Put back for the models that failed, it stays part of that send.
+  const shared = { ...chip(mine), shared: "send" };
+  expect(heldTodoRecords({ todos: [mine], completedCount: 0 }, [shared])).toEqual([shared]);
   // Open again, there is nothing to redo.
   const again = task("c", "todo");
   const reopened = { todos: [again, mine], completedCount: 0 };
@@ -95,41 +97,60 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   const open = Array.from({ length: TODO_PAGE + 5 }, (_, index) => task(`open-${index}`, "todo"));
   const doing = task("doing", "doing", here);
   const shown = { todo: TODO_PAGE, doing: TODO_PAGE, done: TODO_PAGE };
-  const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, []);
+  const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, [], []);
   expect(sections.todo).toMatchObject({ count: TODO_PAGE + 5, more: 5 });
   expect(sections.todo.rows).toHaveLength(TODO_PAGE);
   expect(sections.doing.rows).toEqual([doing]);
   // Completed tasks were not asked for, but their count and the next page are known.
   expect(sections.done).toEqual({ rows: [], count: 150, more: TODO_PAGE, held: new Set() });
 
+  // One whose thread waits for the user is on screen past its page, where it was.
+  const stopped = Array.from({ length: 3 }, (_, index) =>
+    task(`doing-${index}`, "doing", ThreadId.make(`thread-${index}`)),
+  );
+  const asks = todoSections(
+    { todos: stopped, completedCount: 0 },
+    { ...shown, doing: 1 },
+    [],
+    [stopped[2]!.threadId!],
+  );
+  expect(asks.doing).toMatchObject({ rows: [stopped[0], stopped[2]], count: 3, more: 1 });
+
   // The agent finished the task while the user was rewording it, and Complete is closed.
-  const finished = todoSections({ todos: open, completedCount: 151 }, shown, [doing]);
+  const finished = todoSections({ todos: open, completedCount: 151 }, shown, [doing], []);
   expect(finished.doing.rows).toEqual([doing]);
   expect(finished.doing.held).toEqual(new Set([doing.id]));
   // It is counted once, where it is now, although the closed section's rows are not sent.
   expect([finished.doing.count, finished.done.count]).toEqual([0, 151]);
   // One deleted elsewhere during its edit is counted nowhere.
-  const deleted = todoSections({ todos: open, completedCount: 150 }, shown, [doing]);
+  const deleted = todoSections({ todos: open, completedCount: 150 }, shown, [doing], []);
   expect(deleted.doing.rows).toEqual([doing]);
   expect([deleted.doing.count, deleted.done.count]).toEqual([0, 150]);
   // Its editor takes no place on the page: the hundredth task stays on screen.
   const gone = task("gone", "todo");
-  const full = todoSections({ todos: open.slice(0, TODO_PAGE), completedCount: 0 }, shown, [gone]);
+  const full = todoSections(
+    { todos: open.slice(0, TODO_PAGE), completedCount: 0 },
+    shown,
+    [gone],
+    [],
+  );
   expect(full.todo.rows).toEqual([gone, ...open.slice(0, TODO_PAGE)]);
   expect(full.todo).toMatchObject({ count: TODO_PAGE, more: 0 });
   // While the list still sends it, the live row is used, in the section the edit began in.
   const live = { ...doing, text: "reworded", status: "done" as const };
-  const moved = todoSections({ todos: [live], completedCount: 1 }, shown, [doing]);
+  const moved = todoSections({ todos: [live], completedCount: 1 }, shown, [doing], []);
   expect(moved.doing.rows).toEqual([live]);
   // It is counted in Complete only.
   expect([moved.doing.count, moved.done.count]).toEqual([0, 1]);
 
   // Two rows are being edited, and a new task pushes the last one off the first page.
   const [first, last] = [open[0]!, open[TODO_PAGE - 1]!];
-  const pushed = todoSections({ todos: [task("new", "todo"), ...open], completedCount: 0 }, shown, [
-    first,
-    last,
-  ]);
+  const pushed = todoSections(
+    { todos: [task("new", "todo"), ...open], completedCount: 0 },
+    shown,
+    [first, last],
+    [],
+  );
   expect(pushed.todo.rows).toHaveLength(TODO_PAGE + 1);
   expect(pushed.todo.rows.at(-1)).toEqual(last);
   expect(pushed.todo.held).toEqual(new Set([last.id]));

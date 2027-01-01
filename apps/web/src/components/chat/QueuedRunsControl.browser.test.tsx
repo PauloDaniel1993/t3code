@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import { CommandId, ProjectId, RunId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, RunId, TodoId } from "@t3tools/contracts/baseSchemas";
 import {
   SKILL_REQUIRES_NEW_TURN_CODE,
   OrchestrationV2DispatchCommandError,
@@ -13,7 +13,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -123,6 +123,7 @@ vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
 }));
 
 import "~/index.css";
+import { environmentShell } from "../../state/shell";
 import { ToastProvider } from "../ui/toast";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
 
@@ -391,6 +392,9 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
       },
     ],
   };
+  using threads = vi
+    .spyOn(environmentShell, "statusAtom")
+    .mockReturnValue(Atom.make("live") as never);
   // The names say what its agent will be told: the words of now, or to leave it out and why.
   const at = "2027-01-01T10:00:00.000Z";
   for (const [todos, name] of [
@@ -412,8 +416,14 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
     await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
   }
+  // Until the threads are here, one that is missing may be at work.
+  threads.mockReturnValue(Atom.make("synchronizing") as never);
+  state.todos = [{ ...task, status: "doing", threadId: "thread:not-loaded" }];
+  await using _loading = await renderQueue();
+  await expect.element(page.getByLabelText(/Left out: another thread has it/)).toBeVisible();
+  threads.mockReturnValue(Atom.make("live") as never);
   // It was sent to several models, and one of the others has finished it since.
-  const shared = { shared: ThreadId.make("thread:draft") };
+  const shared = { shared: "send" };
   records[0] = { ...record, ...shared };
   state.todos = [{ ...task, ...shared, status: "done", completedAt: at }];
   await using _shared = await renderQueue();

@@ -993,7 +993,13 @@ describe("composerDraftStore environment contexts", () => {
 
     // A task that is attached again with new words, or as finished, is refreshed, not kept.
     const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1") };
-    store.addEnvironmentContexts(threadRef, [todoContextRecord({ ...task, text: "Fix it" })]);
+    const attached = todoContextRecord({ ...task, text: "Fix it" });
+    // Recalled from a message to several models, it is asked for anew. Put back, it is still theirs.
+    const shared = { ...attached, shared: "send" };
+    store.addEnvironmentContexts(threadRef, [shared]);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.environmentContexts).toEqual([vps, attached]);
+    store.setEnvironmentContexts(threadRef, [vps, shared]);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.environmentContexts).toEqual([vps, shared]);
     const reworded = todoContextRecord({ ...task, text: "Fix the sidebar" });
     store.addEnvironmentContexts(threadRef, [reworded]);
     const finished = { ...reworded, completedAt: "2026-12-31T01:00:00.000Z" };

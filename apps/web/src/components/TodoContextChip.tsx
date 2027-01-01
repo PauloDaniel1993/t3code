@@ -1,17 +1,18 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { useAtomValue } from "@effect/atom-react";
+import { keepsTodos } from "@t3tools/client-runtime/project-todos";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import type { TodoListResult } from "@t3tools/contracts/todo";
 import {
   type GoneTodo,
   goneTodo,
-  holdsTodos,
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { ListRestartIcon, ListTodoIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useQuietThreadShellSelector } from "../state/entities";
+import { environmentShell } from "../state/shell";
 import { ContextChip, ContextChipLabel } from "./ContextChip";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -62,16 +63,11 @@ export function TodoContextChip(props: {
   );
 }
 
-/** As the server tells it: a thread this client has not loaded keeps nothing. */
-const selectKeeps = (shell: EnvironmentThreadShell | null) => holdsTodos(shell?.source ?? null);
-
 export interface PendingTodos {
   readonly environmentId: EnvironmentId;
   readonly thread: Parameters<typeof goneTodo>[2];
   /** The message's tasks as they are now. */
   readonly list: TodoListResult | null;
-  /** For a draft, which marks its tasks as it is sent: as it goes to several models, or not. */
-  readonly shared?: ThreadId | null;
 }
 
 /**
@@ -79,14 +75,13 @@ export interface PendingTodos {
  * now: reworded, or to be left out.
  */
 export function PendingTodoChip(props: PendingTodos & { readonly record: TodoContextRecord }) {
-  const { environmentId, thread, list, shared } = props;
-  const record =
-    shared === undefined ? props.record : { ...props.record, shared: shared ?? undefined };
+  const { environmentId, thread, list, record } = props;
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
   const holder = todo?.threadId;
+  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
   const keeps = useQuietThreadShellSelector(
     holder ? { environmentId, threadId: holder } : null,
-    selectKeeps,
+    (shell) => keepsTodos(shell, live),
   );
   return (
     <TodoContextChip

@@ -36,6 +36,7 @@ const app = ProjectId.make("project-app");
 const game = ProjectId.make("project-game");
 const threadA = ThreadId.make("thread-a");
 const threadB = ThreadId.make("thread-b");
+const threadC = ThreadId.make("thread-c");
 
 /** What the follower finds when it asks about the threads. Each test starts empty. */
 const projects = new Map<ThreadId, ProjectId>();
@@ -44,7 +45,7 @@ const working = new Set<ThreadId>();
 const seed = Effect.gen(function* () {
   projects.clear();
   working.clear();
-  projects.set(threadA, app).set(threadB, app);
+  projects.set(threadA, app).set(threadB, app).set(threadC, app);
   const sql = yield* SqlClient.SqlClient;
   // Tasks are only added to a project that is there.
   for (const id of [app, game]) {
@@ -402,9 +403,13 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const sent = yield* todos.add({ projectId: app, text: "sent" });
     const late = yield* todos.add({ projectId: app, text: "late" });
     const resumed = yield* todos.add({ projectId: app, text: "resumed" });
+    const kept = yield* todos.add({ projectId: app, text: "kept" });
+    yield* send("before", threadC, [kept, late]);
     // Left in Doing by a thread that went away while the server was down.
     yield* send("before the restart", threadB, [orphan]);
-    yield* shows("late:todo", "orphan:doing thread-b", "resumed:todo", "sent:todo");
+    const c = "kept:doing thread-c";
+    const lateC = "late:doing thread-c";
+    yield* shows(c, lateC, "orphan:doing thread-b", "resumed:todo", "sent:todo");
 
     const at = yield* tick;
     const event = (type: string, payload: object) => ({
@@ -418,19 +423,22 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const log = [
       { sequence: 5, event: event("message.updated", { role: "assistant", runId: runOf("m1") }) },
       { sequence: 6, event: item("m1", sent, "completed") },
-      { sequence: 7, event: event("run.updated", { id: runOf("m1"), status: "rolled_back" }) },
-      { sequence: 8, event: item("m3", orphan, "pending") },
-      { sequence: 9, event: item("m4", late, "completed") },
+      // Its thread was told that another one has the task, which was at work then.
+      { sequence: 7, event: item("m2", kept, "completed") },
+      { sequence: 8, event: event("run.updated", { id: runOf("m1"), status: "rolled_back" }) },
+      { sequence: 9, event: item("m3", orphan, "pending") },
+      // That thread has stopped by now, so a message from after the start takes its task.
+      { sequence: 10, event: item("m4", late, "completed") },
       // Resume sends again what "unsent" could not, and has no words or tasks of its own.
       {
-        sequence: 10,
+        sequence: 11,
         event: event("turn-item.updated", {
           ...message("resume", [], { text: "" }),
           type: "user_message",
           status: "completed",
         }),
       },
-      { sequence: 11, event: event("thread.archived", {}) },
+      { sequence: 12, event: event("thread.archived", {}) },
     ];
     const asked: Array<number | undefined> = [];
     const broke = yield* Deferred.make<void>();
@@ -439,7 +447,13 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const engine = {
       getThreadShell: (threadId: ThreadId) =>
         Effect.succeed(
-          threadId === threadA ? { projectId: app, archivedAt, deletedAt: null } : null,
+          threadId === threadB
+            ? null
+            : {
+                projectId: app,
+                archivedAt: threadId === threadA ? archivedAt : null,
+                deletedAt: null,
+              },
         ),
       getThreadRecords: () =>
         Effect.succeed({
@@ -455,7 +469,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
     };
     const store = {
       // The server stopped before it handled the last of these.
-      latestApplicationSequence: Effect.succeed(7),
+      latestApplicationSequence: Effect.succeed(8),
       streamProjectedApplicationEvents: (input: {
         afterSequence?: number;
         filter: (event: never) => boolean;
@@ -493,16 +507,20 @@ it.effect("follows the stored events, and comes back after the last one it handl
     );
 
     yield* Deferred.await(broke);
-    yield* until("late:todo", "orphan:todo", "resumed:todo", "sent:doing thread-a");
+    yield* until(c, lateC, "orphan:todo", "resumed:todo", "sent:doing thread-a");
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    yield* until("late:doing thread-a", "orphan:todo", "resumed:doing thread-a", "sent:todo").pipe(
-      Effect.timeout("10 seconds"),
-    );
+    yield* until(
+      c,
+      "late:doing thread-a",
+      "orphan:todo",
+      "resumed:doing thread-a",
+      "sent:todo",
+    ).pipe(Effect.timeout("10 seconds"));
     archivedAt = DateTime.formatIso(at);
     yield* Deferred.succeed(archive, undefined);
-    yield* until("late:todo", "orphan:todo", "resumed:todo", "sent:todo");
+    yield* until(c, "late:todo", "orphan:todo", "resumed:todo", "sent:todo");
     // The second connection starts after the last event the first one handled.
     assert.deepStrictEqual(asked, [0, 6]);
   }).pipe(Effect.provide(layer())),
@@ -788,16 +806,22 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     yield* todos.update({ id: taken!.id, status: "todo" });
     yield* send("one of several", threadB, [{ ...taken!, shared: draft }]);
     assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
-    yield* todos.update({ id: taken!.id, status: "done" });
+    const reworded = { ...taken!, text: "taken, reworded" };
+    yield* completes(reworded, threadB, runOf("one of several"));
     assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), asSent);
-    assert.deepStrictEqual(yield* delivers(shell(null)), ["taken, reworded finished", "own"]);
-    // Open again, nothing is left of that: once the user finishes it, none of them does it.
-    yield* todos.update({ id: taken!.id, status: "todo" });
-    yield* todos.update({ id: taken!.id, status: "done" });
-    assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), [
-      "taken, reworded finished",
-      "own",
-    ]);
+    const finished = ["taken, reworded finished", "own"];
+    assert.deepStrictEqual(yield* delivers(shell(null)), finished);
+    // Once the user or a thread that is not of them has finished it, none of them does it.
+    for (const byOther of [
+      todos.update({ id: taken!.id, status: "done" }),
+      completes(reworded, threadC, runOf("another"), { idleHolder: threadB }),
+    ]) {
+      yield* todos.update({ id: taken!.id, status: "todo" });
+      yield* send("several again", threadB, [{ ...taken!, shared: draft }]);
+      assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
+      yield* byOther;
+      assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), finished);
+    }
   }).pipe(Effect.provide(layer())),
 );
 

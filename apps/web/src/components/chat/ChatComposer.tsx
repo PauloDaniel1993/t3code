@@ -1167,7 +1167,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       environmentId,
       thread: { id: activeThreadId, projectId: activeProjectId },
       list: draftTodos,
-      shared: multipleModelSelections === null ? null : activeThreadId,
     },
     images: composerImages,
     files: composerFiles,

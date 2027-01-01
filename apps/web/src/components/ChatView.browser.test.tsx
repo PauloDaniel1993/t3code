@@ -1046,7 +1046,8 @@ it("sends a task to every model, and never one from another project's list", asy
     ORCHESTRATION_V2_WS_METHODS.launchThread,
     (input: OrchestrationV2ThreadLaunchInput) => {
       launches.push(input);
-      return input.modelSelection.model === "gpt-5.5"
+      // The second model fails the first time.
+      return launches.length < 3 && input.modelSelection.model === "gpt-5.5"
         ? Effect.fail(
             new OrchestrationDispatchCommandError({
               message: "No room for another worktree",
@@ -1094,11 +1095,17 @@ it("sends a task to every model, and never one from another project's list", asy
 
   // Every model gets the message with its chip, so the words cannot start a command or a skill.
   await vi.waitFor(() => expect(launches).toHaveLength(2));
+  const sendOf = (index: number) => {
+    const [record] = launches[index]!.initialMessage!.context!.records;
+    expect(record).toEqual({ ...task, shared: expect.any(String) });
+    return (record as typeof task).shared;
+  };
   for (const { initialMessage } of launches) {
     expect(initialMessage?.text.trim()).toBe(formatComposerContextReference(task));
-    // Each is told to do it, whichever is first.
-    expect(initialMessage?.context?.records).toEqual([{ ...task, shared: threadId }]);
   }
+  // Each is told to do it, whichever is first.
+  const shared = sendOf(0);
+  expect(sendOf(1)).toBe(shared);
   // The draft is put back for the failed model, which is told to do it as well.
   const chip = editor.getByLabelText(/^Task, /);
   await expect.element(chip).not.toHaveAccessibleName(/Left out/);
@@ -1107,7 +1114,7 @@ it("sends a task to every model, and never one from another project's list", asy
   const todo = { ...task, id: task.todoId, createdAt };
   const done = { ...todo, status: "done" as const, completedAt: createdAt };
   // Finished by the other model of this send, then by someone else.
-  const byOther = { ...done, text: "Fix the export now", shared: threadId };
+  const byOther = { ...done, text: "Fix the export now", shared };
   lists[0].resolve({ todos: [byOther], completedCount: 1 });
   await expect.element(chip).toHaveAccessibleName(`Task, ${byOther.text}`);
   lists[1].resolve({ todos: [done], completedCount: 1 });
@@ -1116,7 +1123,14 @@ it("sends a task to every model, and never one from another project's list", asy
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
-  expect(launches[2]!.initialMessage?.context?.records).toEqual([{ ...task, shared: threadId }]);
+  expect(sendOf(2)).toBe(shared);
+  // Another message from the same draft is another send.
+  await expect.element(editor).not.toHaveTextContent(task.text);
+  store.addEnvironmentContexts(draftId, [task]);
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(4));
+  expect(sendOf(3)).not.toBe(shared);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

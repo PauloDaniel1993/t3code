@@ -60,6 +60,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
 import * as Types from "effect/Types";
@@ -4697,10 +4698,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             });
           }
           const existingIds = new Set(attached.map((record) => record.contextId));
-          const incoming = records.filter((record) => {
-            if (existingIds.has(record.contextId)) return false;
+          const incoming = records.flatMap((record): DraftIdentityRecord[] => {
+            if (existingIds.has(record.contextId)) return [];
             existingIds.add(record.contextId);
-            return true;
+            // Recalled or pasted from a message to several models, a task is asked for anew. Only a
+            // draft that is put back stays part of that send.
+            return record.kind === "todo" ? [Struct.omit(record, ["shared"])] : [record];
           });
           if (incoming.length === 0) return;
           const references = incoming.map(environmentContextReference);

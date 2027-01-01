@@ -149,7 +149,7 @@ const backoff = Schedule.exponential("5 seconds").pipe(
 
 /**
  * How many events before the last one are read again at start: the server may have stopped before
- * it handled them. Each changes nothing that was done or changed since.
+ * it handled them.
  */
 const REPLAYED = 500;
 
@@ -188,6 +188,10 @@ export const layer = Layer.effectDiscard(
         return messages.get(source.userMessageId);
       }),
     };
+    // An event read again may have been handled before: what was done since stands, and its thread
+    // takes no task another has, which may have been at work then and have stopped by now.
+    let replayed = 0;
+    const atReplay: typeof threads = { ...threads, keeps: () => Effect.succeed(true) };
     // A failed stream comes back after the last event handled, so no change is skipped.
     let handled: number | undefined;
     const follow = (afterSequence: number) =>
@@ -200,7 +204,7 @@ export const layer = Layer.effectDiscard(
         })
         .pipe(
           Stream.runForEach(({ sequence, event }) =>
-            handle(event, threads).pipe(
+            handle(event, sequence > replayed ? threads : atReplay).pipe(
               Effect.andThen(
                 Effect.sync(() => {
                   handled = sequence;
@@ -212,7 +216,10 @@ export const layer = Layer.effectDiscard(
     yield* forkParked(
       Effect.suspend(() =>
         handled === undefined
-          ? Effect.map(events.latestApplicationSequence, (latest) => Math.max(0, latest - REPLAYED))
+          ? Effect.map(events.latestApplicationSequence, (latest) => {
+              replayed = latest;
+              return Math.max(0, latest - REPLAYED);
+            })
           : Effect.succeed(handled),
       ).pipe(
         Effect.flatMap((afterSequence) => {

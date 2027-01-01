@@ -1,16 +1,9 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  TodoId,
-} from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestrationMessageContext,
   type PreviewAnnotationContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
-import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -107,22 +100,6 @@ describe("composerContextRecords", () => {
         undefined,
       ),
     ).toMatchObject({ attachmentId: "persisted-file", contextId: "file_local-file" });
-  });
-  it("does not ask one model for a task as one of several", () => {
-    const task = todoContextRecord({
-      id: TodoId.make("todo:1"),
-      projectId: ProjectId.make("p1"),
-      text: "Fix the sidebar",
-    });
-    const context = buildMessageContext({
-      terminalContexts: [],
-      reviewComments: [],
-      previewAnnotations: [],
-      // Recalled from a message that went to several models.
-      environmentContexts: [{ ...task, shared: ThreadId.make("draft") }],
-    });
-    // Not even as an empty field, which the server refuses.
-    expect(context?.records).toStrictEqual([task]);
   });
   it("scopes colliding producer ids and links the annotation to its screenshot record", () => {
     const id = "same.id:1";

@@ -10298,6 +10298,8 @@
   "739cf4c7b669957e": "Editar",
   "85935b5ba331e51f": "Mover para A fazer",
   "1777ca96b5cb9773": "Excluir",
+  "40988a11adcd6145": [["count", "plural", { "many": [["count"], " esperando por você"], "one": [["count"], " esperando por você"], "other": [["count"], " esperando por você"] }]],
+  "424f34b6d79b2d7e": [["count", "plural", { "many": [["count"], " ociosas"], "one": [["count"], " ociosa"], "other": [["count"], " ociosas"] }]],
   "ddc995a65187a8a1": ["Recolher tarefas do projeto, ", ["count"], " em aberto"],
   "bf1491ae3e75dc51": ["Expandir tarefas do projeto, ", ["count"], " em aberto"],
   "8dab85e829063e6c": "Tarefas do projeto",

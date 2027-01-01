@@ -857,6 +857,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   });
   const requested: Array<number | undefined> = [];
   const firstStatus = Atom.make<"todo" | "done">("todo");
+  const canEdit = Atom.make(true);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(({ input }) => {
     requested.push(input.completedLimit);
     return Atom.make((get) =>
@@ -877,7 +878,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   });
   using _canEdit = vi
     .spyOn(serverEnvironment.addTodo, "permissionAtom")
-    .mockReturnValue(Atom.make(true) as never);
+    .mockReturnValue(canEdit as never);
   const todos = (compact: boolean) => (
     <RegistryContext.Provider value={appAtomRegistry}>
       <ThreadDetailsTodos
@@ -917,8 +918,12 @@ it("keeps the project's tasks reachable on a short card", async () => {
   // A section opens with a few, so the rest of the card stays near.
   const completed = page.getByRole("list", { name: "Complete" }).getByRole("checkbox");
   await expect.element(completed).toHaveLength(10);
+  // The keyboard goes to the first new row, for someone who can only read the list to its menu.
+  appAtomRegistry.set(canEdit, false);
   await page.getByRole("button", { name: "Show 2 more" }).click();
   await expect.element(completed).toHaveLength(12);
+  await expect.element(page.getByRole("button", { name: "Task actions Old 9" })).toHaveFocus();
+  appAtomRegistry.set(canEdit, true);
   expect([...new Set(requested)]).toEqual([0, 10, 110]);
 
   // A row drags as a whole, so its words are copied from its menu.
@@ -1280,14 +1285,14 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   using _canEdit = vi
     .spyOn(serverEnvironment.addTodo, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
-  const saves: Array<() => void> = [];
+  const saves: Array<(failure?: object) => void> = [];
   const saved: unknown[] = [];
   state.answerCommand = (command, value) => {
     if (command !== serverEnvironment.updateTodo && command !== serverEnvironment.addTodo) {
       return undefined;
     }
     saved.push((value as { input: unknown }).input);
-    return new Promise((resolve) => saves.push(() => resolve({ _tag: "Success" })));
+    return new Promise((resolve) => saves.push((answer = { _tag: "Success" }) => resolve(answer)));
   };
   const card = (
     <RegistryContext.Provider value={appAtomRegistry}>
@@ -1389,9 +1394,9 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await expect.element(editing).not.toBeInTheDocument();
   expect(document.activeElement?.getAttribute("role")).toBe("checkbox");
 
-  // A save that is on its way when the card closes and comes back holds the field in the card
-  // that is on screen now, and ends there: the edit closes, and the add field is emptied, so
-  // Enter cannot add the task twice.
+  // A save that is on its way when the card closes and comes back holds the edit in the card
+  // that is on screen now, and ends there. A new task leaves its field at once, so the next one
+  // can be typed; its words come back before those if it could not be saved.
   await openEdit("Tidy the tests");
   await editing.fill("Tidy the tests today");
   await userEvent.keyboard("{Enter}");
@@ -1413,13 +1418,17 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   screen = await render(card);
   await expect.element(editing).toHaveValue("Tidy the tests today");
   await expect.element(editing).toHaveAttribute("readonly");
-  await expect.element(adding).toHaveValue("Check the logs");
-  await expect.element(adding).toHaveAttribute("readonly");
+  await expect.element(adding).toHaveValue("");
+  await adding.fill("Check the clock");
   saves[2]!();
   await expect.element(editing).not.toBeInTheDocument();
-  saves[3]!();
+  const offlineError = new TodoError({ message: "No connection." });
+  saves[3]!({ _tag: "Failure", cause: Cause.fail(offlineError) });
+  await expect.element(adding).toHaveValue("Check the logs\nCheck the clock");
+  await userEvent.keyboard("{Control>}a{/Control}Check the disk{Enter}");
+  await expect.poll(() => saves.length).toBe(5);
+  saves[4]!();
   await expect.element(adding).toHaveValue("");
-  await expect.element(adding).not.toHaveAttribute("readonly");
 
   // The list stops loading: it says so, and the tasks already here stay on screen.
   appAtomRegistry.set(offline, true);

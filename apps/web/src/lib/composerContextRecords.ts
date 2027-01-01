@@ -63,7 +63,6 @@ import {
   type TerminalContextDraft,
 } from "./terminalContext";
 import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { MessageResolver } from "~/i18n/messages";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -647,10 +646,7 @@ export function buildMessageContext(input: {
     ...input.terminalContexts.map(terminalContextRecord),
     ...input.reviewComments.map(reviewCommentContextRecord),
     ...(input.threadContexts ?? []),
-    // One recalled from a message to several models is asked of one model now.
-    ...(input.environmentContexts ?? []).map((record) =>
-      record.kind === "todo" && "todoId" in record ? Struct.omit(record, ["shared"]) : record,
-    ),
+    ...(input.environmentContexts ?? []),
     ...(input.replyTo ? [input.replyTo] : []),
     ...input.previewAnnotations.map((annotation) =>
       previewAnnotationContextRecord(annotation, {

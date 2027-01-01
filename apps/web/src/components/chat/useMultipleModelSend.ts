@@ -8,7 +8,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
-import { newMessageId } from "~/lib/utils";
+import { newMessageId, randomUUID } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
 import {
   type ComposerThreadTarget,
@@ -121,6 +121,12 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly draftChangedDuringPreparation: () => boolean;
   }) => {
     const { attachments: attachmentsSnapshot } = sendSnapshot;
+    // Each model does the message's tasks. Put back for the ones that failed, it is the same send.
+    const [sendId = randomUUID()] = sendSnapshot.environmentContexts.flatMap((record) =>
+      record.kind === "todo" && record.shared !== undefined ? [record.shared] : [],
+    );
+    const ofThisSend = <R extends { readonly kind: string }>(record: R) =>
+      record.kind === "todo" && "todoId" in record ? { ...record, shared: sendId } : record;
     const failedSelections: ModelSelection[] = [];
     let clearedDraft = false;
     let releasedComposer = false;
@@ -139,12 +145,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       const built = buildOutgoingMessageContext(
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
-      const context = built && {
-        ...built,
-        records: built.records.map((record) =>
-          record.kind === "todo" && "todoId" in record ? { ...record, shared: threadId } : record,
-        ),
-      };
+      const context = built && { ...built, records: built.records.map(ofThisSend) };
       const title = deriveComposerSendTitle(sendSnapshot, m);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
@@ -266,7 +267,10 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {
-        restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        restoreComposerDraft(composerDraftTarget, {
+          ...sendSnapshot,
+          environmentContexts: sendSnapshot.environmentContexts.map(ofThisSend),
+        });
         if (composerRef.current && currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
           composerRef.current.resetCursorState({

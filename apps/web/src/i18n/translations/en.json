@@ -9812,6 +9812,8 @@
   "739cf4c7b669957e": "Edit",
   "85935b5ba331e51f": "Move to To do",
   "1777ca96b5cb9773": "Delete",
+  "40988a11adcd6145": [["count", "plural", { "one": [["count"], " waiting on you"], "other": [["count"], " waiting on you"] }]],
+  "424f34b6d79b2d7e": [["count", "plural", { "one": [["count"], " idle"], "other": [["count"], " idle"] }]],
   "ddc995a65187a8a1": ["Collapse project tasks, ", ["count"], " open"],
   "bf1491ae3e75dc51": ["Expand project tasks, ", ["count"], " open"],
   "8dab85e829063e6c": "Project tasks",

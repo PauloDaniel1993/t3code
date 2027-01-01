@@ -129,7 +129,7 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   status: row.status,
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
   ...(row.threadTitle === null ? {} : { threadTitle: row.threadTitle }),
-  ...(row.shared === null ? {} : { shared: row.shared as ThreadId }),
+  ...(row.shared === null ? {} : { shared: row.shared }),
   createdAt: row.createdAt,
   ...(row.status === "done" ? { completedAt: row.statusAt } : {}),
 });
@@ -378,7 +378,7 @@ const make = Effect.gen(function* () {
             text = COALESCE(${text ?? null}, text),
             thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
             run_id = CASE WHEN ${next} IS NULL THEN run_id END,
-            shared = CASE WHEN ${next} = 'todo' THEN NULL ELSE shared END,
+            shared = CASE WHEN ${next} IS NULL THEN shared END,
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
               THEN status_at ELSE ${now} END,
             status = COALESCE(${next}, status)
@@ -433,6 +433,7 @@ const make = Effect.gen(function* () {
             UPDATE project_todos SET
               thread_id = CASE WHEN ${open} THEN ${caller.threadId} ELSE thread_id END,
               run_id = CASE WHEN ${open} THEN ${caller.runId ?? null} ELSE run_id END,
+              shared = CASE WHEN thread_id = ${caller.threadId} OR NOT ${open} THEN shared END,
               status_at = CASE WHEN ${open} THEN ${now} ELSE status_at END,
               status = 'done'
             WHERE todo_id = ${id} AND ${allowed(caller)}
