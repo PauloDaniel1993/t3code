@@ -203,8 +203,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     // subagent that outlives its run completes for the run it came from.
     const threads: TodoThreadLinks.Threads<never> = {
       projectOf: () => Effect.succeed(own),
-      atWork: () => Effect.succeed(false),
-      waiting: () => Effect.succeed([]),
+      keeps: () => Effect.succeed(false),
     };
     for (const runId of [RunId.make("run:mcp-test"), ended]) {
       outlivesRun = runId === ended;
@@ -256,7 +255,10 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     // Sent to two models, a to-do is kept by the thread that has it while that one is at work. When
     // both stopped with a question, the one that is answered finishes it.
     const running = { activityRunStatus: "running" };
-    const asks = (blocking: boolean) => ({ ...running, pendingRuntimeRequest: { blocking } });
+    const asks = (blocking: boolean) => ({
+      ...running,
+      pendingRuntimeRequest: { kind: "user_input", blocking },
+    });
     for (const [text, stopped] of [
       ["Ask in words", { status: "completed" }],
       // A run stays open while a question card waits for the user.

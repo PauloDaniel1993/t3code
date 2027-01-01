@@ -290,6 +290,8 @@ import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
+import { makeComposerMentionDragHandlers } from "./composerMentionDrag";
+import { orchestrationEnvironment } from "~/state/orchestration";
 import { ThreadDetailsTodos } from "./ThreadDetailsTodos";
 import { useDraftTodoRefresh } from "./useDraftTodoRefresh";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
@@ -1013,12 +1015,59 @@ it("shows the task block and its add field while the list loads", async () => {
   await field.fill("");
 });
 
+it("drags a task onto the composer", async () => {
+  const todo: Todo = {
+    id: TodoId.make("todo:1"),
+    projectId: ProjectId.make("project"),
+    text: "Fix the sidebar",
+    status: "todo",
+    createdAt: "2026-12-31T00:00:00.000Z",
+  };
+  using _live = vi
+    .spyOn(serverEnvironment, "todosLive")
+    .mockReturnValue(Atom.make(AsyncResult.success({ todos: [todo], completedCount: 0 })) as never);
+  const dropped: unknown[] = [];
+  const handlers = makeComposerMentionDragHandlers({
+    insertMentionAtEnd: () => false,
+    insertPullRequestAtEnd: () => false,
+    insertTodoAtEnd: (task) => {
+      dropped.push(task);
+      return "inserted";
+    },
+    setDragActive: () => {},
+    onInsertRejected: () => {},
+  });
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ThreadDetailsTodos
+        environmentId={threadRef.environmentId}
+        projectId={todo.projectId}
+        threadId={threadRef.threadId}
+        composerTarget={threadRef}
+        onComposerFocusRequest={() => {}}
+        answeringQuestion={false}
+        compact={false}
+      />
+      <div
+        data-testid="composer"
+        className="h-20"
+        onDragEnterCapture={handlers.onDragEnter}
+        onDragOverCapture={handlers.onDragOver}
+        onDropCapture={handlers.onDrop}
+      />
+    </RegistryContext.Provider>,
+  );
+  await userEvent.dragAndDrop(page.getByText("Fix the sidebar"), page.getByTestId("composer"));
+  const { createdAt: _createdAt, ...task } = todo;
+  expect(dropped).toEqual([task]);
+});
+
 it("says when the thread that holds a Doing task stopped, and lets another take it", async () => {
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
   const listed = Atom.make(true);
   const doing = { status: "doing", threadId: threadRef.threadId } as const;
-  const held = Atom.make<Pick<Todo, "status" | "threadId" | "queuedIn">>(doing);
+  const held = Atom.make<Pick<Todo, "status" | "threadId">>(doing);
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
     Atom.make((get) =>
       get(listed)
@@ -1031,6 +1080,10 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
         : null,
     ) as never,
   );
+  const titles = Atom.make<AsyncResult.AsyncResult<Record<string, string>>>(AsyncResult.initial());
+  using _titles = vi
+    .spyOn(orchestrationEnvironment, "threadTitles")
+    .mockReturnValue(titles as never);
   const threadList = Atom.make("live");
   using _list = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(threadList as never);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockReturnValue(
@@ -1087,8 +1140,22 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   // One that settled long ago is not in the list of threads, which says so only once it is live.
   appAtomRegistry.set(listed, false);
   const keeps = () => threadKeepsTodos(threadRef.environmentId)(threadRef.threadId);
-  await expect.element(page.getByText(/Another thread/)).toBeVisible();
-  await expect.element(page.getByText("· Idle")).toBeVisible();
+  // Its row still opens it, by the title its server has for it, or without one until that is here.
+  const link = (name: string) => page.getByRole("link", { name });
+  await expect.element(link("Another thread · Idle")).toBeVisible();
+  appAtomRegistry.set(titles, AsyncResult.success({ [threadRef.threadId]: "Fix the old build" }));
+  await expect.element(link("Fix the old build · Idle")).toBeVisible();
+  // One that finished the task is named too, unless it was deleted.
+  appAtomRegistry.set(held, { ...doing, status: "done" });
+  await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();
+  // An earlier test may have left it open.
+  const closed = page.getByRole("button", { name: /^Complete/, expanded: false });
+  if (closed.query() !== null) await closed.click();
+  await expect.element(link("Fix the old build")).toBeVisible();
+  appAtomRegistry.set(titles, AsyncResult.success({}));
+  await expect.element(page.getByText("Fix the sidebar")).toBeVisible();
+  await expect.element(page.getByRole("link")).not.toBeInTheDocument();
+  appAtomRegistry.set(held, doing);
   expect(keeps()).toBe(false);
   appAtomRegistry.set(threadList, "synchronizing");
   await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
@@ -1108,20 +1175,7 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await choose("Add to message");
   expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Unable to add to chat" }));
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
-  // One that only has it in its queue, which its row in To do names, does not keep it.
-  appAtomRegistry.set(held, { status: "todo", queuedIn: threadRef.threadId });
-  await expect.element(page.getByText("· Queued")).toBeVisible();
-  await choose("Add to message");
-  expect(drafts.getComposerDraft(threadRef)?.environmentContexts).toHaveLength(1);
-  drafts.setEnvironmentContexts(threadRef, []);
-  // A stopped thread's task that waits for the next one names both.
-  appAtomRegistry.set(held, { ...doing, queuedIn: ThreadId.make("next") });
   appAtomRegistry.set(running, false);
-  await expect.element(page.getByText("· Idle")).toBeVisible();
-  await expect.element(page.getByText("· Queued")).toBeVisible();
-  // One that does it already is named once.
-  appAtomRegistry.set(held, { ...doing, queuedIn: threadRef.threadId });
-  await expect.element(page.getByText("· Queued")).not.toBeInTheDocument();
   await expect.element(page.getByText("· Idle")).toBeVisible();
   await choose("Add to message");
   expect(drafts.getComposerDraft(threadRef)?.environmentContexts).toMatchObject([

@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts/composerContext";
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 
 import type { Nodes } from "mdast";
@@ -19,6 +20,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
+import { threadIsAtWork } from "./orchestrationV2PendingBackgroundWork.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
@@ -491,22 +493,40 @@ export type GoneTodo = keyof typeof GONE_TODOS;
 export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: GoneTodo };
 
 /**
+ * Whether a thread keeps the tasks it is doing from the others: while it is at work, and not when
+ * that is waiting for the user to answer a question, in its text or on a card. Asked wherever a
+ * task may go to another thread: attached, sent, delivered or completed.
+ */
+export const holdsTodos = (
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "activityRunStatus" | "status" | "pendingBackgroundTasks" | "pendingRuntimeRequest"
+  > | null,
+): boolean =>
+  thread !== null &&
+  threadIsAtWork(thread) &&
+  !(
+    thread.pendingRuntimeRequest?.kind === "user_input" &&
+    thread.pendingRuntimeRequest.blocking !== false
+  );
+
+/**
  * Why a message that waits in `thread` will leave a task out, from the task as it is now.
- * `atWork` tells whether another thread is: one that is not keeps nothing. The client that shows
- * the message and the server that delivers it both ask here, so what is shown is what happens.
+ * `keeps` tells whether another thread keeps it. The client that shows the message and the server
+ * that delivers it both ask here, so what is shown is what happens.
  */
 export function goneTodo(
   record: Pick<TodoContextRecord, "projectId" | "completedAt" | "shared">,
   todo: Pick<Todo, "status" | "threadId" | "completedAt"> | null,
   thread: { readonly id: ThreadId; readonly projectId: ProjectId | undefined },
-  atWork: (threadId: ThreadId) => boolean,
+  keeps: (threadId: ThreadId) => boolean,
 ): GoneTodo | null {
   if (record.projectId !== (thread.projectId ?? record.projectId)) return "moved";
   if (todo === null) return "deleted";
   if (record.shared) return null;
   if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
   const holder = todo.status === "doing" ? todo.threadId : undefined;
-  return holder !== undefined && holder !== thread.id && atWork(holder) ? "taken" : null;
+  return holder !== undefined && holder !== thread.id && keeps(holder) ? "taken" : null;
 }
 
 export function formatComposerContextProviderPayload(

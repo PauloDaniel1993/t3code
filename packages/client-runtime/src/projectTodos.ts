@@ -7,8 +7,7 @@ import {
   type TodoListResult,
   type TodoStatus,
 } from "@t3tools/contracts/todo";
-import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
-import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { holdsTodos, todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -20,19 +19,19 @@ import type { EnvironmentThreadShell } from "./state/models.ts";
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
 /**
- * Whether a thread keeps the tasks it is doing: one that stopped gives them to the next message
- * that carries them. A list of threads that is `live` leaves out only threads that settled long
- * ago; before that, one that is missing may be at work.
+ * Whether a thread keeps the tasks it is doing, as far as this client knows. A list of threads that
+ * is `live` leaves out only threads that settled long ago; before that, one that is missing may be
+ * at work.
  */
 export const keepsTodos = (
   shell: Pick<EnvironmentThreadShell, "remoteWorking" | "source"> | null,
   live: boolean,
-) => (shell === null ? !live : shell.remoteWorking === true || threadIsAtWork(shell.source));
+) => (shell === null ? !live : shell.remoteWorking === true || holdsTodos(shell.source));
 
 /**
  * Why a task cannot go into a thread's message: it is on another project's list, another thread
  * is at work with it, or the composer holds an answer to an agent's question, which carries no
- * tasks. One that waits in another thread's queue can: the first agent that gets it does it.
+ * tasks. One that waits in another thread's message can: the first agent that gets it does it.
  */
 export function todoRefusal(
   todo: Pick<Todo, "projectId" | "status" | "threadId">,

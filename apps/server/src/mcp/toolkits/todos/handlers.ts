@@ -1,10 +1,8 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
-import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
-import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { holdsTodos, sentTodoContexts } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -71,12 +69,6 @@ const redoneCompletion = Effect.fnUntraced(function* (
     ? todo.completedAt
     : undefined;
 });
-
-/** A thread that waits for the user's answer gets no further by itself, so it keeps nothing. */
-const keepsTodo = (thread: OrchestrationV2ThreadShell | null) =>
-  thread !== null &&
-  threadIsAtWork(thread) &&
-  (thread.pendingRuntimeRequest === null || thread.pendingRuntimeRequest.blocking === false);
 
 const linkedCallers = { refused: "change this project's to-dos" } as const;
 
@@ -146,7 +138,7 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         const busy =
           holder === undefined ||
           holder === caller.threadId ||
-          keepsTodo(yield* readThread(holder));
+          holdsTodos(yield* readThread(holder));
         const redoes = yield* redoneCompletion(caller, todo);
         return yield* todos
           .complete(todoId, { ...caller, idleHolder: busy ? undefined : holder, redoes }, revision)

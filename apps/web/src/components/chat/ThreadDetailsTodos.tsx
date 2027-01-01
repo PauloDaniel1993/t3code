@@ -52,6 +52,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
+import { useThreadTitle } from "../../state/threadTitles";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -90,7 +91,6 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
 
 const NO_TODOS = { todos: [], completedCount: 0 };
 
-const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() ?? null;
 const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>
@@ -229,13 +229,13 @@ function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   current: boolean;
-  /** What it has to do with the task. */
-  role: "doing" | "done" | "queued";
+  /** It is doing the task, and did not finish it. */
+  doing: boolean;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
-  const title = useAtomValue(shell, selectShellTitle);
+  const title = useThreadTitle({ environmentId, threadId }, environmentId);
   const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
   const idle = !useAtomValue(shell, (value) => keepsTodos(value, live));
   const instanceId = useAtomValue(shell, selectShellProvider);
@@ -245,27 +245,21 @@ function TodoThreadLink(props: {
   );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
-  // Said even without the thread's title, unless it only finished the task.
-  const holds = props.role !== "done";
   // The thread keeps a task it was sent until the task is completed or given back, so Doing
   // alone does not say that its agent is at work now.
-  const state =
-    props.role === "queued"
-      ? gt({ context: "agent status" })`Queued`
-      : props.role === "doing" && idle
-        ? gt`Idle`
-        : null;
-  const note = state ? <span className="shrink-0">· {state}</span> : null;
-  if (props.current || !title) {
-    // Without a title it is an older settled thread this client has not loaded.
-    return props.current || holds ? (
+  const note = props.doing && idle ? <span className="shrink-0">· {gt`Idle`}</span> : null;
+  if (props.current) {
+    return (
       <span className={className}>
         {icon}
-        {props.current ? gt`In this thread` : gt`Another thread`}
+        {gt`In this thread`}
         {note}
       </span>
-    ) : null;
+    );
   }
+  // The title of an older settled thread is asked for. One that finished the task and has none was
+  // deleted.
+  if (!title && !props.doing) return null;
   const link = (
     <Link
       to="/$environmentId/$threadId"
@@ -294,8 +288,8 @@ function TodoThreadLink(props: {
         icon
       )}
       <span className="sr-only">{agent}</span>
-      <span className="min-w-0 truncate" dir={textDirection(title)}>
-        {title}
+      <span className="min-w-0 truncate" dir={title ? textDirection(title) : undefined}>
+        {title ?? gt`Another thread`}
       </span>
       {note}
     </SharedTooltipTrigger>
@@ -412,10 +406,6 @@ function TodoRow(props: {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
   const done = todo.status === "done";
-  const holder = [todo.threadId, done ? "done" : "doing"] as const;
-  // One thread is named once.
-  const threads =
-    todo.threadId === todo.queuedIn ? [holder] : [holder, [todo.queuedIn, "queued"] as const];
   const measure = (text: HTMLParagraphElement | null) => {
     if (!text) return;
     const update = () => setClipped(text.scrollHeight > text.clientHeight + 1);
@@ -540,16 +530,13 @@ function TodoRow(props: {
             </InlineButton>
           </div>
         ) : null}
-        {threads.map(([threadId, role]) =>
-          threadId === undefined ? null : (
-            <TodoThreadLink
-              key={role}
-              environmentId={props.environmentId}
-              threadId={threadId}
-              current={threadId === props.threadId}
-              role={role}
-            />
-          ),
+        {todo.threadId === undefined ? null : (
+          <TodoThreadLink
+            environmentId={props.environmentId}
+            threadId={todo.threadId}
+            current={todo.threadId === props.threadId}
+            doing={!done}
+          />
         )}
       </div>
       <div className="flex h-5 shrink-0 items-center opacity-0 group-has-focus-visible/todo:opacity-100 group-hover/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">

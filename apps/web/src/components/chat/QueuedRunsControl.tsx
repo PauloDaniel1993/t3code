@@ -17,6 +17,7 @@ import {
   collectComposerContextReferences,
   composerContextReferencesToPlainText,
   goneTodo,
+  holdsTodos,
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
   sentTodoContexts,
@@ -43,7 +44,6 @@ import {
 } from "lucide-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { TodoListResult } from "@t3tools/contracts/todo";
-import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -562,22 +562,21 @@ function QueuedTodoChip(props: {
   const { environmentId, threadId, record, list } = props;
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
   const holder = todo?.threadId;
-  const holderAtWork = useQuietThreadShellSelector(
+  const holderKeeps = useQuietThreadShellSelector(
     holder ? { environmentId, threadId: holder } : null,
-    selectAtWork,
+    selectKeeps,
   );
   const projectId = useQuietThreadShellSelector({ environmentId, threadId }, selectProject);
   return (
     <TodoContextChip
       record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, { id: threadId, projectId }, () => holderAtWork) : null}
+      gone={list ? goneTodo(record, todo, { id: threadId, projectId }, () => holderKeeps) : null}
     />
   );
 }
 
-/** As the server tells it: a thread this client has not loaded is not at work. */
-const selectAtWork = (shell: EnvironmentThreadShell | null) =>
-  shell !== null && threadIsAtWork(shell.source);
+/** As the server tells it: a thread this client has not loaded keeps nothing. */
+const selectKeeps = (shell: EnvironmentThreadShell | null) => holdsTodos(shell?.source ?? null);
 const selectProject = (shell: EnvironmentThreadShell | null) => shell?.projectId;
 
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;

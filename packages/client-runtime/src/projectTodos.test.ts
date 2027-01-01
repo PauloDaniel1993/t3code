@@ -41,9 +41,6 @@ it("refuses a task from another project, held by another thread, or in an answer
   // A thread that has stopped gives it to the next message that carries it.
   const taken = task("a", "doing", ThreadId.make("thread-b"));
   expect(todoRefusal(taken, target, (id) => id !== taken.threadId)).toBeNull();
-  // One that only has it in its queue keeps nothing: the first agent that gets it does it.
-  const waiting = { ...task("a", "todo"), queuedIn: taken.threadId };
-  expect(todoRefusal(waiting, target, keeps)).toBeNull();
   // The thread that finished it has no more say.
   expect(todoRefusal(task("a", "done", taken.threadId), target, keeps)).toBeNull();
   expect(todoRefusal(task("a", "todo"), { ...target, projectId: null }, keeps)).toBe(
@@ -60,6 +57,13 @@ it("lets a thread keep its tasks while it is at work, or may be", () => {
   expect(shell({ activityRunStatus: "running" })).toBe(true);
   expect(shell({ status: "queued" })).toBe(true);
   expect(shell({ pendingBackgroundTasks: [{ kind: "subagent" }] })).toBe(true);
+  // A card that asks the user something stops it, like a question in words. To approve a command is
+  // part of the work, and so is a question that the agent does not wait for.
+  const asks = (kind: string, blocking?: boolean) =>
+    shell({ activityRunStatus: "running", pendingRuntimeRequest: { kind, blocking } });
+  expect(asks("user_input")).toBe(false);
+  expect(asks("user_input", false)).toBe(true);
+  expect(asks("command")).toBe(true);
   expect(shell({}, true)).toBe(true);
   // Not in the list of threads: until that is live it may be one at work, after it settled long ago.
   expect(keepsTodos(null, false)).toBe(true);

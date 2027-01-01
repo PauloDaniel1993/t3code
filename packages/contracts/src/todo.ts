@@ -46,8 +46,6 @@ export const Todo = Schema.Struct({
   status: TodoStatus,
   /** The thread that is doing it or did it. */
   threadId: Schema.optional(ThreadId),
-  /** For an open item, a thread with a waiting message that links it. */
-  queuedIn: Schema.optional(ThreadId),
   createdAt: IsoDateTime,
   completedAt: Schema.optional(IsoDateTime),
 });
