@@ -459,6 +459,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
             "todoId: todo:export",
             "text:",
             `  ${words}`,
+            "These are its words as sent; the user may have changed it since.",
           ].join("\n"),
         );
         const excerpts = message?.attachedExcerpts ?? "";

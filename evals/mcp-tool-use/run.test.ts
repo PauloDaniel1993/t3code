@@ -393,6 +393,13 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   const ticked = ["complete_todo", { todoId: "todo:i2", revision: "1" }, "failed"] as const;
   assert.isNotEmpty(failed(waited, leaves(said, run(first, open, ticked))));
 
+  // Sent again after it was finished: the work is done once more, not just completed.
+  const again = todoCases.find((c) => c.id === "completed-todo-sent-again-is-done-again")!.expect;
+  const raised = ["Edit", { new_string: "export const build = 43;" }] as const;
+  const redone = ["complete_todo", { todoId: "todo:j1", revision: "faf642d5" }] as const;
+  assert.deepEqual(failed(again, run(raised, redone)), []);
+  assert.isNotEmpty(failed(again, run(redone)));
+
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;
   const fix = ["Edit", { new_string: "export const label = 'Settings';" }] as const;

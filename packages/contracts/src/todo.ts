@@ -46,7 +46,7 @@ export const Todo = Schema.Struct({
   status: TodoStatus,
   /** The thread that is doing it or did it. */
   threadId: Schema.optional(ThreadId),
-  /** A thread with a waiting message that links it: its agent gets the item after the turn ahead. */
+  /** For an open item, a thread with a waiting message that links it. */
   queuedIn: Schema.optional(ThreadId),
   createdAt: IsoDateTime,
   completedAt: Schema.optional(IsoDateTime),

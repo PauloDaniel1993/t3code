@@ -112,11 +112,19 @@ export function contextChipLabel(
       );
 }
 
-export function composerChipSizeSuffix(
-  record?: { readonly kind?: string; readonly sizeBytes?: number },
+/** What follows a chip's label: a file's size, or that a finished task is asked for again. */
+export function composerChipDetail(
+  record?: {
+    readonly kind?: string;
+    readonly sizeBytes?: number;
+    readonly completedAt?: string | undefined;
+  },
   resolve: MessageResolver = mSource,
   locale?: string,
 ): string {
+  if (record?.kind === "todo" && record.completedAt !== undefined) {
+    return resolve(msg({ context: "a completed task that is asked for again" })`Redo`);
+  }
   if (record?.kind !== "file" && record?.kind !== "image") return "";
   return typeof record.sizeBytes === "number"
     ? formatAttachmentSize(record.sizeBytes, resolve, locale)

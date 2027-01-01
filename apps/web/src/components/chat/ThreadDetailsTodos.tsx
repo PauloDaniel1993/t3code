@@ -412,9 +412,9 @@ function TodoRow(props: {
   const [clipped, setClipped] = useState(false);
   const done = todo.status === "done";
   const holder = [todo.threadId, done ? "done" : "doing"] as const;
-  const queue = [todo.queuedIn, "queued"] as const;
-  // One thread is named once: as doing the task, or as about to do a finished one again.
-  const threads = todo.threadId !== todo.queuedIn ? [holder, queue] : done ? [queue] : [holder];
+  // One thread is named once.
+  const threads =
+    todo.threadId === todo.queuedIn ? [holder] : [holder, [todo.queuedIn, "queued"] as const];
   const measure = (text: HTMLParagraphElement | null) => {
     if (!text) return;
     const update = () => setClipped(text.scrollHeight > text.clientHeight + 1);
@@ -842,10 +842,13 @@ export function ThreadDetailsTodos(props: {
           ? null
           : SECTIONS.map(({ status, label }) => {
               const { count, more } = sections[status];
-              // A closed section still holds the row being edited, so its text is kept.
-              const rows = open[status]
-                ? sections[status].rows
-                : sections[status].rows.filter((todo) => editing.some((row) => row.id === todo.id));
+              // A closed section, or list, only holds the rows being edited, so their text is kept.
+              const rows =
+                shown && open[status]
+                  ? sections[status].rows
+                  : sections[status].rows.filter((todo) =>
+                      editing.some((row) => row.id === todo.id),
+                    );
               return (
                 <div key={status}>
                   <TodoSectionHeader

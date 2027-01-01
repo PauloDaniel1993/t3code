@@ -46,12 +46,9 @@ it("refuses a task from another project, held by another thread, or in an answer
   expect(todoRefusal(waiting, target, keeps)).toBe("queued");
   expect(todoRefusal(waiting, target, () => false)).toBeNull();
   expect(todoRefusal({ ...waiting, queuedIn: here }, target, keeps)).toBeNull();
-  // Also when it is still shown with a thread that stopped, or as finished.
-  const stopped = task("a", "doing", ThreadId.make("thread-c"));
-  for (const shown of [stopped, { ...stopped, status: "done" as const }]) {
-    const next = { ...shown, queuedIn: taken.threadId };
-    expect(todoRefusal(next, target, (id) => id !== stopped.threadId)).toBe("queued");
-  }
+  // Also when it is still shown with a thread that stopped.
+  const stopped = { ...waiting, ...task("a", "doing", ThreadId.make("thread-c")) };
+  expect(todoRefusal(stopped, target, (id) => id !== stopped.threadId)).toBe("queued");
   // The thread that finished it has no more say.
   expect(todoRefusal(task("a", "done", taken.threadId), target, keeps)).toBeNull();
   expect(todoRefusal(task("a", "todo"), { ...target, projectId: null }, keeps)).toBe(

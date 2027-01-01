@@ -22,6 +22,8 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
+import { heldTodoRecords, sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
@@ -43,6 +45,8 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useId, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 
 import { useAssetUrls } from "../../assets/assetUrls";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useQuietThreadProjection } from "../../state/entities";
 import { useThreadTitle } from "../../state/threadTitles";
@@ -541,6 +545,22 @@ export function QueuedRunsControl({
   );
 }
 
+/** A waiting message's task, in the words its agent will get: those it has when its turn comes. */
+function QueuedTodoChip(props: {
+  readonly environmentId: EnvironmentId;
+  readonly record: TodoContextRecord;
+}) {
+  const { environmentId, record } = props;
+  const { data: list } = useEnvironmentQuery(
+    serverEnvironment.todosLive({
+      environmentId,
+      input: sentTodosInput(record.projectId, [record]),
+    }),
+  );
+  const [current] = list ? heldTodoRecords(list, [record]) : [];
+  return <TodoContextChip record={current ?? record} />;
+}
+
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 
 function QueuedMessageText(props: {
@@ -559,7 +579,11 @@ function QueuedMessageText(props: {
     chips.push({
       start,
       end,
-      node: <TodoContextChip key={start} record={task ?? { label, text: label }} />,
+      node: task ? (
+        <QueuedTodoChip key={start} environmentId={props.environmentId} record={task} />
+      ) : (
+        <TodoContextChip key={start} record={{ label, text: label }} />
+      ),
     });
   }
   for (const mention of collectModelMentionsOutsideCodeBlocks(text)) {

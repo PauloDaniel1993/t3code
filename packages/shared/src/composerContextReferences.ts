@@ -464,8 +464,24 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
-/** A task as its message is delivered: one may be finished or deleted after the message was sent. */
-export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: "finished" | "deleted" };
+/** Why an agent that gets a task's message late must leave the task out: where it is now, and why. */
+const GONE_TODOS = {
+  finished: [
+    "for this project, where it was completed after this message was sent",
+    "it was already complete",
+  ],
+  deleted: [
+    "for this project, where it was deleted after this message was sent",
+    "it was already deleted",
+  ],
+  moved: [
+    "for another project, which this thread was in when this message was sent",
+    "it belongs to another project",
+  ],
+} as const;
+
+/** A task as its message is delivered. */
+export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: keyof typeof GONE_TODOS };
 
 export function formatComposerContextProviderPayload(
   record: KnownComposerContextRecord | DeliveredTodoRecord,
@@ -561,14 +577,15 @@ export function formatComposerContextProviderPayload(
     }
     case "todo":
       if ("gone" in record) {
+        const [list, reason] = GONE_TODOS[record.gone];
         return [
           formatTodoContextWords(record),
-          `From the user's to-do list for this project, where it was ${record.gone === "finished" ? "completed" : "deleted"} after this message was sent. Do not do it. Do what else the message asks, and say in your reply that you left this out because it was already ${record.gone === "finished" ? "complete" : "deleted"}.`,
+          `From the user's to-do list ${list}. Do not do it. Do what else the message asks, and say in your reply that you left this out because ${reason}.`,
         ].join("\n");
       }
       return [
         formatTodoContextWords(record),
-        `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
+        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,
       ].join("\n");
     case "environment":
       return [

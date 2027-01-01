@@ -56,7 +56,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const other = ThreadId.make("thread:other-model");
     let otherShell: object = { activityRunStatus: "running" };
     const ended = RunId.make("run:ended");
-    let sentInRun: ReadonlyArray<{ status: string }> = [];
+    let sentInRun: ReadonlyArray<{ status: string; runId: RunId; type: string }> = [];
     const threadsLayer = Layer.effect(
       ThreadManagementService.ThreadManagementService,
       Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
@@ -64,8 +64,10 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
           ...real,
           getThreadRecords: (_id, _fields, filter) =>
             Effect.sync(() => {
-              const asked = ({ status }: { status: string }) =>
-                filter?.turnItemStatuses?.includes(status as never);
+              const asked = ({ status, runId, type }: (typeof sentInRun)[number]) =>
+                filter?.turnItemStatuses?.includes(status as never) &&
+                filter.turnItemRunIds?.includes(runId) &&
+                filter.turnItemTypes?.includes(type as never);
               return { turnItems: sentInRun.filter(asked) } as never;
             }),
           getThreadShell: (id) =>
@@ -239,9 +241,12 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       [{ text: "No longer linked", context: { records: redo } }, true],
       // Steered into the turn, and not read yet.
       [{ text, context: { records: redo }, status: "pending" }, true],
+      // Sent to another turn.
+      [{ text, context: { records: redo }, runId: ended }, true],
       [{ text, context: { records: redo } }, false],
     ] as const) {
-      sentInRun = [{ type: "user_message", status: "completed", ...message } as never];
+      const runId = RunId.make("run:mcp-test");
+      sentInRun = [{ type: "user_message", status: "completed", runId, ...message } as never];
       yield* TestClock.adjust("1 second");
       yield* finish;
       expect((yield* todos.find(own, again))!.completedAt === done.completedAt).toBe(kept);

@@ -252,12 +252,12 @@ it.effect("follows an item from message to completion", () =>
     assert.isDefined(done.completedAt);
 
     // Finished stays finished, whatever message still has it, until the user sends it as finished:
-    // the agent that gets that one does it again. It waits in Complete, as it does if the message
-    // is withdrawn.
+    // the agent that gets that one does it again. It waits in Complete, and stays there if the
+    // message is withdrawn.
     yield* send("m2", threadB, [todo]);
     yield* shows("a, and b:done thread-a");
     yield* waits("again", threadB, [done]);
-    yield* shows("a, and b:done thread-a queued thread-b");
+    yield* shows("a, and b:done thread-a");
     yield* runIs(runOf("again"), threadB, "cancelled");
     yield* shows("a, and b:done thread-a");
     yield* send("again", threadB, [done]);
@@ -284,7 +284,7 @@ it.effect("follows an item from message to completion", () =>
     }
     yield* send("behind", threadA, [done]);
     yield* waits("behind", threadA, [done]);
-    yield* shows("a, and b:done thread-b queued thread-a");
+    yield* shows("a, and b:done thread-b");
     yield* begins("behind", threadA, [done]);
     yield* shows("a, and b:done thread-b");
     yield* todos.update({ id: todo.id, status: "todo" });
@@ -358,13 +358,18 @@ it.effect("puts an item in Doing when an agent gets its message, and not before"
     // What was finished meanwhile stays so when its turn begins.
     yield* writes("waits", threadA, [a, b]);
     yield* todos.update({ id: a.id, status: "done" });
-    yield* shows("a:done queued thread-a", "b:todo queued thread-a");
+    yield* shows("a:done", "b:todo queued thread-a");
     // Reopened, it still waits with its message, so no other thread gets it.
     working.add(threadA);
     yield* todos.update({ id: a.id, status: "todo" });
     yield* send("other", threadB, [a]);
     yield* shows("a:todo queued thread-a", "b:todo queued thread-a");
+    // Finished, it is for any thread to do again: the waiting message will leave it out.
+    const ticked = yield* todos.update({ id: a.id, status: "done" });
+    yield* send("redo", threadB, [ticked]);
+    yield* shows("a:doing thread-b queued thread-a", "b:todo queued thread-a");
     working.delete(threadA);
+    yield* todos.update({ id: a.id, status: "todo" });
     yield* todos.update({ id: a.id, status: "done" });
     yield* begins("waits", threadA, [a, b]);
     yield* shows("a:done", "b:doing thread-a");
@@ -833,12 +838,20 @@ it.live("follows a thread's own turns, queue and steers", () =>
         "b, reworded:doing thread-a",
         "c:todo",
         "d:doing thread-a",
-        "e:done queued thread-a",
+        "e:done",
       );
       yield* todos.delete(c!.id);
       yield* dispatch(c!, "queue_after_active", "c once more");
       for (const _turn of [d, e]) yield* Queue.offer(turnEnds, undefined);
       yield* Queue.takeN(started, 4).pipe(Effect.timeout("5 seconds"));
+      yield* Queue.offer(turnEnds, undefined);
+      // A finished one sent as finished is asked for again. One of the project that its thread has
+      // left is not asked for.
+      const { completedAt } = (yield* todos.find(app, e!.id))!;
+      yield* dispatch({ ...e!, completedAt }, "queue_after_active", "e again");
+      yield* dispatch({ ...a!, projectId: game }, "queue_after_active", "a elsewhere");
+      yield* Queue.offer(turnEnds, undefined);
+      yield* Queue.takeN(started, 2).pipe(Effect.timeout("5 seconds"));
       const starts = yield* Ref.get(turns);
       const told = starts.map(({ text }) => text);
       assert.include(delivered[1], "[Todo: b, reworded; ref=");
@@ -846,6 +859,8 @@ it.live("follows a thread's own turns, queue and steers", () =>
       for (const text of [told[0], told[1]]) assert.include(text, "call complete_todo(");
       assert.include(told[2], "completed after this message was sent. Do not do it.");
       assert.include(told[3], "deleted after this message was sent. Do not do it.");
+      assert.include(told[4], "It was completed before, and the user wants it done again. Do it");
+      assert.include(told[5], "for another project, which this thread was in");
     });
     const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
       { name: "project-todos" },

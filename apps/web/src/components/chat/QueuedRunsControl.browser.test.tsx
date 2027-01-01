@@ -10,6 +10,7 @@ import {
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
@@ -21,6 +22,7 @@ import { page } from "vite-plus/test/browser";
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
   workflow: null as unknown,
+  todos: [] as ReadonlyArray<object>,
   command: vi.fn<() => Promise<unknown>>(),
 }));
 
@@ -47,7 +49,7 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
 vi.mock(import("../../state/query"), async (importOriginal) => ({
   ...(await importOriginal()),
   useEnvironmentQuery: (() => ({
-    data: { tasks: [{ id: "task:webhook", title: "PR dispatcher" }] },
+    data: { tasks: [{ id: "task:webhook", title: "PR dispatcher" }], todos: state.todos },
   })) as never,
 }));
 
@@ -346,13 +348,15 @@ it("shows model mentions in a queued message as chips", async () => {
     .not.toBeInTheDocument();
 });
 
-it("shows a task in a queued message as a chip", async () => {
+it("shows a task in a queued message as a chip, in the words it has now", async () => {
   setup();
-  const record = todoContextRecord({
+  const task = {
     id: TodoId.make("todo:one"),
     projectId: ProjectId.make("project:one"),
     text: "Fix the sidebar",
-  });
+  };
+  const record = todoContextRecord(task);
+  state.todos = [{ ...task, text: "Fix the header" }];
   const text = `First ${formatComposerContextReference(record)} then tell me`;
   state.workflow = {
     activeRun: { id: "run:active" },
@@ -362,12 +366,20 @@ it("shows a task in a queued message as a chip", async () => {
         run: { id: RunId.make("run:task"), userMessageId: "message:task" },
         text,
         attachments: [],
+        message: {
+          role: "user",
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: DateTime.makeUnsafe("2027-01-01T10:00:00.000Z"),
+          text,
+          context: { version: 1, records: [record] },
+        },
         stopBlocksPromotion: false,
       },
     ],
   };
   await using _screen = await renderQueue();
 
-  await expect.element(page.getByLabelText("Task, Fix the sidebar")).toBeVisible();
+  await expect.element(page.getByLabelText("Task, Fix the header")).toBeVisible();
   await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
 });

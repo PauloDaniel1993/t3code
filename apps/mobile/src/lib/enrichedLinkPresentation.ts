@@ -1,7 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import {
-  composerChipSizeSuffix,
+  composerChipDetail,
   contextChipIcon,
   contextChipPresentation,
   contextRecordFileName,
@@ -38,11 +38,11 @@ export function enrichedContextLinkPresentation(
     records && !record && reference.kind !== "secret"
       ? UNAVAILABLE_CONTEXT_CHIP_PRESENTATION
       : contextChipPresentation(reference.kind, record);
-  const size = composerChipSizeSuffix(record, resolve, locale);
+  const detail = composerChipDetail(record, resolve, locale);
   return {
     ...(presentation.accent ? { accent: presentation.accent } : {}),
     icon: contextChipIcon(presentation, contextRecordFileName(record)),
-    ...(record && size ? { label: `${record.label} · ${size}` } : {}),
+    ...(record && detail ? { label: `${record.label} · ${detail}` } : {}),
   };
 }
 

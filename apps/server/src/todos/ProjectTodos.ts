@@ -80,7 +80,7 @@ export class ProjectTodos extends Context.Service<
      * Puts the items of a message that a run's agent received at `at` in Doing, with that run. It
      * takes those of the thread's project that are in To do, with one of the `idle` threads, or
      * sent to be done again. One that was moved or finished since it was sent stays as it is, and
-     * so does one that waits in the queue of a thread that is not `idle`.
+     * so does an open one that waits in the queue of a thread that is not `idle`.
      */
     readonly take: (
       input: TodoClaim & { readonly runId: RunId; readonly at: DateTime.Utc },
@@ -131,7 +131,8 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   text: row.text,
   status: row.status,
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
-  ...(row.queuedIn === null ? {} : { queuedIn: row.queuedIn as ThreadId }),
+  // A message that waits with a finished item will leave it out, so it keeps it from nobody.
+  ...(row.queuedIn === null || row.status === "done" ? {} : { queuedIn: row.queuedIn as ThreadId }),
   createdAt: row.createdAt,
   ...(row.status === "done" ? { completedAt: row.statusAt } : {}),
 });
@@ -155,11 +156,12 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
 
 /**
  * A message with its tasks as they are when it reaches an agent, which may be long after it was
- * sent: with their words of now, and marked if one was finished or deleted meanwhile.
+ * sent: with their words of now, and marked if one is no longer to be done. Only a turn that is
+ * resumed can find its thread in another project: a thread with unfinished work does not move.
  */
 export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(function* <
   Message extends Pick<OrchestrationV2ConversationMessage, "context">,
->(todos: Option.Option<ProjectTodos["Service"]>, message: Message) {
+>(todos: Option.Option<ProjectTodos["Service"]>, message: Message, projectId?: ProjectId) {
   const { context } = message;
   if (Option.isNone(todos) || !context?.records.some(isTodoRecord)) {
     return message;
@@ -167,6 +169,9 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
   const { find } = todos.value;
   const current = (record: ComposerContextRecord): Effect.Effect<ComposerContextRecord> => {
     if (!isTodoRecord(record)) return Effect.succeed(record);
+    if (record.projectId !== (projectId ?? record.projectId)) {
+      return Effect.succeed<DeliveredTodoRecord>({ ...record, gone: "moved" });
+    }
     return find(record.projectId, record.todoId).pipe(
       Effect.map((todo): DeliveredTodoRecord => {
         if (todo === null) return { ...record, gone: "deleted" };
@@ -454,7 +459,7 @@ const make = Effect.gen(function* () {
           done_thread_id = NULL, done_run_id = NULL, status_at = ${at}
         WHERE ${claimed(input)} AND status_at <= ${at}
           AND (status <> 'doing' OR thread_id IN ${sql.in(input.idle ?? [])})
-          AND ${unqueued(input)}
+          AND (status = 'done' OR ${unqueued(input)})
         RETURNING ${columns}
       `,
     );

@@ -563,7 +563,9 @@ export function attachedContext(
         break;
       case "todo":
         // The words alone: whether it is still open, and whose it is, the list says on completing.
-        comments.push(`[${name}]\n${formatTodoContextWords(record)}`);
+        comments.push(
+          `[${name}]\n${formatTodoContextWords(record)}\nThese are its words as sent; the user may have changed it since.`,
+        );
         break;
     }
   }

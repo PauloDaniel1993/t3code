@@ -888,7 +888,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await using screen = await render(todos(true));
 
   const row = page.getByRole("button", { name: "Expand project tasks, 1 open" });
-  await expect.element(page.getByText("Fix the sidebar")).not.toBeVisible();
+  // Closed, it keeps no rows: each follows its threads.
+  await expect.element(page.getByText("Fix the sidebar")).not.toBeInTheDocument();
   // The row is the block's only toggle, so focus has somewhere to go when the last task leaves.
   expect(screen.container.querySelector("[data-project-todos] button[aria-expanded]")).toBe(
     row.element(),
