@@ -78,11 +78,25 @@ it("says of a task sent to several models what the busiest of its threads is at"
   };
   const at = (...shells: ReadonlyArray<object | null>) =>
     todoActivity(shared, (id) => (shells[[a, b, c].indexOf(id)] ?? null) as never, true);
-  expect(at(stopped, stopped, stopped)).toEqual({ threadId: a, state: "idle", kept: false });
-  expect(at(stopped, running, stopped)).toEqual({ threadId: b, state: "working", kept: true });
-  // One that waits for the user is named first, and the one at work still keeps the task.
-  expect(at(stopped, running, asks)).toEqual({ threadId: c, state: "input", kept: true });
-  expect(at({ ...stopped, remoteWorking: true })).toMatchObject({ threadId: a, state: "working" });
+  const threads = (...states: ReadonlyArray<string>) =>
+    states.map((state, index) => ({ threadId: [a, b, c][index], state }));
+  expect(at(stopped, stopped, stopped)).toEqual({
+    threads: threads("idle", "idle", "idle"),
+    state: "idle",
+    kept: false,
+  });
+  expect(at(stopped, running, stopped)).toEqual({
+    threads: threads("idle", "working", "idle"),
+    state: "working",
+    kept: true,
+  });
+  // One that waits for the user comes first, and the one at work still keeps the task.
+  expect(at(stopped, running, asks)).toEqual({
+    threads: threads("idle", "working", "input"),
+    state: "input",
+    kept: true,
+  });
+  expect(at({ ...stopped, remoteWorking: true })).toMatchObject({ state: "working" });
   expect(todoActivity({ ...shared, status: "done" }, () => null, true)).toBeNull();
   // It is refused to other threads while one of them is at work, and never to one of them.
   const target = { projectId: app, threadId: here, answeringQuestion: false };
@@ -129,6 +143,15 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   expect(sections.doing.rows).toEqual([doing]);
   // Completed tasks were not asked for, but their count and the next page are known.
   expect(sections.done).toEqual({ rows: [], count: 150, more: TODO_PAGE, held: new Set() });
+
+  // Fewer are asked for now, and the longer list is still the one that is here.
+  const finishedOnes = Array.from({ length: 9 }, (_, index) => task(`done-${index}`, "done"));
+  const fewer = { todos: finishedOnes, completedCount: 9 };
+  expect(todoSections(fewer, { ...shown, done: 5 }, [], []).done).toMatchObject({
+    rows: finishedOnes.slice(0, 5),
+    count: 9,
+    more: 4,
+  });
 
   // One whose thread waits for the user is on screen past its page, where it was.
   const stopped = Array.from({ length: 3 }, (_, index) =>

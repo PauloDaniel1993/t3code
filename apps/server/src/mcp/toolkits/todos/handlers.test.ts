@@ -339,6 +339,24 @@ it.layer(layerServices)("the to-do tools", (it) => {
         const finish = { todoId: both.id, revision: todoRevision("Both") };
         expect(yield* call("complete_todo", finish)).toMatchObject(ends);
       }
+      // Once it is listed with the to-do, it may finish it whatever its last message says of it.
+      yield* todos.update({ id: both.id, status: "todo" });
+      for (const [who, run] of [
+        [other, "run:both again"],
+        [threadId, current],
+      ] as const) {
+        yield* todos.take({
+          threadId: who,
+          projectId: own,
+          messageId: MessageId.make(run),
+          runId: RunId.make(run),
+          todos: [{ todoId: both.id, shared: "send" }],
+          at: yield* DateTime.now,
+        });
+      }
+      asked.messages = [];
+      const finish = { todoId: both.id, revision: todoRevision("Both") };
+      expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
     }),
   );
 });

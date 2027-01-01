@@ -68,6 +68,13 @@ export interface TodoClaim {
   readonly idle?: ReadonlyArray<ThreadId>;
 }
 
+/** Where a thread is now. */
+export interface ThreadPlace {
+  readonly projectId: ProjectId;
+  /** Archived, settled or continued on another machine: it does nothing here any more. */
+  readonly over: boolean;
+}
+
 export class ProjectTodos extends Context.Service<
   ProjectTodos,
   {
@@ -95,8 +102,8 @@ export class ProjectTodos extends Context.Service<
     /**
      * Puts the items of a message that a run's agent received at `at` in Doing, with that run: those
      * in To do, with `idle` threads only, or sent to be done again. It joins the threads that got
-     * one from the same send. One that was moved or finished since, or that this message's agent was
-     * told to leave out, stays as it is.
+     * one from the same send. One that was moved or finished since, that this message's agent was
+     * told to leave out, or that this run has given up, stays as it is.
      */
     readonly take: (
       input: TodoClaim & {
@@ -117,13 +124,14 @@ export class ProjectTodos extends Context.Service<
      */
     readonly undo: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
-     * Puts what a thread is doing back in To do, still with a link to it: its work so far is there.
-     * One that another thread of its send is doing too is that one's then. With `stays`, only items
-     * that are not of that project, and none of those keeps its link.
+     * Puts what a thread that is over is doing back in To do, still with a link to it: its work so
+     * far is there. One that another thread of its send is doing too is that one's then. A thread
+     * that is deleted, or in another project now, loses the items it was linked from there.
      */
-    readonly release: (threadId: ThreadId, stays?: ProjectId) => Effect.Effect<void, TodoError>;
-    /** What a deleted thread finished or gave back no longer links to it. */
-    readonly forget: (threadId: ThreadId) => Effect.Effect<void, TodoError>;
+    readonly release: (
+      threadId: ThreadId,
+      place: ThreadPlace | null,
+    ) => Effect.Effect<void, TodoError>;
     /** The threads that have an item in Doing. */
     readonly holders: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
   }
@@ -281,6 +289,9 @@ const make = Effect.gen(function* () {
   /** One of its other threads is such a one. */
   const amongOthers = (one: Statement.Fragment) =>
     sql`EXISTS (SELECT 1 FROM json_each(others) WHERE ${one})`;
+  /** This thread is one of those that are doing it. */
+  const heldBy = (threadId: ThreadId) =>
+    sql`(thread_id = ${threadId} OR ${amongOthers(sql`value ->> 'threadId' = ${threadId}`)})`;
   /** In Doing, and none of the threads that are doing it is at work. */
   const abandoned = (idle: ReadonlyArray<ThreadId> = []) => sql`(
     thread_id IN ${sql.in(idle)}
@@ -410,7 +421,7 @@ const make = Effect.gen(function* () {
   /** What an agent may complete: its project's items, except one only another thread is to do. */
   const allowed = (caller: TodoCaller) =>
     sql`project_id = ${caller.projectId}
-      AND (status <> 'doing' OR thread_id = ${caller.threadId} OR ${abandoned(caller.idle)}
+      AND (status <> 'doing' OR ${heldBy(caller.threadId)} OR ${abandoned(caller.idle)}
         OR shared = ${caller.shared ?? null})`;
   const unknownTo = (id: TodoId) =>
     `This project has no task with id ${id}. Call list_todos for its current list.`;
@@ -494,7 +505,7 @@ const make = Effect.gen(function* () {
           }
           return yield* sql`
             UPDATE project_todos SET
-              shared = CASE WHEN status = 'doing' AND thread_id = ${caller.threadId}
+              shared = CASE WHEN status = 'doing' AND ${heldBy(caller.threadId)}
                 THEN shared ELSE ${caller.shared ?? null} END,
               thread_id = ${caller.threadId}, run_id = ${caller.runId ?? null}, others = NULL,
               status_at = ${now}, status = 'done'
@@ -530,7 +541,8 @@ const make = Effect.gen(function* () {
       ({ todoId, shared }) => sql`WHEN todo_id = ${todoId} THEN ${shared ?? null}`,
     );
     const send = sql`CASE ${sql.join(" ", false, "WHEN 0 THEN NULL")(sends)} END`;
-    const told = sql`NOT EXISTS (SELECT 1 FROM json_each(left_out) WHERE value = ${input.messageId})`;
+    const free = sql`NOT EXISTS (
+      SELECT 1 FROM json_each(left_out) WHERE value IN (${input.messageId}, ${input.runId}))`;
     const me = sql`json_object('threadId', ${input.threadId}, 'runId', ${input.runId})`;
     yield* write(
       "Could not link the task to its thread.",
@@ -539,15 +551,14 @@ const make = Effect.gen(function* () {
         const joined = yield* sql`
           UPDATE project_todos SET others = json_insert(COALESCE(others, '[]'), '$[#]', ${me})
           WHERE ${claimed(input)} AND status = 'doing' AND shared = ${send}
-            AND thread_id <> ${input.threadId}
-            AND NOT ${amongOthers(sql`value ->> 'threadId' = ${input.threadId}`)}
+            AND ${free} AND NOT ${heldBy(input.threadId)}
           RETURNING ${columns}
         `;
         const taken = yield* sql`
           UPDATE project_todos SET
             status = 'doing', thread_id = ${input.threadId}, run_id = ${input.runId},
             status_at = ${at}, shared = ${send}, others = NULL
-          WHERE ${claimed(input)} AND status_at <= ${at} AND ${told}
+          WHERE ${claimed(input)} AND status_at <= ${at} AND ${free}
             AND (status <> 'doing' OR ${abandoned(input.idle)})
           RETURNING ${columns}
         `;
@@ -573,17 +584,22 @@ const make = Effect.gen(function* () {
 
   /**
    * Takes one thread, or one run, off the items it is doing: `held` finds those it has, and `joined`
-   * it among their other threads. The first of those has such an item then.
+   * it among their other threads. The first of those has such an item then. The run is noted, so
+   * its message, read again after a restart, does not bring it back.
    */
   const leave = Effect.fnUntraced(function* (held: Statement.Fragment, joined: Statement.Fragment) {
+    const noted = (run: Statement.Fragment) =>
+      sql`left_out = json_insert(COALESCE(left_out, '[]'), '$[#]', ${run})`;
     const left = yield* sql`
-      UPDATE project_todos SET others = NULLIF((SELECT json_group_array(json(value))
+      UPDATE project_todos SET
+        ${noted(sql`(SELECT value ->> 'runId' FROM json_each(others) WHERE ${joined})`)},
+        others = NULLIF((SELECT json_group_array(json(value))
         FROM json_each(others) WHERE NOT (${joined})), '[]')
       WHERE others IS NOT NULL AND ${amongOthers(joined)}
       RETURNING ${columns}
     `;
     const passedOn = yield* sql`
-      UPDATE project_todos SET thread_id = others ->> '$[0].threadId',
+      UPDATE project_todos SET ${noted(sql`run_id`)}, thread_id = others ->> '$[0].threadId',
         run_id = others ->> '$[0].runId', others = NULLIF(json_remove(others, '$[0]'), '[]')
       WHERE others IS NOT NULL AND ${held}
       RETURNING ${columns}
@@ -610,15 +626,17 @@ const make = Effect.gen(function* () {
   );
 
   const release: ProjectTodos["Service"]["release"] = Effect.fn("ProjectTodos.release")(
-    function* (threadId, stays) {
+    function* (threadId, place) {
       const now = yield* nowIso;
-      const left = sql`project_id IS NOT ${stays ?? null}`;
-      const linked = sql`thread_id = ${threadId} AND ${left}`;
+      const all = sql`(1 = 1)`;
+      const foreign = place === null ? all : sql`project_id <> ${place.projectId}`;
+      const left = place?.over ? all : foreign;
+      const linked = sql`thread_id = ${threadId}`;
       const joined = sql`value ->> 'threadId' = ${threadId} AND ${left}`;
       // Asked at each change of any thread, nearly all of which hold nothing: those only read.
       const holds = yield* sql`
         SELECT 1 FROM project_todos
-        WHERE ${linked} AND ${stays === undefined ? sql`status = 'doing'` : sql`(1 = 1)`}
+        WHERE ${linked} AND (${foreign} OR (status = 'doing' AND ${left}))
         UNION ALL SELECT 1 FROM project_todos WHERE others IS NOT NULL AND ${amongOthers(joined)}
         LIMIT 1
       `.pipe(
@@ -628,31 +646,17 @@ const make = Effect.gen(function* () {
       yield* write(
         "Could not release the thread's tasks.",
         Effect.gen(function* () {
-          const passedOn = yield* leave(linked, joined);
+          const passedOn = yield* leave(sql`${linked} AND ${left}`, joined);
           const released = yield* sql`
-            UPDATE project_todos SET ${reopened(now)} WHERE status = 'doing' AND ${linked}
+            UPDATE project_todos SET ${reopened(now)} WHERE status = 'doing' AND ${linked} AND ${left}
             RETURNING ${columns}
           `;
-          const unlinked =
-            stays === undefined
-              ? []
-              : yield* sql`
-                  UPDATE project_todos SET thread_id = NULL WHERE ${linked} RETURNING ${columns}
-                `;
+          const unlinked = yield* sql`
+            UPDATE project_todos SET thread_id = NULL WHERE ${linked} AND ${foreign}
+            RETURNING ${columns}
+          `;
           return [...passedOn, ...released, ...unlinked];
         }).pipe(sql.withTransaction),
-      );
-    },
-  );
-
-  const forget: ProjectTodos["Service"]["forget"] = Effect.fn("ProjectTodos.forget")(
-    function* (threadId) {
-      yield* write(
-        "Could not unlink the thread's tasks.",
-        sql`
-          UPDATE project_todos SET thread_id = NULL
-          WHERE thread_id = ${threadId} AND status <> 'doing' RETURNING ${columns}
-        `,
       );
     },
   );
@@ -676,7 +680,6 @@ const make = Effect.gen(function* () {
     take,
     undo,
     release,
-    forget,
     leaveOut,
     holders,
   });

@@ -27,10 +27,16 @@ export type TodoRefusal = "other-project" | "other-thread" | "question";
 export const keepsTodos = (shell: Pick<EnvironmentThreadShell, "source"> | null, live: boolean) =>
   shell === null ? !live : holdsTodos(shell.source);
 
+export type TodoThreadState = "approval" | "input" | "action" | "working" | "idle";
+
 export interface TodoActivity {
-  /** The thread to name: one that waits for the user, or else one that is at work. */
-  readonly threadId: ThreadId;
-  readonly state: "approval" | "input" | "action" | "working" | "idle";
+  /** What each thread that is doing the task is at. */
+  readonly threads: ReadonlyArray<{
+    readonly threadId: ThreadId;
+    readonly state: TodoThreadState;
+  }>;
+  /** For them all: that one waits for the user, or else that one is at work. */
+  readonly state: TodoThreadState;
   /** One of them keeps the task from other threads. */
   readonly kept: boolean;
 }
@@ -44,19 +50,25 @@ export function todoActivity(
   shellOf: (threadId: ThreadId) => EnvironmentThreadShell | null,
   live: boolean,
 ): TodoActivity | null {
-  const all = todoThreads(todo).map((threadId): TodoActivity => {
+  const all = todoThreads(todo).map((threadId) => {
     const shell = shellOf(threadId);
     const kept = keepsTodos(shell, live);
     const request = shell === null ? null : resolveThreadRequest(shell);
-    if (request !== null && request !== "request") return { threadId, state: request, kept };
     // An agent of its own may be at work on another machine.
-    return { threadId, state: kept || shell?.remoteWorking === true ? "working" : "idle", kept };
+    const atWork = kept || shell?.remoteWorking === true;
+    const state: TodoThreadState =
+      request !== null && request !== "request" ? request : atWork ? "working" : "idle";
+    return { threadId, state, kept };
   });
-  const named =
-    all.find(({ state }) => state !== "working" && state !== "idle") ??
-    all.find(({ state }) => state === "working") ??
-    all[0];
-  return named === undefined ? null : { ...named, kept: all.some(({ kept }) => kept) };
+  if (all.length === 0) return null;
+  const states = all.map(({ state }) => state);
+  return {
+    threads: all.map(({ threadId, state }) => ({ threadId, state })),
+    state:
+      states.find((state) => state !== "working" && state !== "idle") ??
+      (states.includes("working") ? "working" : "idle"),
+    kept: all.some(({ kept }) => kept),
+  };
 }
 
 /**
@@ -156,13 +168,7 @@ export function todoSections(
     todos.filter((todo) => (opened.get(todo.id) ?? todo.status) === status);
   // What each section shows with no edit open: a row missing from it is there for its edit only.
   const settled = editing.length === 0 ? null : todoSections(list, shown, [], waiting);
-  const held = (status: TodoStatus, rows: ReadonlyArray<Todo>) =>
-    new Set(
-      settled === null
-        ? []
-        : rows.flatMap(({ id }) => (settled[status].rows.some((row) => row.id === id) ? [] : [id])),
-    );
-  const open = (status: "todo" | "doing"): TodoSection => {
+  const section = (status: TodoStatus): TodoSection => {
     const all = inSection(status);
     // The page is the list's own; a row kept for its edit is added to it, not counted in it.
     const rows = all.filter((todo, index) =>
@@ -170,28 +176,16 @@ export function todoSections(
         ? index < shown[status] || (status === "doing" && waiting.includes(todo.id))
         : opened.has(todo.id) || settled[status].rows.some((row) => row.id === todo.id),
     );
-    return {
-      rows,
-      count: settled?.[status].count ?? all.length,
-      more: settled?.[status].more ?? Math.min(TODO_PAGE, all.length - rows.length),
-      held: held(status, rows),
-    };
+    if (settled !== null) {
+      const page = new Set(settled[status].rows.map((row) => row.id));
+      const held = rows.flatMap(({ id }) => (page.has(id) ? [] : [id]));
+      return { ...settled[status], rows, held: new Set(held) };
+    }
+    // Only the latest completed ones are sent, and none while their section is closed.
+    const count = status === "done" ? Math.max(list.completedCount, all.length) : all.length;
+    const left = status === "done" ? TODO_COMPLETED_LIMIT_MAX - shown.done : count;
+    const more = Math.max(0, Math.min(TODO_PAGE, count - rows.length, left));
+    return { rows, count, more, held: new Set() };
   };
-  const done = inSection("done");
-  const completed = list.completedCount;
-  return {
-    todo: open("todo"),
-    doing: open("doing"),
-    done: {
-      rows: done,
-      count: settled?.done.count ?? Math.max(completed, done.length),
-      more:
-        settled?.done.more ??
-        Math.max(
-          0,
-          Math.min(TODO_PAGE, completed - done.length, TODO_COMPLETED_LIMIT_MAX - shown.done),
-        ),
-      held: held("done", done),
-    },
-  };
+  return { todo: section("todo"), doing: section("doing"), done: section("done") };
 }

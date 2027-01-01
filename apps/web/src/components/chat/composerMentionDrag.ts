@@ -20,6 +20,7 @@ const TodoDragPayload = Schema.fromJsonString(
     text: Todo.fields.text,
     status: Todo.fields.status,
     threadId: Todo.fields.threadId,
+    otherThreadIds: Todo.fields.otherThreadIds,
     completedAt: Todo.fields.completedAt,
   }),
 );

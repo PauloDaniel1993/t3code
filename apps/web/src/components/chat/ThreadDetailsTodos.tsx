@@ -263,6 +263,8 @@ function TodoThreadLink(props: {
   current: boolean;
   /** Unset when it is not at the task, but finished it or gave it back. */
   state: TodoActivity["state"] | undefined;
+  /** One of several models that are doing the task: named by its model, as they share their title. */
+  several: boolean;
 }) {
   const gt = useGT();
   const { environmentId, threadId, state } = props;
@@ -312,11 +314,19 @@ function TodoThreadLink(props: {
   const providerName = provider ? resolveProviderInstanceDisplayName(provider) : null;
   const known = provider?.models.find((candidate) => candidate.slug === model);
   const modelName = known ? getTriggerDisplayModelName(known, provider?.driver) : model;
-  // The threads of one send to several models share their title: the model tells them apart, also
-  // when both are of one provider.
   const agent = [providerName, modelName].filter(Boolean).join(" · ");
+  const name = title || gt`Another thread`;
+  const byModel = props.several && modelName !== null;
+  const label = byModel ? (
+    <>
+      <span className="block opacity-70">{agent}</span>
+      {name}
+    </>
+  ) : (
+    agent
+  );
   return (
-    <SharedTooltipTrigger render={link} side="bottom" label={agent} disabled={agent === ""}>
+    <SharedTooltipTrigger render={link} side="bottom" label={label} disabled={agent === ""}>
       {provider && providerName ? (
         <ProviderInstanceIcon
           driverKind={provider.driver}
@@ -329,8 +339,13 @@ function TodoThreadLink(props: {
         icon
       )}
       {agent === "" ? null : <span className="sr-only">{agent}, </span>}
-      <span className="min-w-0 truncate" dir={title ? textDirection(title) : undefined}>
-        {title || gt`Another thread`}
+      {byModel ? <span className="sr-only">{name}</span> : null}
+      <span
+        aria-hidden={byModel}
+        className="min-w-0 truncate"
+        dir={title && !byModel ? textDirection(title) : undefined}
+      >
+        {byModel ? modelName : name}
       </span>
       {note}
     </SharedTooltipTrigger>
@@ -449,7 +464,8 @@ function TodoRow(props: {
 }) {
   const gt = useGT();
   const { todo, activity, commands, editingFrom } = props;
-  const threadId = activity?.threadId ?? todo.threadId;
+  const threads: ReadonlyArray<{ threadId: ThreadId; state?: TodoActivity["state"] }> =
+    activity?.threads ?? (todo.threadId === undefined ? [] : [{ threadId: todo.threadId }]);
   const textId = useId();
   const menuLabelId = useId();
   const rowRef = useRef<HTMLLIElement>(null);
@@ -597,14 +613,20 @@ function TodoRow(props: {
             </InlineButton>
           </div>
         ) : null}
-        {threadId === undefined ? null : (
-          <TodoThreadLink
-            environmentId={props.environmentId}
-            threadId={threadId}
-            listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
-            current={threadId === props.threadId}
-            state={activity?.state}
-          />
+        {threads.length === 0 ? null : (
+          <div className="flex flex-wrap gap-x-2.5">
+            {threads.map(({ threadId, state }) => (
+              <TodoThreadLink
+                key={threadId}
+                environmentId={props.environmentId}
+                threadId={threadId}
+                listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
+                current={threadId === props.threadId}
+                state={state}
+                several={threads.length > 1}
+              />
+            ))}
+          </div>
         )}
       </div>
       <div className="-ms-1 flex h-5 shrink-0 items-center opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">

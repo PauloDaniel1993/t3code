@@ -128,7 +128,7 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         const todos = yield* ProjectTodos.ProjectTodos;
         const todo = yield* todos.find(caller.projectId, todoId).pipe(Effect.mapError(toFailure));
         const holders = todoThreads(todo);
-        const own = holders[0] === caller.threadId;
+        const own = holders.includes(caller.threadId);
         const idle = own
           ? []
           : yield* Effect.filter(holders, (holder) =>

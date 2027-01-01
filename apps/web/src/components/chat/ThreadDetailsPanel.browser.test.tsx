@@ -1189,16 +1189,19 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   expect(mark()).not.toBe(working);
   // The section says how many have stopped, also while it is closed.
   await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
-  // Another of the models it was sent to is at work with it still: the row names that one's thread.
+  // Another of the models it was sent to is at work with it still: each has its own link and state.
   appAtomRegistry.set(held, { ...doing, otherThreadIds: [secondModel] });
-  await expect
-    .element(page.getByRole("link", { name: "Codex · GPT-5.5, Fix the build, again" }))
-    .toBeVisible();
-  await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
+  const second = (note = "") =>
+    page.getByRole("link", { name: `Codex · GPT-5.5, Fix the build, again${note}`, exact: true });
+  await expect.element(second()).toBeVisible();
+  // They share their title, so this one is shown by its model.
+  await expect.element(page.getByText("GPT-5.5", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("In this thread· Idle")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Doing 1" })).toBeVisible();
   expect(mark()).toBe(working);
   // Until that one has stopped as well.
   appAtomRegistry.set(secondRuns, false);
-  await expect.element(page.getByText("In this thread· Idle")).toBeVisible();
+  await expect.element(second(" · Idle")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
   appAtomRegistry.set(held, doing);
   // From another thread the link names the model: threads of one send share their title.

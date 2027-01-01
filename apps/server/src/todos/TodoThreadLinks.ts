@@ -56,8 +56,8 @@ const follows = (event: FollowedEvent): boolean => {
 
 /** What the follower asks about threads. */
 export interface Threads<E> {
-  /** Null for a thread that is gone, archived, settled or continued on another machine. */
-  readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
+  /** Null for a thread that is gone. */
+  readonly placeOf: (threadId: ThreadId) => Effect.Effect<ProjectTodos.ThreadPlace | null, E>;
   /** Whether the others have to leave it the items it is doing. */
   readonly keeps: (threadId: ThreadId) => Effect.Effect<boolean, E>;
   /** The message that this run, started by Resume, sends again. */
@@ -92,7 +92,7 @@ const claim = Effect.fnUntraced(function* <E>(
 /** Gives back what a thread was doing if it is gone, or what is not of the project it is in now. */
 const settle = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: ThreadId) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  yield* todos.release(threadId, (yield* threads.projectOf(threadId)) ?? undefined);
+  yield* todos.release(threadId, yield* threads.placeOf(threadId));
 });
 
 /**
@@ -112,8 +112,8 @@ export const handle = Effect.fnUntraced(
       case "turn-item.updated": {
         const { payload: item } = event;
         if (item.type !== "user_message" || item.status !== "completed" || !item.runId) return;
-        const projectId = yield* threads.projectOf(item.threadId);
-        if (projectId === null) return;
+        const place = yield* threads.placeOf(item.threadId);
+        if (place === null || place.over) return;
         const message =
           item.text === ""
             ? yield* threads.resent(item.threadId, item.runId)
@@ -122,7 +122,7 @@ export const handle = Effect.fnUntraced(
         // Only a record the text links reaches the agent.
         const sent = sentTodoContexts(message.text, message.context?.records ?? []);
         if (sent.length === 0) return;
-        const claimed = yield* claim(threads, item.threadId, projectId, sent);
+        const claimed = yield* claim(threads, item.threadId, place.projectId, sent);
         // The item may be written again later; when its agent received it does not change.
         const at = item.completedAt ?? event.occurredAt;
         return yield* todos.take({ ...claimed, messageId: message.id, runId: item.runId, at });
@@ -130,12 +130,10 @@ export const handle = Effect.fnUntraced(
       case "run.updated":
         if (event.payload.status !== "rolled_back") return;
         return yield* todos.undo(event.payload.id, event.occurredAt);
-      case "thread.deleted":
-        yield* settle(threads, event.threadId);
-        return yield* todos.forget(event.threadId);
       // Its agent can no longer complete what it was doing in the project it left, or anything once
       // the thread continues on another machine and only reads here. One that is settled is over:
       // what it left undone is to do again.
+      case "thread.deleted":
       case "thread.archived":
       case "thread.settled":
       case "thread.metadata-updated":
@@ -173,20 +171,20 @@ export const layer = Layer.effectDiscard(
     const engine = yield* Orchestrator.OrchestratorV2;
     const events = yield* OrchestrationEventStore.OrchestrationEventStore;
     const threads: Threads<Orchestrator.OrchestratorV2Error> = {
-      projectOf: (threadId) =>
-        engine
-          .getThreadShell(threadId)
-          .pipe(
-            Effect.map((thread) =>
-              thread === null ||
-              thread.archivedAt !== null ||
-              thread.deletedAt !== null ||
-              thread.settledOverride === "settled" ||
-              thread.handoff?.state === "departed"
-                ? null
-                : thread.projectId,
-            ),
+      placeOf: (threadId) =>
+        engine.getThreadShell(threadId).pipe(
+          Effect.map((thread) =>
+            thread === null || thread.deletedAt !== null
+              ? null
+              : {
+                  projectId: thread.projectId,
+                  over:
+                    thread.archivedAt !== null ||
+                    thread.settledOverride === "settled" ||
+                    thread.handoff?.state === "departed",
+                },
           ),
+        ),
       keeps: (threadId) => engine.getThreadShell(threadId).pipe(Effect.map(holdsTodos)),
       resent: Effect.fnUntraced(function* (threadId, runId) {
         const { runs, ...rest } = yield* engine.getThreadRecords(threadId, [

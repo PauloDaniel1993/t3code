@@ -52,7 +52,7 @@ const makeHost = (insertResult = true) => {
           threadId: ThreadId.make("thread-a"),
           answeringQuestion: false,
         },
-        () => true,
+        (threadId) => threadId !== "stopped",
       );
       if (refusal) return refusal;
       log.push(`todo:${todo.id}:${todo.text}`);
@@ -79,7 +79,10 @@ describe("makeComposerMentionDragHandlers", () => {
 
 it("inserts a dropped to-do as its own item, unless another project or thread has it", () => {
   const { host, log } = makeHost();
-  const drop = (projectId: string, held?: { status: "doing"; threadId: ThreadId }) => {
+  const drop = (
+    projectId: string,
+    held?: { status: "doing"; threadId: ThreadId; otherThreadIds?: ReadonlyArray<ThreadId> },
+  ) => {
     const { event, calls } = makeDragEvent({
       format: COMPOSER_TODO_DRAG_TYPE,
       mention: encodeTodoDragPayload({
@@ -98,11 +101,23 @@ it("inserts a dropped to-do as its own item, unless another project or thread ha
   // Its own thread may send it again; another thread has to wait until it is given back.
   drop("project-app", { status: "doing", threadId: ThreadId.make("thread-a") });
   drop("project-app", { status: "doing", threadId: ThreadId.make("thread-b") });
+  // So may each of several models it was sent to, and one that works keeps it from the rest.
+  for (const [first, second] of [
+    ["thread-b", "thread-a"],
+    ["stopped", "thread-b"],
+  ] as const) {
+    const otherThreadIds = [ThreadId.make(second)];
+    drop("project-app", { status: "doing", threadId: ThreadId.make(first), otherThreadIds });
+  }
   expect(log).toEqual([
     "active:false",
     "todo:todo:1:Fix the sidebar",
     "active:false",
     "other-project",
+    "active:false",
+    "todo:todo:1:Fix the sidebar",
+    "active:false",
+    "other-thread",
     "active:false",
     "todo:todo:1:Fix the sidebar",
     "active:false",
