@@ -109,6 +109,7 @@ const Row = Schema.Struct({
   text: Schema.String,
   status: Todo.fields.status,
   threadId: Schema.NullOr(Schema.String),
+  threadTitle: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   statusAt: Schema.String,
 });
@@ -122,6 +123,7 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   text: row.text,
   status: row.status,
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
+  ...(row.threadTitle === null ? {} : { threadTitle: row.threadTitle }),
   createdAt: row.createdAt,
   ...(row.status === "done" ? { completedAt: row.statusAt } : {}),
 });
@@ -149,7 +151,9 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
  * be read goes as it was sent, but never without knowing which project the thread is in.
  */
 export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(function* <
-  Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId">,
+  // A steer's item has no time it was sent at. Only a message to several models, never one, needs it.
+  Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId"> &
+    Partial<Pick<OrchestrationV2ConversationMessage, "createdAt">>,
 >(
   todos: Option.Option<ProjectTodos["Service"]>,
   threads: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getThreadShell">,
@@ -161,16 +165,18 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
   }
   const { find } = todos.value;
   const { thread } = yield* threads.getThreadRecords(threadId, []);
+  const sentAt = message.createdAt && DateTime.formatIso(message.createdAt);
   const current = Effect.fnUntraced(function* (record: TodoContextRecord) {
+    // Before any read, which could fail. The words it has by now are not for this thread's agent.
+    if (record.projectId !== thread.projectId) return { ...record, gone: "moved" as const };
     const todo = yield* find(record.projectId, record.todoId);
     const other = todo?.threadId === threadId ? undefined : todo?.threadId;
     const holder =
       other === undefined
         ? null
         : yield* threads.getThreadShell(other).pipe(Effect.orElseSucceed(() => null));
-    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder));
-    // The words another project's task has by now are not for this thread's agent.
-    const { label, text } = todo === null || gone === "moved" ? record : todoContextRecord(todo);
+    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder), sentAt);
+    const { label, text } = todo === null ? record : todoContextRecord(todo);
     return { ...record, label, text, ...(gone === null ? {} : { gone }) };
   });
   const records = yield* Effect.forEach(
@@ -203,7 +209,9 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const changes = yield* PubSub.unbounded<ProjectId>();
   const columns = sql`todo_id AS "id", project_id AS "projectId", text, status,
-    thread_id AS "threadId", created_at AS "createdAt", status_at AS "statusAt"`;
+    thread_id AS "threadId", created_at AS "createdAt", status_at AS "statusAt",
+    (SELECT title FROM orchestration_v2_projection_threads AS thread
+      WHERE thread.thread_id = project_todos.thread_id AND deleted_at IS NULL) AS "threadTitle"`;
 
   const list = Effect.fn("ProjectTodos.list")(function* (input: TodoListInput) {
     const { projectId } = input;

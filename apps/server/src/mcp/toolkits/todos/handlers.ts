@@ -68,7 +68,7 @@ const linkedCallers = { refused: "change this project's to-dos" } as const;
  * The words of one list are held to about 6,000 tokens of its caller's context: past that, the
  * longest texts are cut to one length, which is what the shorter ones leave of it. The marker is
  * part of that length, so a cut text is always shorter than it was and stays a valid task text.
- * A row's id, state and dates add about 50 tokens.
+ * A row's id, state, dates and thread add about 60 tokens.
  */
 const LIST_TEXT_BUDGET = 24_000;
 const CUT = "… [cut; list_todos with this todoId returns it in full]";
@@ -92,11 +92,14 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
       const { projectId } = yield* readCaller;
       const todos = yield* ProjectTodos.ProjectTodos;
       const list = yield* todos
-        .list(includeCompleted && !todoId ? { projectId } : { projectId, completedLimit: 0 })
+        .list({
+          projectId,
+          ...(todoId === undefined ? {} : { todoIds: [todoId] }),
+          ...(includeCompleted ? {} : { completedLimit: 0 }),
+        })
         .pipe(Effect.mapError(toFailure));
       if (todoId !== undefined) {
-        const todo = yield* todos.find(projectId, todoId).pipe(Effect.mapError(toFailure));
-        if (todo !== null) return { ...list, todos: [inFull(todo)] };
+        if (list.todos.length > 0) return { ...list, todos: list.todos.map(inFull) };
         return yield* invalid(`This project has no to-do with the id ${todoId}.`);
       }
       const at = cutLength(list.todos.map((todo) => todo.text.length));

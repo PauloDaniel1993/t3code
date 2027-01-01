@@ -1156,12 +1156,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       openPrLink(event, url);
     },
   };
+  const draftTodos = useDraftTodoRefresh(environmentId, activeProjectId, composerDraftTarget);
   const composerContextRecords = composerContextRecordsFromDraft({
     terminalContexts: composerTerminalContexts,
     reviewComments: composerReviewComments,
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
+    todos: {
+      environmentId,
+      thread: { id: activeThreadId, projectId: activeProjectId },
+      list: draftTodos,
+      shared: multipleModelSelections === null ? undefined : true,
+    },
     images: composerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
@@ -1972,7 +1979,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     removedQueuedAttachments: activeRemovedEditingQueuedAttachments,
     onRestoreQueuedAttachment: onRestoreEditingQueuedAttachment,
   });
-  useDraftTodoRefresh(environmentId, activeProjectId, composerDraftTarget);
 
   const answeringPendingQuestion = activePendingProgress !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shared prompt ref in step with the committed draft prompt for imperative handlers

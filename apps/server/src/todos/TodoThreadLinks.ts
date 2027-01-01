@@ -107,6 +107,7 @@ export const handle = Effect.fnUntraced(
         const message = item.text === "" ? yield* threads.resent(item.threadId, item.runId) : item;
         // Only a record the text links reaches the agent.
         const sent = sentTodoContexts(message?.text ?? "", message?.context?.records ?? []);
+        if (sent.length === 0) return;
         const claimed = yield* claim(threads, item.threadId, projectId, sent);
         // The item may be written again later; when its agent received it does not change.
         const at = item.completedAt ?? event.occurredAt;

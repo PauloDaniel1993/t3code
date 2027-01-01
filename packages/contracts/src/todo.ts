@@ -46,6 +46,8 @@ export const Todo = Schema.Struct({
   status: TodoStatus,
   /** The thread that is doing it or did it. */
   threadId: Schema.optional(ThreadId),
+  /** That thread's title, unless it was deleted: a client may not have loaded the thread. */
+  threadTitle: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
   completedAt: Schema.optional(IsoDateTime),
 });

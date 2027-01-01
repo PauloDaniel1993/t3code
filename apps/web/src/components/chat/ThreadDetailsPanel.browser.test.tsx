@@ -291,7 +291,6 @@ import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 import { makeComposerMentionDragHandlers } from "./composerMentionDrag";
-import { orchestrationEnvironment } from "~/state/orchestration";
 import { ThreadDetailsTodos } from "./ThreadDetailsTodos";
 import { useDraftTodoRefresh } from "./useDraftTodoRefresh";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
@@ -1065,10 +1064,10 @@ it("drags a task onto the composer", async () => {
 it("says when the thread that holds a Doing task stopped, and lets another take it", async () => {
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
-  const asking = Atom.make(false);
+  const asking = Atom.make<object>({});
   const listed = Atom.make(true);
   const doing = { status: "doing", threadId: threadRef.threadId } as const;
-  const held = Atom.make<Pick<Todo, "status" | "threadId">>(doing);
+  const held = Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle">>(doing);
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
     Atom.make((get) =>
       get(listed)
@@ -1076,16 +1075,12 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
             title: "Fix the build",
             modelSelection: { instanceId: "codex", model: "gpt-5.5" },
             runtime: null,
-            hasPendingUserInput: get(asking),
+            ...get(asking),
             source: get(running) ? { activityRunStatus: "running" } : { status: "completed" },
           }
         : null,
     ) as never,
   );
-  const titles = Atom.make<AsyncResult.AsyncResult<Record<string, string>>>(AsyncResult.initial());
-  using _titles = vi
-    .spyOn(orchestrationEnvironment, "threadTitles")
-    .mockReturnValue(titles as never);
   const threadList = Atom.make("live");
   using _list = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(threadList as never);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockReturnValue(
@@ -1131,18 +1126,27 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await expect
     .element(page.getByRole("checkbox", { name: "Fix the sidebar" }))
     .toBePartiallyChecked();
-  await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
+  await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
   const mark = () =>
     getComputedStyle(page.getByRole("checkbox", { name: "Fix the sidebar" }).element()).color;
   const working = mark();
   // It waits for the user, as the sidebar says of it too.
-  appAtomRegistry.set(asking, true);
-  await expect.element(page.getByText("· Input")).toBeVisible();
-  appAtomRegistry.set(asking, false);
+  const loggingIn = { pendingBackgroundTasks: [{ needsUserAction: true }] };
+  for (const [request, words] of [
+    [{ hasPendingApprovals: true }, "· Approval"],
+    [{ hasPendingUserInput: true }, "· Input"],
+    [{ hasPendingUserInput: true, ...loggingIn }, "· Needs you"],
+  ] as const) {
+    appAtomRegistry.set(asking, request);
+    await expect.element(page.getByText(words)).toBeVisible();
+  }
+  appAtomRegistry.set(asking, {});
   // The turn ended or was stopped without completing the task: it is still this thread's.
   appAtomRegistry.set(running, false);
   await expect.element(page.getByText("· Idle")).toBeVisible();
   expect(mark()).not.toBe(working);
+  // The section says how many have stopped, also while it is closed.
+  await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
   // From another thread the link names the model: threads of one send share their title.
   await screen.rerender(listIn(ThreadId.make("other")));
   await expect.element(page.getByText("Codex · GPT-5.5")).toBeInTheDocument();
@@ -1150,28 +1154,25 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   // One that settled long ago is not in the list of threads, which says so only once it is live.
   appAtomRegistry.set(listed, false);
   const keeps = () => threadKeepsTodos(threadRef.environmentId)(threadRef.threadId);
-  // Its row still opens it, by the title its server has for it, or without one until that is here.
+  // Its row still opens it, by the title its server sends with the task.
   const link = (name: string) => page.getByRole("link", { name });
-  await expect.element(link("Another thread · Idle")).toBeVisible();
-  appAtomRegistry.set(titles, AsyncResult.success({ [threadRef.threadId]: "Fix the old build" }));
+  const old = { threadTitle: "Fix the old build" };
+  appAtomRegistry.set(held, { ...doing, ...old });
   await expect.element(link("Fix the old build · Idle")).toBeVisible();
   // One that finished the task is named too, unless it was deleted.
-  appAtomRegistry.set(held, { ...doing, status: "done" });
+  appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
   await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();
   // An earlier test may have left it open.
   const closed = page.getByRole("button", { name: /^Complete/, expanded: false });
   if (closed.query() !== null) await closed.click();
   await expect.element(link("Fix the old build")).toBeVisible();
-  // Its line is there before the title is, so the list does not grow under the pointer.
-  appAtomRegistry.set(titles, AsyncResult.initial(true));
-  await expect.element(link("Another thread")).toBeVisible();
-  appAtomRegistry.set(titles, AsyncResult.success({}));
-  await expect.element(page.getByText("Fix the sidebar")).toBeVisible();
+  appAtomRegistry.set(held, { ...doing, status: "done" });
   await expect.element(page.getByRole("link")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Fix the sidebar")).toBeVisible();
   appAtomRegistry.set(held, doing);
   expect(keeps()).toBe(false);
   appAtomRegistry.set(threadList, "synchronizing");
-  await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
+  await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
   expect(keeps()).toBe(true);
   appAtomRegistry.set(threadList, "live");
   appAtomRegistry.set(listed, true);

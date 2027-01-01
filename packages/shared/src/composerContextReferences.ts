@@ -511,20 +511,24 @@ export const holdsTodos = (
   );
 
 /**
- * Why a message that waits in `thread` will leave a task out, from the task as it is now.
- * `keeps` tells whether another thread keeps it. The client that shows the message and the server
- * that delivers it both ask here, so what is shown is what happens.
+ * Why a message to `thread` will leave a task out, from the task as it is now. `keeps` tells
+ * whether another thread keeps it. The client that shows the message and the server that delivers
+ * it both ask here, so what is shown is what happens. `sentAt` is missing for a draft.
  */
 export function goneTodo(
   record: Pick<TodoContextRecord, "projectId" | "completedAt" | "shared">,
   todo: Pick<Todo, "status" | "threadId" | "completedAt"> | null,
-  thread: { readonly id: ThreadId; readonly projectId: ProjectId | undefined },
+  thread: { readonly id: ThreadId | null; readonly projectId: ProjectId | null | undefined },
   keeps: (threadId: ThreadId) => boolean,
+  sentAt?: string,
 ): GoneTodo | null {
   if (record.projectId !== (thread.projectId ?? record.projectId)) return "moved";
   if (todo === null) return "deleted";
+  if (todo.status === "done" && todo.completedAt !== record.completedAt) {
+    // After it was sent to several models, it was one of them that finished it.
+    return record.shared && sentAt && (todo.completedAt ?? "") > sentAt ? null : "finished";
+  }
   if (record.shared) return null;
-  if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
   const holder = todo.status === "doing" ? todo.threadId : undefined;
   return holder !== undefined && holder !== thread.id && keeps(holder) ? "taken" : null;
 }

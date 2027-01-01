@@ -248,7 +248,9 @@ describe("provider projection", () => {
       record: Partial<Parameters<typeof goneTodo>[0]> = {},
       atWork = true,
       projectId?: ProjectId,
-    ) => goneTodo({ projectId: app, ...record }, todo, { id: own, projectId }, () => atWork);
+      sentAt?: string,
+    ) =>
+      goneTodo({ projectId: app, ...record }, todo, { id: own, projectId }, () => atWork, sentAt);
     expect(gone({ status: "todo" })).toBeNull();
     expect(gone(null)).toBe("deleted");
     expect(gone({ status: "done", completedAt: at })).toBe("finished");
@@ -259,10 +261,14 @@ describe("provider projection", () => {
     // Nor any once the thread is in another project.
     expect(gone({ status: "todo" }, {}, true, app)).toBeNull();
     expect(gone({ status: "todo" }, {}, true, game)).toBe("moved");
-    // Each of several models does it, also beside or after the others. None does a deleted one.
+    // Each of several models does it, also beside or after the others. None does a deleted one, or
+    // one that was finished before they were sent it.
     const shared = { shared: true } as const;
     expect(gone({ status: "doing", threadId: other }, shared)).toBeNull();
-    expect(gone({ status: "done", completedAt: at }, shared)).toBeNull();
+    const done = { status: "done", completedAt: at } as const;
+    expect(gone(done, shared, true, app, "2027-01-01T09:00:00.000Z")).toBeNull();
+    expect(gone(done, shared, true, app, "2027-01-01T11:00:00.000Z")).toBe("finished");
+    expect(gone(done, shared)).toBe("finished");
     expect(gone(null, shared)).toBe("deleted");
   });
 

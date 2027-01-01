@@ -9,8 +9,8 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 
 /**
- * Keeps the draft's task chips to their tasks' words, whether or not the task list is on screen.
- * Only the draft's own tasks are followed, and only while it holds one.
+ * The draft's own tasks as they are now, followed only while it holds one. Keeps its chips to
+ * their tasks' words, whether or not the task list is on screen.
  */
 export function useDraftTodoRefresh(
   environmentId: EnvironmentId,
@@ -46,4 +46,5 @@ export function useDraftTodoRefresh(
     // Adding a task the draft already holds changes nothing but its words.
     drafts.addEnvironmentContexts(composerTarget, heldTodoRecords(live, held));
   }, [live, composerTarget, chips]);
+  return live;
 }

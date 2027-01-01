@@ -370,6 +370,7 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
   };
   const record = todoContextRecord(task);
   const text = `First ${formatComposerContextReference(record)} then tell me`;
+  const records: Array<typeof record> = [record];
   state.workflow = {
     activeRun: { id: "run:active" },
     canPromoteToSteer: false,
@@ -384,7 +385,7 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
           creationSource: "web",
           createdAt: DateTime.makeUnsafe("2027-01-01T10:00:00.000Z"),
           text,
-          context: { version: 1, records: [record] },
+          context: { version: 1, records },
         },
         stopBlocksPromotion: false,
       },
@@ -411,6 +412,11 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
     await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
   }
+  // It was sent to several models, and one of the others has finished it since.
+  records[0] = { ...record, shared: true };
+  state.todos = [{ ...task, status: "done", completedAt: "2027-01-01T11:00:00.000Z" }];
+  await using _shared = await renderQueue();
+  await expect.element(page.getByLabelText("Task, Fix the sidebar", { exact: true })).toBeVisible();
   // Its thread was moved to another project, whose agent has another list.
   state.todos = [{ ...task, status: "todo" }];
   state.threadProject = "project:two";

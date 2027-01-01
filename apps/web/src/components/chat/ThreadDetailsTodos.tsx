@@ -9,6 +9,7 @@ import {
   todoSections,
 } from "@t3tools/client-runtime/project-todos";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, TODO_TEXT_MAX_CHARS, type TodoStatus } from "@t3tools/contracts/todo";
@@ -53,7 +54,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
-import { useThreadTitle } from "../../state/threadTitles";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -92,16 +92,22 @@ const DEFAULT_OPEN: typeof OpenSections.Type = {
 
 const NO_TODOS = { todos: [], completedCount: 0 };
 
+const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() || null;
 const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>
   shell?.modelSelection.model ?? null;
 
 /**
- * What the thread that has a task is at. It keeps a task it was sent until the task is completed or
- * given back, so Doing alone does not say that its agent is at work now.
+ * What the thread that has a task is at: at work, waiting for the user, or stopped. It keeps a task
+ * it was sent until the task is completed or given back, so Doing alone does not say it is at work.
  */
-type Holder = "working" | "input" | "idle";
+type Holder = "working" | "approval" | "input" | "action" | "idle";
+const holderState = (shell: EnvironmentThreadShell | null, live: boolean): Holder => {
+  const request = shell === null ? null : resolveThreadRequest(shell);
+  if (request !== null && request !== "request") return request;
+  return keepsTodos(shell, live) ? "working" : "idle";
+};
 const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 function useHolder(environmentId: EnvironmentId, threadId: ThreadId | undefined): Holder {
   const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
@@ -109,10 +115,21 @@ function useHolder(environmentId: EnvironmentId, threadId: ThreadId | undefined)
     threadId === undefined
       ? NO_SHELL
       : environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
-    (shell): Holder =>
-      shell?.hasPendingUserInput ? "input" : keepsTodos(shell, live) ? "working" : "idle",
+    (shell) => holderState(shell, live),
   );
 }
+
+/** How many of these threads have stopped, each counted once for every task it has. */
+const idleCountAtom = Atom.family((key: string) => {
+  const [environmentId, threadIds] = JSON.parse(key) as [EnvironmentId, Array<ThreadId>];
+  return Atom.make((get) => {
+    const live = get(environmentShell.statusAtom(environmentId)) === "live";
+    return threadIds.filter((threadId) => {
+      const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+      return holderState(get(shell), live) === "idle";
+    }).length;
+  });
+});
 
 /** A task's text with the mic, for adding and for editing. Enter saves; Shift+Enter breaks the line. */
 function TodoField(props: {
@@ -246,6 +263,8 @@ function TodoField(props: {
 function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
+  /** As the list gives it, for a thread this client has not loaded. Missing once it is deleted. */
+  listedTitle: string | undefined;
   current: boolean;
   /** Null when it finished the task. */
   holder: Holder | null;
@@ -253,7 +272,7 @@ function TodoThreadLink(props: {
   const gt = useGT();
   const { environmentId, threadId, holder } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
-  const title = useThreadTitle({ environmentId, threadId }, environmentId);
+  const title = useAtomValue(shell, selectShellTitle) ?? props.listedTitle;
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
@@ -261,15 +280,20 @@ function TodoThreadLink(props: {
   );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
+  // In the sidebar's words.
+  const waitsForUser = {
+    approval: gt({ context: "thread status: needs approval" })`Approval`,
+    input: gt({ context: "thread status: needs user input" })`Input`,
+    action: gt({
+      context: "thread status: the agent waits until the user does something outside the thread",
+    })`Needs you`,
+  };
   const note =
-    holder === "idle" ? (
+    holder === null || holder === "working" ? null : holder === "idle" ? (
       <span className="shrink-0">· {gt`Idle`}</span>
-    ) : holder === "input" ? (
-      // In the sidebar's word for it. Brighter than the rest: it is the one that waits for the user.
-      <span className="shrink-0 text-foreground">
-        · {gt({ context: "thread status: needs user input" })`Input`}
-      </span>
-    ) : null;
+    ) : (
+      <span className="shrink-0 text-foreground">· {waitsForUser[holder]}</span>
+    );
   if (props.current) {
     return (
       <span className={className}>
@@ -280,7 +304,7 @@ function TodoThreadLink(props: {
     );
   }
   // One that finished the task and was deleted since has nothing to open.
-  if (title === null && holder === null) return null;
+  if (title === undefined && holder === null) return null;
   const link = (
     <Link
       to="/$environmentId/$threadId"
@@ -310,7 +334,7 @@ function TodoThreadLink(props: {
       )}
       <span className="sr-only">{agent}</span>
       <span className="min-w-0 truncate" dir={title ? textDirection(title) : undefined}>
-        {title ?? gt`Another thread`}
+        {title || gt`Another thread`}
       </span>
       {note}
     </SharedTooltipTrigger>
@@ -561,6 +585,7 @@ function TodoRow(props: {
           <TodoThreadLink
             environmentId={props.environmentId}
             threadId={todo.threadId}
+            listedTitle={todo.threadTitle}
             current={todo.threadId === props.threadId}
             holder={doing ? holder : null}
           />
@@ -632,6 +657,8 @@ function TodoRow(props: {
 function TodoSectionHeader(props: {
   id: string;
   label: string;
+  /** How many of them have stopped, which a closed section would hide. */
+  idle: string | null;
   count: number;
   /** Nothing to open: no task, and no row kept on screen for its edit. */
   empty: boolean;
@@ -656,10 +683,11 @@ function TodoSectionHeader(props: {
           empty && "invisible",
         )}
       />
-      <span id={props.id} className="min-w-0 flex-1 truncate">
+      <span id={props.id} className="truncate">
         {props.label}
       </span>
-      <span className="tabular-nums">{props.count}</span>
+      {props.idle === null ? null : <span className="-ms-0.5 shrink-0">· {props.idle}</span>}
+      <span className="ms-auto tabular-nums">{props.count}</span>
     </>
   );
   if (empty) return <div className={className}>{content}</div>;
@@ -734,6 +762,10 @@ export function ThreadDetailsTodos(props: {
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
+  const doingThreads = (list ?? NO_TODOS).todos.flatMap((todo) =>
+    todo.status === "doing" && todo.threadId !== undefined ? [todo.threadId] : [],
+  );
+  const idleCount = useAtomValue(idleCountAtom(JSON.stringify([environmentId, doingThreads])));
   const { composerTarget } = props;
   if (!list && error !== null) {
     return (
@@ -869,6 +901,9 @@ export function ThreadDetailsTodos(props: {
                   <TodoSectionHeader
                     id={`${sectionId}-${status}`}
                     label={m(label)}
+                    idle={
+                      status === "doing" && idleCount > 0 ? gt`${{ count: idleCount }} idle` : null
+                    }
                     count={count}
                     empty={count === 0 && sections[status].rows.length === 0}
                     expanded={open[status]}

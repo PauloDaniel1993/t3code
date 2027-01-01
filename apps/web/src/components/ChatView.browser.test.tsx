@@ -44,6 +44,7 @@ import {
   formatComposerContextReference,
   todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
+import type { TodoListResult } from "@t3tools/contracts/todo";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -1023,8 +1024,11 @@ it("sends a task to every model, and never one from another project's list", asy
     projectId: PROJECT_ID,
     text: "/goal Fix the export",
   });
-  // The list never answers, as on a slow link: a send does not wait for it.
-  using _list = answerRpc(WS_METHODS.todosSubscribe, () => Stream.never);
+  // The list is slow to answer: a send does not wait for it.
+  const list = Promise.withResolvers<TodoListResult>();
+  using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
+    Stream.concat(Stream.fromEffect(Effect.promise(() => list.promise)), Stream.never),
+  );
   // A worktree launch waits for the project's layout commands.
   using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
     Effect.succeed({ commands: [] }),
@@ -1088,7 +1092,17 @@ it("sends a task to every model, and never one from another project's list", asy
     expect(initialMessage?.context?.records).toEqual([{ ...task, shared: true }]);
   }
   // The draft is put back for the failed model, which is told to do it as well.
-  await expect.element(editor.getByLabelText(`Task, ${task.text}`, { exact: true })).toBeVisible();
+  const chip = editor.getByLabelText(`Task, ${task.text}`);
+  await expect.element(chip).not.toHaveAccessibleName(/Left out/);
+  // What its agent would be told shows before it is sent, and never holds the message back.
+  const todo = {
+    ...task,
+    id: task.todoId,
+    status: "done" as const,
+    createdAt: "2027-01-01T10:00:00.000Z",
+  };
+  list.resolve({ todos: [{ ...todo, completedAt: todo.createdAt }], completedCount: 1 });
+  await expect.element(chip).toHaveAccessibleName(/Left out: already complete/);
   await userEvent.click(editor);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));

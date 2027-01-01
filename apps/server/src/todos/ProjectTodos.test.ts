@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { CommandId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { type Todo, todoRevision } from "@t3tools/contracts/todo";
+import { type Todo, TodoError, todoRevision } from "@t3tools/contracts/todo";
 import {
   formatComposerContextReference,
   todoContextRecord,
@@ -658,6 +658,17 @@ it.live("follows a thread's own turns, queue and steers", () =>
       for (const text of [delivered[1], told[5]])
         assert.include(text, "for another project, which this thread was in");
       assert.deepStrictEqual((yield* todos.find(game, dragon.id))?.status, "todo");
+      // The list names the thread of a task, for a client that has not loaded it, until it is gone.
+      assert.strictEqual((yield* todos.find(app, b!.id))?.threadTitle, "A");
+      yield* todos.update({ id: b!.id, status: "done" });
+      yield* engine.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete thread-a"),
+        threadId: threadA,
+      });
+      const left = yield* todos.find(app, b!.id);
+      assert.strictEqual(left?.threadId, threadA);
+      assert.notProperty(left, "threadTitle");
     });
     const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
       { name: "project-todos" },
@@ -691,11 +702,18 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       other: Effect.Effect<object, string>,
       {
         mine = Effect.succeed(app),
+        list = todos,
+        sentAt,
         ...extra
-      }: { mine?: Effect.Effect<ProjectId, string>; shared?: true } = {},
+      }: {
+        mine?: Effect.Effect<ProjectId, string>;
+        list?: typeof todos;
+        sentAt?: number;
+        shared?: true;
+      } = {},
     ) =>
       ProjectTodos.withCurrentTodos(
-        Option.some(todos),
+        Option.some(list),
         {
           getThreadShell: () => other as never,
           getThreadRecords: (id) =>
@@ -703,6 +721,7 @@ it.effect("tells a late message's agent what another thread has taken since", ()
         },
         {
           threadId: threadA,
+          ...(sentAt === undefined ? {} : { createdAt: DateTime.makeUnsafe(sentAt) }),
           context: {
             version: 1,
             records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
@@ -727,6 +746,13 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     // In another project since, it is told to skip them, in the words they were sent with.
     const moved = { mine: Effect.succeed(game) };
     assert.deepStrictEqual(yield* delivers(shell(null), moved), ["taken moved", "own moved"]);
+    // Also when the list cannot be read, which otherwise sends a task as it was.
+    const unreadable = { ...todos, find: () => Effect.fail(new TodoError({ message: "busy" })) };
+    assert.deepStrictEqual(yield* delivers(shell(null), { ...moved, list: unreadable }), [
+      "taken moved",
+      "own moved",
+    ]);
+    assert.deepStrictEqual(yield* delivers(shell(null), { list: unreadable }), ["taken", "own"]);
     // What the other thread is at is unknown: it is asked for, and only one thread can complete it.
     const busy = Effect.fail("database is busy");
     assert.deepStrictEqual(yield* delivers(busy), asSent);
@@ -735,6 +761,14 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       yield* delivers(shell(null), { mine: busy }).pipe(Effect.flip, Effect.map(String)),
       "database is busy",
     );
+    // Finished by another of the models since it was sent to them all, or before that.
+    yield* todos.update({ id: taken!.id, status: "done" });
+    assert.deepStrictEqual(yield* delivers(shell(null), { shared: true, sentAt: 0 }), asSent);
+    const sentAt = DateTime.toEpochMillis(yield* tick);
+    assert.deepStrictEqual(yield* delivers(shell(null), { shared: true, sentAt }), [
+      "taken, reworded finished",
+      "own",
+    ]);
   }).pipe(Effect.provide(layer())),
 );
 

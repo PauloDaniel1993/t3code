@@ -21,6 +21,15 @@ In a [multi-root project](./project-settings.md#vs-code-workspace-files), file s
 folder-qualified paths such as `api/src/index.ts`. On web and desktop, use the folder filter to
 narrow the search. Files outside the primary folder are inserted with their full paths.
 
+## Project tasks
+
+On web and desktop, each project has a to-do list under **Project tasks** in the thread's details card. Type a task or dictate it with the microphone.
+
+- Drag a task into the composer, or choose **Add to message** in its menu. Once an agent receives it, the task moves to **Doing** and links to that thread. The agent marks it complete when the work is done.
+- A task in **Doing** shows **Idle** when its thread stopped without finishing it. Send it to any thread to continue, or choose **Move to To do**.
+- Tick a task to complete it yourself. Tick a completed one to reopen it, or send it to have it done again. Its chip then says **Redo**.
+- A crossed-out chip means the agent will be told to skip that task. Point at it to see why.
+
 ## Send while the agent is working
 
 Choose **Settings → Chat → Follow-up behavior → Queue** for the next turn or **Steer** to change the current one where supported. For the opposite action, press `Cmd/Ctrl+Enter` (add Shift if that's your send shortcut) or long-press Send on mobile.

@@ -16,16 +16,12 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   collectComposerContextReferences,
   composerContextReferencesToPlainText,
-  goneTodo,
-  holdsTodos,
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
   sentTodoContexts,
-  todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import { sentTodosInput } from "@t3tools/client-runtime/project-todos";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
@@ -43,7 +39,6 @@ import {
   XIcon,
 } from "lucide-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { TodoListResult } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -73,7 +68,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
-import { TodoContextChip } from "../TodoContextChip";
+import { PendingTodoChip, TodoContextChip } from "../TodoContextChip";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -551,48 +546,26 @@ export function QueuedRunsControl({
   );
 }
 
-/** A waiting message's task, as its agent would get it now: reworded, or to be left out. */
-function QueuedTodoChip(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly record: TodoContextRecord;
-  /** The message's tasks as they are now. */
-  readonly list: TodoListResult | null;
-}) {
-  const { environmentId, threadId, record, list } = props;
-  const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
-  const holder = todo?.threadId;
-  const holderKeeps = useQuietThreadShellSelector(
-    holder ? { environmentId, threadId: holder } : null,
-    selectKeeps,
-  );
-  const projectId = useQuietThreadShellSelector({ environmentId, threadId }, selectProject);
-  return (
-    <TodoContextChip
-      record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, { id: threadId, projectId }, () => holderKeeps) : null}
-    />
-  );
-}
-
-/** As the server tells it: a thread this client has not loaded keeps nothing. */
-const selectKeeps = (shell: EnvironmentThreadShell | null) => holdsTodos(shell?.source ?? null);
 const selectProject = (shell: EnvironmentThreadShell | null) => shell?.projectId;
 
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 
 function QueuedMessageText(props: {
   readonly text: string;
-  readonly context: QueuedRunMessage["context"] | undefined;
+  readonly message: QueuedRunMessage | null | undefined;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
-  const { text } = props;
+  const { text, message } = props;
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
-  const tasks = sentTodoContexts(text, props.context?.records ?? []);
+  const projectId = useQuietThreadShellSelector(
+    { environmentId: props.environmentId, threadId: props.threadId },
+    selectProject,
+  );
+  const tasks = sentTodoContexts(text, message?.context?.records ?? []);
   const { data: list } = useEnvironmentQuery(
     tasks[0] === undefined
       ? null
@@ -607,12 +580,13 @@ function QueuedMessageText(props: {
       start,
       end,
       node: task ? (
-        <QueuedTodoChip
+        <PendingTodoChip
           key={start}
           environmentId={props.environmentId}
-          threadId={props.threadId}
+          thread={{ id: props.threadId, projectId }}
           record={task}
           list={list}
+          sentAt={message ? DateTime.formatIso(message.createdAt) : undefined}
         />
       ) : (
         <TodoContextChip key={start} record={{ label, text: label }} />
@@ -776,7 +750,7 @@ function QueuedMessage(props: {
             {props.previewText ? (
               <QueuedMessageText
                 text={props.previewText}
-                context={props.message?.context}
+                message={props.message}
                 environmentId={props.environmentId}
                 threadId={props.threadId}
               />
