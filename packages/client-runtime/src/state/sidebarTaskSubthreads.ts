@@ -32,6 +32,13 @@ export function isSidebarTaskThread(thread: Pick<Thread, "lineage" | "source">):
   );
 }
 
+/** The new thread starts from the task's latest response, so that run must have finished. */
+export function canContinueTaskAsThread(
+  thread: Pick<Thread, "lineage" | "source" | "latestRun">,
+): boolean {
+  return isSidebarTaskThread(thread) && thread.latestRun?.status === "completed";
+}
+
 /** What the task itself waits on the user for. Its parent's row shows the same request. */
 export function sidebarTaskRequest(thread: Pick<Thread, "source">): PendingSubagentRequest | null {
   return subagentRequest(thread.source);

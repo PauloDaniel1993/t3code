@@ -2500,6 +2500,7 @@
   "62c7726581979402": [["term", "select", { "cr": "没有已关联的 change request。", "mr": "没有已关联的 merge request。", "other": "没有已关联的 pull request。" }]],
   "62f99ca5873199c0": [["open"], " 个打开 · ", ["linked"], " 个已关联"],
   "e24e37b097fc521a": ["在 ", ["editor"], " 中打开"],
+  "f720c80ca861ca0f": "作为会话继续",
   "6e1ce29c65b7790b": [["count", "plural", { "other": ["已关联 ", ["count"], " 个"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "查看设备", "other": ["查看 ", ["count"], " 台设备"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "查看浏览器", "other": ["查看 ", ["count"], " 个浏览器标签页"] }]],

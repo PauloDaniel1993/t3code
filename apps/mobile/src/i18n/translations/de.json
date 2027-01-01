@@ -2540,6 +2540,7 @@
   "62c7726581979402": [["term", "select", { "cr": "Keine verknüpften Änderungsanfragen.", "mr": "Keine verknüpften Merge Requests.", "other": "Keine verknüpften Pull Requests." }]],
   "62f99ca5873199c0": [["open"], " offen · ", ["linked"], " verknüpft"],
   "e24e37b097fc521a": ["In ", ["editor"], " öffnen"],
+  "f720c80ca861ca0f": "Als Thread fortsetzen",
   "6e1ce29c65b7790b": [["count", "plural", { "other": [["count"], " verknüpft"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Gerät ansehen", "other": [["count"], " Geräte ansehen"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Browser ansehen", "other": [["count"], " Browser-Tabs ansehen"] }]],

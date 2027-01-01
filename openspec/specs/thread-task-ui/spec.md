@@ -240,6 +240,23 @@ thread without navigating away from the current thread.
 - **WHEN** the task has already finished and the user activates the return-again action
 - **THEN** a fresh delivery is requested for the current result and the parent is woken again
 
+### Requirement: Continue a finished task as a thread
+
+The task menu SHALL offer `Continue as thread`, enabled once the task's latest run completed. It
+SHALL fork the task's latest response into a listed thread and open it, leaving the task under its
+parent. With thread groups enabled, the new thread SHALL join the group of the thread the task is
+listed under, and an ungrouped one SHALL join a new group with it.
+
+#### Scenario: Continuing a finished task
+
+- **WHEN** the user chooses `Continue as thread` on a finished task whose parent is in a group
+- **THEN** a new thread opens in that group and the task row stays under its parent
+
+#### Scenario: Task not finished
+
+- **WHEN** the task's latest run has not completed
+- **THEN** `Continue as thread` is disabled
+
 ### Requirement: Render task lifecycle rows in the parent timeline
 
 The parent thread timeline SHALL render task creation and task completion as quiet event rows, and

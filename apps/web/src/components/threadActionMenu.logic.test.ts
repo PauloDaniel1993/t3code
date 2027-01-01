@@ -41,12 +41,25 @@ describe("buildThreadActionMenuItems", () => {
   // Ticket 32: sidebar task subthreads and delivery state.
   it("limits tasks to safe actions, with stale pin cleanup only on capable servers", () => {
     const task = { ...baseState, isTask: true, branch: "main", isPinned: true };
-    expect(allIds(task)).toEqual(["unpin", "rename", "copy-thread-id", "delete"]);
-    expect(allIds({ ...task, supports: { ...task.supports, pinning: false } })).toEqual([
+    expect(allIds(task)).toEqual([
+      "unpin",
       "rename",
+      "continue-as-thread",
       "copy-thread-id",
       "delete",
     ]);
+    expect(allIds({ ...task, supports: { ...task.supports, pinning: false } })).toEqual([
+      "rename",
+      "continue-as-thread",
+      "copy-thread-id",
+      "delete",
+    ]);
+    // A thread of its own starts from the task's latest response, so the task must have finished.
+    const continues = (state: typeof task & { canContinueAsThread?: boolean }) =>
+      buildThreadActionMenuItems(state).find((item) => item.id === "continue-as-thread")?.disabled;
+    expect(continues(task)).toBe(true);
+    expect(continues({ ...task, canContinueAsThread: true })).toBe(false);
+    expect(continues({ ...task, canContinueAsThread: true, canOperate: false })).toBe(true);
     expect(buildThreadActionMenuItems(task).find((item) => item.id === "rename")?.label).toBe(
       "Rename task",
     );

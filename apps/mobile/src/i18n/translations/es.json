@@ -2512,6 +2512,7 @@
   "62c7726581979402": [["term", "select", { "cr": "No hay solicitudes de cambios vinculadas.", "mr": "No hay merge requests vinculadas.", "other": "No hay pull requests vinculadas." }]],
   "62f99ca5873199c0": [["open"], " abiertas · ", ["linked"], " vinculadas"],
   "e24e37b097fc521a": ["Abrir en ", ["editor"]],
+  "f720c80ca861ca0f": "Continuar como hilo",
   "6e1ce29c65b7790b": [["count", "plural", { "other": [["count"], " vinculados"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Ver dispositivo", "one": ["Ver ", ["count"], " dispositivo"], "other": ["Ver ", ["count"], " dispositivos"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Ver navegador", "one": ["Ver ", ["count"], " pestaña del navegador"], "other": ["Ver ", ["count"], " pestañas del navegador"] }]],

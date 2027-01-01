@@ -321,6 +321,7 @@ import { EMPTY_SIDEBAR_TASKS } from "./SidebarTaskGroup";
 import { closeSidebarTaskPeek, SidebarTaskPeek } from "./SidebarTaskPeek";
 import { SidebarTaskVisits } from "./SidebarTaskVisits";
 import {
+  canContinueTaskAsThread,
   createSidebarTaskGrouper,
   isSidebarTaskThread,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
@@ -1168,6 +1169,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     requestThreadGroupUnpinConfirmation,
     requestThreadsUnpinConfirmation,
     turnThreadIntoProject,
+    continueTaskAsThread,
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
@@ -3675,6 +3677,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                canContinueAsThread: canContinueTaskAsThread(thread),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -3746,6 +3749,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "unpin":
             attemptUnpin(threadRef);
+            return;
+          case "continue-as-thread":
+            if (isMobile) setOpenMobile(false);
+            await continueTaskAsThread(threadRef);
             return;
           case "turn-into-project": {
             const result = await turnThreadIntoProject(threadRef);

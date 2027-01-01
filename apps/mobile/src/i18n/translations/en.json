@@ -2512,6 +2512,7 @@
   "62c7726581979402": [["term", "select", { "cr": "No linked change requests.", "mr": "No linked merge requests.", "other": "No linked pull requests." }]],
   "62f99ca5873199c0": [["open"], " open · ", ["linked"], " linked"],
   "e24e37b097fc521a": ["Open in ", ["editor"]],
+  "f720c80ca861ca0f": "Continue as thread",
   "6e1ce29c65b7790b": [["count", "plural", { "other": [["count"], " linked"] }]],
   "3d82cd0e788330e4": [["count", "plural", { "=1": "View device", "other": ["View ", ["count"], " devices"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "View browser", "other": ["View ", ["count"], " browser tabs"] }]],

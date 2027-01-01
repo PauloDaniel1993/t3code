@@ -10,7 +10,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -49,6 +53,7 @@ import {
 import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
 import { announce } from "../lib/announce";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { newThreadId } from "../lib/utils";
 import { readLocalApi } from "../localApi";
 import {
   readDelegatedUnderParent,
@@ -415,6 +420,7 @@ export function useThreadActions() {
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
   });
+  const forkThread = useAtomCommand(threadEnvironment.forkFromRun, { reportFailure: false });
   const stopThreadSession = useOrchestrationCommand(threadEnvironment.stopSession);
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, {
     reportFailure: false,
@@ -1322,6 +1328,38 @@ export function useThreadActions() {
     return deleteThread(target);
   };
 
+  /** Starts a listed thread from the task's latest response and opens it. The task stays. */
+  const continueTaskAsThread = async (task: ScopedThreadRef) => {
+    const title = readThreadShell(task)?.title ?? m(msg("Thread"));
+    const threadRef = scopeThreadRef(task.environmentId, newThreadId());
+    const result = await forkThread({
+      environmentId: task.environmentId,
+      input: {
+        sourceThreadId: task.threadId,
+        targetThreadId: threadRef.threadId,
+        title: m(msg`${{ title }} fork`),
+      },
+    });
+    if (result._tag === "Failure") {
+      if (isAtomCommandInterrupted(result)) return;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not continue the task as a thread")),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+        }),
+      );
+      return;
+    }
+    if (await waitForThreadShell(threadRef)) {
+      await router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      });
+    }
+  };
+
   return {
     archiveThread,
     unarchiveThread,
@@ -1340,6 +1378,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    continueTaskAsThread,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

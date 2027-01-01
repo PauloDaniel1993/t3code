@@ -147,6 +147,7 @@ export function setupTaskSidebar(
     markThreadUnread: unexpectedAction,
     setThreadAutoSettle: unexpectedAction,
     turnThreadIntoProject: unexpectedAction,
+    continueTaskAsThread: unexpectedAction,
   });
 
   const rootRoute = createRootRoute();
