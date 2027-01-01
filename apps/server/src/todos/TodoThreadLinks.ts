@@ -26,6 +26,14 @@ export type FollowedEvent = OrchestrationV2DomainEvent | ApplicationProjectEvent
 
 const ENDED: ReadonlySet<string> = new Set(["completed", "cancelled", "failed", "interrupted"]);
 
+type RunUpdate = Extract<FollowedEvent, { readonly type: "run.updated" }>;
+/** Not a steer that restarts a turn: its messages had their items from the turn's start. */
+const begins = ({ payload: { status, startedAt } }: RunUpdate) =>
+  startedAt === null && (status === "preparing" || status === "starting");
+/** No agent read the message of such a run. */
+const neverStarted = ({ payload: { status, startedAt } }: RunUpdate) =>
+  startedAt === null && ENDED.has(status);
+
 /**
  * The few events that move a to-do. This runs for every event, streaming replies included, so it
  * only reads fields.
@@ -36,13 +44,8 @@ const follows = (event: FollowedEvent): boolean => {
       return event.payload.role === "user" && event.payload.context !== undefined;
     case "run.updated":
       // A message steered into a running turn has its own run cancelled, and is published again
-      // right after, which links it back. A run that prepares or starts takes back what it lost.
-      return (
-        ENDED.has(event.payload.status) ||
-        event.payload.status === "rolled_back" ||
-        event.payload.status === "preparing" ||
-        event.payload.status === "starting"
-      );
+      // right after, which links it back. One that has started matters only when it is rewound.
+      return event.payload.status === "rolled_back" || begins(event) || neverStarted(event);
     case "thread.deleted":
     case "thread.archived":
     // Moving a thread to another project is one of these.
@@ -103,10 +106,30 @@ const carryingElsewhere = Effect.fnUntraced(function* <E>(
 });
 
 /**
- * Gives back a message's items, without those it `stillCarries`: each goes to another message
- * that is running or waiting and carries it, of the same thread first, or else to To do. The
- * carriers are read before anything is written, so a retry starts over. `undone` is a rewound
- * turn, whose items an agent finished go back as well.
+ * Gives `held` items to another message that is running or waiting and carries them, of the same
+ * thread first, or else back to To do. The carriers are read before anything is written, so a
+ * retry starts over.
+ */
+const giveBack = Effect.fnUntraced(function* <E>(
+  threads: Threads<E>,
+  threadId: ThreadId,
+  held: ReadonlyArray<ProjectTodos.HeldTodo>,
+  at: DateTime.Utc,
+  undone = false,
+) {
+  if (held.length === 0) return;
+  const todos = yield* ProjectTodos.ProjectTodos;
+  const own = (yield* threads.carrying(threadId)).filter((carrier) =>
+    held.every((item) => item.messageId !== carrier.messageId),
+  );
+  const left = held.filter(({ id }) => !own.some((carrier) => carrier.todoIds.includes(id)));
+  const heirs = [...own, ...(yield* carryingElsewhere(threads, threadId, left))];
+  yield* todos.release({ held, heirs, at, undone });
+});
+
+/**
+ * Gives back a message's items, without those it `stillCarries`. `undone` is a rewound turn, whose
+ * items an agent finished go back as well.
  */
 const releaseMessage = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
@@ -117,12 +140,7 @@ const releaseMessage = Effect.fnUntraced(function* <E>(
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
   const held = yield* todos.heldByMessage(messageId, stillCarries, undone);
-  if (held.length === 0) return;
-  const carriers = yield* threads.carrying(threadId);
-  const own = carriers.filter((carrier) => carrier.messageId !== messageId);
-  const left = held.filter(({ id }) => !own.some((carrier) => carrier.todoIds.includes(id)));
-  const heirs = [...own, ...(yield* carryingElsewhere(threads, threadId, left))];
-  yield* todos.release({ held, heirs, at, undone });
+  yield* giveBack(threads, threadId, held, at, undone);
 });
 
 /** Gives back what a thread is doing, or only what is not of the project it `stays` in. */
@@ -139,23 +157,9 @@ const releaseThread = Effect.fnUntraced(function* <E>(
 });
 
 /**
- * Passes on what a thread that has stopped working left open, to a thread that works on it. With
- * none it stays: the user may go on there, and part of it may be done.
+ * Links a message's items to it. It also takes those a thread that stopped working left open,
+ * unless it is held back itself. Until then they stay there: the user may go on in that thread.
  */
-const passOn = Effect.fnUntraced(function* <E>(
-  threads: Threads<E>,
-  threadId: ThreadId,
-  at: DateTime.Utc,
-) {
-  const todos = yield* ProjectTodos.ProjectTodos;
-  const held = yield* todos.heldByThread(threadId);
-  if (held.length === 0 || (yield* threads.atWork(threadId))) return;
-  const heirs = yield* carryingElsewhere(threads, threadId, held);
-  const wanted = held.filter(({ id }) => heirs.some((carrier) => carrier.todoIds.includes(id)));
-  if (wanted.length > 0) yield* todos.release({ held: wanted, heirs, at });
-});
-
-/** Links a message's items to it, also those left open by a thread that has stopped working. */
 const link = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
   message: Parameters<ProjectTodos.ProjectTodos["Service"]["linkFromMessage"]>[0],
@@ -168,7 +172,13 @@ const link = Effect.fnUntraced(function* <E>(
   );
   holders.delete(message.threadId);
   for (const holder of holders) {
-    if (holder !== undefined) yield* passOn(threads, holder, message.at);
+    if (holder === undefined || (yield* threads.atWork(holder))) continue;
+    const heirs = (yield* threads.carrying(message.threadId)).filter(
+      (carrier) => carrier.messageId === message.messageId,
+    );
+    const left = yield* todos.heldByThread(holder);
+    const held = left.filter(({ id }) => heirs.some((carrier) => carrier.todoIds.includes(id)));
+    yield* todos.release({ held, heirs, at: message.at });
   }
 });
 
@@ -213,14 +223,14 @@ export const handle = Effect.fnUntraced(
           messageId: id,
           todoIds,
           at: event.occurredAt,
-          reopens: true,
+          writtenAt: event.payload.createdAt,
         });
         return;
       }
       case "run.updated": {
         if (!follows(event)) return;
-        const { id, status, startedAt, userMessageId } = event.payload;
-        if (status === "preparing" || status === "starting") {
+        const { id, userMessageId } = event.payload;
+        if (begins(event)) {
           // A queued message that starts and a failed setup tried again are not published again,
           // but their items may have been given back or moved meanwhile: the messages take them.
           const carried = yield* threads.runMessages(event.threadId, id);
@@ -238,15 +248,14 @@ export const handle = Effect.fnUntraced(
           }
           return;
         }
-        if (status !== "rolled_back") {
-          // No agent read a message whose run never started.
-          if (startedAt === null) {
-            yield* releaseMessage(threads, event.threadId, userMessageId, event.occurredAt);
-          }
-          return yield* passOn(threads, event.threadId, event.occurredAt);
+        if (neverStarted(event)) {
+          return yield* releaseMessage(threads, event.threadId, userMessageId, event.occurredAt);
         }
         // A rewind undoes the whole turn: what its agent completed, whichever message holds
-        // that, and the messages steered into it.
+        // that, and the messages steered into it. What no message holds may be another thread's,
+        // which stopped with a question when this one completed it.
+        const taken = yield* todos.completedUnheld(id);
+        yield* giveBack(threads, event.threadId, taken, event.occurredAt, true);
         yield* todos.reopenCompletedBy(id, event.occurredAt);
         const steered = yield* threads.runMessages(event.threadId, id);
         for (const messageId of new Set([
@@ -260,7 +269,7 @@ export const handle = Effect.fnUntraced(
         // What a later turn completed is back with the message that sent it, which may have been
         // cancelled, or have lost the chip, while the item was complete.
         const held = new Set(
-          (yield* todos.heldByThread(event.threadId)).map((item) => item.messageId),
+          (yield* todos.heldByThread(event.threadId)).flatMap(({ messageId }) => messageId ?? []),
         );
         const standing = yield* threads.standing(event.threadId, [...held]);
         for (const messageId of held) {

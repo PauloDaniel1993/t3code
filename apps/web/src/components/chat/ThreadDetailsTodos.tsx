@@ -17,6 +17,7 @@ import {
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type Todo,
+  TODO_OPEN_MAX,
   TODO_TEXT_MAX_CHARS,
   TodoError,
   type TodoStatus,
@@ -122,13 +123,18 @@ function useTodoCommands(environmentId: EnvironmentId) {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
+      const refusals = {
+        reworded,
+        full: gt`This project already has ${{ count: TODO_OPEN_MAX }} open tasks. Finish or delete one first.`,
+        missing: gt`This task no longer exists.`,
+        "no-project": gt`This project no longer exists.`,
+      };
       toastManager.add({
         type: "error",
         title: gt`Could not update the task list`,
         description:
-          isTodoError(error) && error.reworded === true && reworded !== ""
-            ? reworded
-            : (thrownErrorMessage(error, m) ?? String(error)),
+          (isTodoError(error) && error.reason && refusals[error.reason]) ||
+          (thrownErrorMessage(error, m) ?? String(error)),
       });
     }
     return false;

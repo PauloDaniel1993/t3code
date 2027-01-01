@@ -14,6 +14,13 @@ import {
 
 export const TODO_TEXT_MAX_CHARS = 2_000;
 
+/**
+ * Every change sends the whole list, so both ends of it are held: with the text limit, the open
+ * tasks of a full list come to about 400 KB. Only an added task or one reopened by hand counts
+ * against it: a finished task that is sent again or rewound is open, however full the list is.
+ */
+export const TODO_OPEN_MAX = 200;
+
 export const TodoText = TrimmedNonEmptyString.check(Schema.isMaxLength(TODO_TEXT_MAX_CHARS));
 
 /**
@@ -92,7 +99,10 @@ export type TodoDeleteInput = typeof TodoDeleteInput.Type;
 export class TodoError extends Schema.TaggedError<TodoError>()("TodoError", {
   message: Schema.String,
   todoId: Schema.optional(TodoId),
-  /** The change was made from older words, so the client says what to do about the new ones. */
-  reworded: Schema.optional(Schema.Boolean),
+  /**
+   * Why a change was refused, for the client to word: made from older words, a list with no room
+   * for one more open task, or a task or project that is gone.
+   */
+  reason: Schema.optional(Schema.Literals(["reworded", "full", "missing", "no-project"])),
   cause: Schema.optional(Schema.Defect()),
 }) {}

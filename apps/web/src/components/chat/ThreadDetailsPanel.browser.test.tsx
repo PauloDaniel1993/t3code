@@ -1110,21 +1110,20 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
 
   // A delete and a tick name the words they are meant for, and say so when the task has others.
   const asked: unknown[] = [];
+  let reason: TodoError["reason"] = "reworded";
   state.answerCommand = (command, value) => {
     if (command !== serverEnvironment.deleteTodo && command !== serverEnvironment.updateTodo)
       return undefined;
     asked.push((value as { input: unknown }).input);
-    const error = new TodoError({ message: "Reworded.", reworded: true });
+    const error = new TodoError({ message: "As the server words it.", reason });
     return Promise.resolve({ _tag: "Failure", cause: Cause.fail(error) });
   };
   onTestFinished(() => void (state.answerCommand = null));
   using _confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   const id = "todo:1";
-  const refused = async (input: object) => {
+  const refused = async (input: object, why = /^This task was reworded in the meantime/) => {
     await expect.poll(() => asked.at(-1)).toEqual(input);
-    await expect
-      .poll(() => toast.mock.calls.at(-1)?.[0].description)
-      .toMatch(/^This task was reworded in the meantime/);
+    await expect.poll(() => toast.mock.calls.at(-1)?.[0].description).toMatch(why);
     toast.mockClear();
   };
   await choose("Delete");
@@ -1133,6 +1132,17 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await refused({ id, replaces: "Fix the sidebar", status: "todo" });
   await page.getByRole("checkbox", { name: "Fix the sidebar" }).click();
   await refused({ id, replaces: "Fix the sidebar", status: "done" });
+  // The other refusals are worded here as well, so they are translated.
+  const back = { id, replaces: "Fix the sidebar", status: "todo" };
+  for (const [refusal, words] of [
+    ["full", /^This project already has 200 open tasks/],
+    ["missing", /^This task no longer exists/],
+    ["no-project", /^This project no longer exists/],
+  ] as const) {
+    reason = refusal;
+    await choose("Move to To do");
+    await refused(back, words);
+  }
 });
 
 it("keeps each task's edit apart from the others, and the keyboard in the list", async () => {

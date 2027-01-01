@@ -40,6 +40,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -609,6 +610,8 @@ export const make = Effect.gen(function* () {
     // Runs under the same lock just before the command first commits; a failure commits nothing,
     // so a retry runs it again, while a retry of a committed command skips it.
     beforeCommit?: Effect.Effect<void, ProjectOperationError>,
+    // Runs in the command's transaction, so it is committed or undone with it.
+    withinCommit?: Effect.Effect<void, ProjectNotEmptyError | SqlError.SqlError>,
   ) {
     const { projectId } = initial;
     const dispatchError = (cause: unknown) =>
@@ -654,6 +657,7 @@ export const make = Effect.gen(function* () {
               acceptedAt: now,
               event: planned.success,
               ...(beforeCommit === undefined ? {} : { beforeCommit }),
+              ...(withinCommit === undefined ? {} : { withinCommit }),
             });
             if (
               committedCommand.committed &&
@@ -1752,19 +1756,8 @@ export const make = Effect.gen(function* () {
     const projectThreads = [...snapshot.threads, ...snapshot.archivedThreads].sort(
       (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
     );
-    if (input.force !== true) {
-      // The project's task list is deleted with it, so tasks count like threads.
-      const hasTasks =
-        projectThreads.length === 0 &&
-        (yield* ProjectTodos.hasAny(projectId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(
-            (cause) => new ProjectOperationError({ operation: "list-threads", projectId, cause }),
-          ),
-        ));
-      if (projectThreads.length > 0 || hasTasks) {
-        return yield* new ProjectNotEmptyError({ projectId });
-      }
+    if (projectThreads.length > 0 && input.force !== true) {
+      return yield* new ProjectNotEmptyError({ projectId });
     }
     // A thread the client did not list was either counted unloaded at its snapshot or changed since.
     // Subagent and side-chat threads are left out: clients neither hold nor count them.
@@ -1836,14 +1829,21 @@ export const make = Effect.gen(function* () {
       if (isFirstDelete) {
         yield* deleteChildThreads(input);
       }
-      yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
-      // Here and not in an event follower, so it also happens from the CLI without a server.
-      yield* ProjectTodos.removeProject(projectId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(
-          (cause) =>
-            new ProjectOperationError({ operation: "dispatch-project-command", projectId, cause }),
-        ),
+      // The task list goes with the project, so without force a task keeps it, like a thread. In
+      // the same transaction: another window may be adding one now.
+      let hasTasks = false;
+      const removeTasks = Effect.gen(function* () {
+        hasTasks = input.force !== true && (yield* ProjectTodos.hasAny(projectId));
+        if (hasTasks) return yield* new ProjectNotEmptyError({ projectId });
+        yield* ProjectTodos.removeProject(projectId);
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      yield* commit(
+        { type: "project.delete", commandId: input.commandId, projectId },
+        undefined,
+        undefined,
+        removeTasks,
+      ).pipe(
+        Effect.mapError((error) => (hasTasks ? new ProjectNotEmptyError({ projectId }) : error)),
       );
       // Read again under the sync lock: a link may have landed since the first read.
       yield* workspaceFileSyncLocks.withLock(

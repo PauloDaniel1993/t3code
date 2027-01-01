@@ -9,11 +9,13 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { Todo } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -450,6 +452,28 @@ it.effect("deletes a project without force once its imported threads were delete
         .pipe(Effect.flip);
       assert.equal(withTask._tag, "ProjectNotEmptyError");
       yield* todos.delete(task.id);
+
+      // So does one that another window adds right before the removal commits.
+      const added = yield* Ref.make(Option.none<Todo>());
+      const racing = yield* ProjectService.make.pipe(
+        Effect.provideService(EventSink.EventSinkV2, {
+          ...eventSink,
+          commitProjectCommand: (input) =>
+            todos.add({ projectId, text: "Just in time" }).pipe(
+              Effect.orDie,
+              Effect.flatMap((todo) => Ref.set(added, Option.some(todo))),
+              Effect.andThen(eventSink.commitProjectCommand(input)),
+            ),
+        }),
+      );
+      const raced = yield* racing
+        .delete({ commandId: CommandId.make("command:emptied:raced"), projectId })
+        .pipe(Effect.flip);
+      assert.equal(raced._tag, "ProjectNotEmptyError");
+      assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+      const kept = Option.getOrThrow(yield* Ref.get(added));
+      assert.deepEqual((yield* todos.list({ projectId })).todos, [kept]);
+      yield* todos.delete(kept.id);
 
       const deleted = yield* service.delete({
         commandId: CommandId.make("command:emptied:project-delete"),

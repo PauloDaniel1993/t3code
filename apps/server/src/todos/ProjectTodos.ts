@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   Todo,
+  TODO_OPEN_MAX,
   type TodoAddInput,
   TodoError,
   type TodoListInput,
@@ -26,12 +27,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
-/**
- * Every change sends the whole list, so both ends of it are held: with the text limit, the open
- * tasks of a full list come to about 400 KB. Only an added task or one reopened by hand counts
- * against it: a finished task that is sent again or rewound is open, however full the list is.
- */
-const MAX_OPEN_TODOS = 200;
 const COMPLETED_SHOWN = 100;
 
 /** The thread an agent calls from, which limits it to that project's list. */
@@ -50,11 +45,12 @@ export interface TodoCarrier {
   readonly todoIds: ReadonlyArray<TodoId>;
 }
 
-/** An item in Doing, with the message that holds it. */
+/** An item in Doing or finished, with the message that holds it. */
 export interface HeldTodo {
   readonly id: TodoId;
   readonly projectId: ProjectId;
-  readonly messageId: MessageId;
+  /** Null for one that a thread finished without having it. */
+  readonly messageId: MessageId | null;
 }
 
 export class ProjectTodos extends Context.Service<
@@ -84,7 +80,8 @@ export class ProjectTodos extends Context.Service<
     /**
      * Moves the items a message carries to Doing, if they are of the thread's project and no
      * message is doing them. One given back goes again when the message is published or starts.
-     * A finished one goes only with `reopens`: a message that waited does not undo what was done.
+     * A finished one goes if the message was written after that, and never without `writtenAt`:
+     * one that waited meanwhile, and is edited or starts now, does not undo what was done.
      */
     readonly linkFromMessage: (input: {
       readonly threadId: ThreadId;
@@ -92,7 +89,7 @@ export class ProjectTodos extends Context.Service<
       readonly messageId: MessageId;
       readonly todoIds: ReadonlyArray<TodoId>;
       readonly at: DateTime.Utc;
-      readonly reopens?: boolean;
+      readonly writtenAt?: DateTime.Utc;
     }) => Effect.Effect<void, TodoError>;
     /**
      * The unfinished items a message holds in Doing, without those it `stillCarries`. With
@@ -119,9 +116,11 @@ export class ProjectTodos extends Context.Service<
       readonly at: DateTime.Utc;
       readonly undone?: boolean;
     }) => Effect.Effect<void, TodoError>;
+    /** What a run's agent completed that no message holds. */
+    readonly completedUnheld: (runId: RunId) => Effect.Effect<ReadonlyArray<HeldTodo>, TodoError>;
     /**
-     * Reopens what a rewound run's agent completed: back to Doing for an item a message holds,
-     * which the rewind then releases if that message is part of it, and otherwise to To do.
+     * Returns what a rewound run's agent completed to the messages that hold it. The rewind then
+     * releases those that are part of it.
      */
     readonly reopenCompletedBy: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /** The threads that have an item in Doing. */
@@ -168,8 +167,16 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
   yield* sql`DELETE FROM project_todos WHERE project_id = ${projectId}`;
 });
 
-type Refusal = Pick<TodoError, "message"> & { readonly reworded?: boolean };
-const REWORDED: Refusal = { message: "This task was reworded in the meantime.", reworded: true };
+type Refusal = Pick<TodoError, "message" | "reason">;
+const REWORDED: Refusal = {
+  message: "This task was reworded in the meantime.",
+  reason: "reworded",
+};
+const FULL: Refusal = {
+  message: `This project already has ${TODO_OPEN_MAX} open tasks. Finish or delete one first.`,
+  reason: "full",
+};
+const NO_PROJECT: Refusal = { message: "This project no longer exists.", reason: "no-project" };
 
 /** What a thread hears when the revision it completes a task with is not the task's. */
 const unconfirmed = (id: TodoId, text: string) =>
@@ -265,20 +272,19 @@ const make = Effect.gen(function* () {
   const openCount = (projectId: ProjectId | Statement.Fragment) => sql`
     (SELECT COUNT(*) FROM project_todos AS open
       WHERE open.project_id = ${projectId} AND open.status IN ('todo', 'doing'))`;
-  const tooManyOpen = `This project already has ${MAX_OPEN_TODOS} open tasks. Finish or delete one first.`;
 
   /** Why a write that names one item changed nothing: it is gone, or the write was refused. */
   const refused = Effect.fn("ProjectTodos.refused")(function* (
     id: TodoId,
     explain: (row: typeof Row.Type) => Refusal,
-    missing = "This task no longer exists.",
+    missing: Refusal = { message: "This task no longer exists.", reason: "missing" },
   ) {
     const rows = yield* sql`SELECT ${columns} FROM project_todos WHERE todo_id = ${id}`.pipe(
       Effect.flatMap(decodeRows),
       Effect.orElseSucceed((): ReadonlyArray<typeof Row.Type> => []),
     );
     return yield* new TodoError({
-      ...(rows[0] === undefined ? { message: missing } : explain(rows[0])),
+      ...(rows[0] === undefined ? missing : explain(rows[0])),
       todoId: id,
     });
   });
@@ -295,15 +301,13 @@ const make = Effect.gen(function* () {
       sql`
         INSERT INTO project_todos (todo_id, project_id, text, status, created_at, status_at)
         SELECT ${id}, ${input.projectId}, ${input.text}, 'todo', ${now}, ${now}
-        WHERE EXISTS (${project}) AND ${openCount(input.projectId)} < ${MAX_OPEN_TODOS}
+        WHERE EXISTS (${project}) AND ${openCount(input.projectId)} < ${TODO_OPEN_MAX}
         RETURNING ${columns}
       `,
     );
     if (added[0] !== undefined) return added[0];
     const exists = yield* project.pipe(Effect.orElseSucceed(() => [1]));
-    return yield* new TodoError({
-      message: exists.length > 0 ? tooManyOpen : "This project no longer exists.",
-    });
+    return yield* new TodoError(exists.length > 0 ? FULL : NO_PROJECT);
   });
 
   /** What an agent may complete: its project's items, except one another thread is doing. */
@@ -345,7 +349,7 @@ const make = Effect.gen(function* () {
             status = COALESCE(${next}, status)
           WHERE todo_id = ${id} AND text = COALESCE(${replaces ?? null}, text)
             AND (status <> 'done' OR COALESCE(${next}, 'done') = 'done'
-              OR ${openCount(sql`project_todos.project_id`)} < ${MAX_OPEN_TODOS})
+              OR ${openCount(sql`project_todos.project_id`)} < ${TODO_OPEN_MAX})
           RETURNING ${columns}
         `,
       id,
@@ -353,7 +357,7 @@ const make = Effect.gen(function* () {
     return (
       updated[0] ??
       (yield* refused(id, (row) =>
-        replaces !== undefined && row.text !== replaces ? REWORDED : { message: tooManyOpen },
+        replaces !== undefined && row.text !== replaces ? REWORDED : FULL,
       ))
     );
   });
@@ -402,15 +406,16 @@ const make = Effect.gen(function* () {
         }).pipe(sql.withTransaction),
         id,
       );
-      return row ?? (yield* refused(id, refusal(id, caller), unknownTo(id)));
+      return row ?? (yield* refused(id, refusal(id, caller), { message: unknownTo(id) }));
     },
   );
 
   const linkFromMessage: ProjectTodos["Service"]["linkFromMessage"] = Effect.fn(
     "ProjectTodos.linkFromMessage",
-  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt, reopens = false }) {
+  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt, writtenAt }) {
     if (todoIds.length === 0) return;
     const at = DateTime.formatIso(sentAt);
+    const written = writtenAt === undefined ? null : DateTime.formatIso(writtenAt);
     yield* write(
       "Could not link the task to its thread.",
       // A finished item reopens past the limit too: its thread is told to do it either way.
@@ -420,7 +425,7 @@ const make = Effect.gen(function* () {
           done_run_id = NULL
         WHERE todo_id IN ${sql.in(todoIds)} AND project_id = ${projectId}
           AND message_id IS NOT ${messageId} AND status_at <= ${at}
-          AND ${reopens ? sql`status <> 'doing'` : sql`status = 'todo'`}
+          AND (status = 'todo' OR (status = 'done' AND status_at <= ${written}))
         RETURNING ${columns}
       `,
     );
@@ -465,7 +470,7 @@ const make = Effect.gen(function* () {
       "Could not release the tasks.",
       Effect.forEach(held, ({ id, messageId }) => {
         const heir = heirs.find((carrier) => carrier.todoIds.includes(id));
-        const mine = sql`todo_id = ${id} AND message_id = ${messageId} AND ${unfinished(undone)}`;
+        const mine = sql`todo_id = ${id} AND message_id IS ${messageId} AND ${unfinished(undone)}`;
         return heir === undefined
           ? sql`
               UPDATE project_todos SET
@@ -487,6 +492,10 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const completedUnheld: ProjectTodos["Service"]["completedUnheld"] = Effect.fn(
+    "ProjectTodos.completedUnheld",
+  )((runId) => heldWhere(sql`done_run_id = ${runId} AND status = 'done' AND message_id IS NULL`));
+
   const reopenCompletedBy: ProjectTodos["Service"]["reopenCompletedBy"] = Effect.fn(
     "ProjectTodos.reopenCompletedBy",
   )(function* (runId, at) {
@@ -494,11 +503,8 @@ const make = Effect.gen(function* () {
     yield* write(
       "Could not reopen the rewound turn's tasks.",
       sql`
-        UPDATE project_todos SET
-          status = CASE WHEN message_id IS NULL THEN 'todo' ELSE 'doing' END,
-          thread_id = CASE WHEN message_id IS NULL THEN NULL ELSE thread_id END,
-          done_run_id = NULL, status_at = ${now}
-        WHERE done_run_id = ${runId} AND status = 'done'
+        UPDATE project_todos SET status = 'doing', done_run_id = NULL, status_at = ${now}
+        WHERE done_run_id = ${runId} AND status = 'done' AND message_id IS NOT NULL
         RETURNING ${columns}
       `,
     );
@@ -524,6 +530,7 @@ const make = Effect.gen(function* () {
     heldByMessage,
     heldByThread,
     release,
+    completedUnheld,
     reopenCompletedBy,
     heldThreads,
   });

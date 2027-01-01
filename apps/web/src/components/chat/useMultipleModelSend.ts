@@ -7,6 +7,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
 import { useNavigate } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
@@ -130,7 +131,9 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let canRestoreDraft = () => false;
     let startedCount = 0;
     const threadsSentTo = sentTo.get(sendSnapshot.messageText) ?? new Set();
-    sentTo.set(sendSnapshot.messageText, threadsSentTo);
+    // Only a message with a task is ever looked up.
+    if (sentTodoContexts(sendSnapshot.messageText, sendSnapshot.environmentContexts).length > 0)
+      sentTo.set(sendSnapshot.messageText, threadsSentTo);
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
