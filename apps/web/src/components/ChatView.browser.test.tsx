@@ -1106,6 +1106,10 @@ it("holds a message until its attached task is checked against the list as it is
   // The user was told, and the chip took the new words. Sent again, the message says which
   // completion it asks to redo, and its agent opens the task, so the send itself does not.
   await expect.element(editor).toHaveTextContent("Fix the export and the import Fix the import");
+  // Its chip goes on to say so, for a user who missed the message.
+  await expect
+    .element(editor.getByLabelText("Completed task to redo, Fix the export and the import"))
+    .toBeVisible();
   const update = vi.fn(() => Effect.succeed(todo));
   using _update = answerRpc(WS_METHODS.todosUpdate, update);
   await userEvent.keyboard("{Enter}");

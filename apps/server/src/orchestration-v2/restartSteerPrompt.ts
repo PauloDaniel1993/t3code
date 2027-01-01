@@ -14,7 +14,9 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 
+import * as ProjectTodos from "../todos/ProjectTodos.ts";
 import { hasClaudeSkillMention } from "../provider/Drivers/ClaudeSkillDispatch.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
@@ -54,6 +56,7 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
     readonly promptText: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
     readonly session: ProviderAdapterSessionRuntime;
+    readonly projectTodos: Option.Option<ProjectTodos.ProjectTodos["Service"]>;
   }) {
     const { run, session } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -91,7 +94,10 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
       )
         break;
       const text = promptPartText(
-        withMessageReferences(message, session, false),
+        yield* ProjectTodos.withCurrentTodos(
+          input.projectTodos,
+          withMessageReferences(message, session, false),
+        ),
         previous.createdBy,
       );
       const joined = [promptText, text].filter((part) => part !== "").join("\n\n");
@@ -117,6 +123,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
     readonly providerMessage: OrchestrationV2ConversationMessage;
     readonly manualResume: boolean;
     readonly session: ProviderAdapterSessionRuntime;
+    readonly projectTodos: Option.Option<ProjectTodos.ProjectTodos["Service"]>;
   }) {
     const { attempt, providerMessage } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -151,7 +158,12 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             )
             .toSorted((a, b) => a.ordinal - b.ordinal)
         : [];
-    const promptMessages = [...carriedSteers, providerMessage];
+    const promptMessages = [
+      ...(yield* Effect.forEach(carriedSteers, (steer) =>
+        ProjectTodos.withCurrentTodos(input.projectTodos, steer),
+      )),
+      providerMessage,
+    ];
     const promptText = promptMessages
       .map((part, index) => promptPartText(part, promptMessages[index - 1]?.createdBy))
       .join("\n\n");

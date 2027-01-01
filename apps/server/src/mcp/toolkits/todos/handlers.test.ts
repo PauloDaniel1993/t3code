@@ -3,11 +3,16 @@ import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { TODO_TEXT_MAX_CHARS, todoRevision } from "@t3tools/contracts/todo";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../../../persistence/Sqlite.ts";
@@ -51,11 +56,13 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const other = ThreadId.make("thread:other-model");
     let otherShell: object = { activityRunStatus: "running" };
     const ended = RunId.make("run:ended");
+    let sentInRun: ReadonlyArray<object> = [];
     const threadsLayer = Layer.effect(
       ThreadManagementService.ThreadManagementService,
       Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
         ThreadManagementService.ThreadManagementService.of({
           ...real,
+          getThreadRecords: () => Effect.sync(() => ({ messages: sentInRun }) as never),
           getThreadShell: (id) =>
             Effect.sync(() =>
               id === other
@@ -211,6 +218,28 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       expect((yield* todos.find(own, unsent))?.status).toBe("todo");
     }
     outlivesRun = false;
+
+    // Finished again, a to-do stays as it was completed, unless this turn was sent it to be redone.
+    const { id: again } = yield* todos.add({ projectId: own, text: "Again" });
+    const finish = call("complete_todo", { todoId: again, revision: todoRevision("Again") });
+    yield* finish;
+    const done = (yield* todos.find(own, again))!;
+    const redo = [todoContextRecord(done)];
+    const text = formatComposerContextReference(redo[0]!);
+    for (const [message, kept] of [
+      [
+        { text, context: { records: [todoContextRecord({ ...done, completedAt: undefined })] } },
+        true,
+      ],
+      [{ text: "No longer linked", context: { records: redo } }, true],
+      [{ text, context: { records: redo } }, false],
+    ] as const) {
+      sentInRun = [message];
+      yield* TestClock.adjust("1 second");
+      yield* finish;
+      expect((yield* todos.find(own, again))!.completedAt === done.completedAt).toBe(kept);
+    }
+    sentInRun = [];
 
     // Sent to two models, a to-do is kept by the thread that has it while that one is at work. When
     // both stopped with a question, the one that is answered finishes it.

@@ -464,7 +464,12 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
-export function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
+/** A task as its message is delivered: one may be finished or deleted after the message was sent. */
+export type DeliveredTodoRecord = TodoContextRecord & { readonly gone?: "finished" | "deleted" };
+
+export function formatComposerContextProviderPayload(
+  record: KnownComposerContextRecord | DeliveredTodoRecord,
+): string {
   switch (record.kind) {
     case "image":
     case "file":
@@ -555,6 +560,12 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
       return lines.join("\n");
     }
     case "todo":
+      if ("gone" in record) {
+        return [
+          formatTodoContextWords(record),
+          `From the user's to-do list for this project, where it was ${record.gone === "finished" ? "completed" : "deleted"} after this message was sent. Do not do it. Do what else the message asks, and say in your reply that you left this out because it was already ${record.gone === "finished" ? "complete" : "deleted"}.`,
+        ].join("\n");
+      }
       return [
         formatTodoContextWords(record),
         `From the user's to-do list for this project. Do it as part of this message. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}); without that tool, say in your reply that it is finished. If it is unfinished, failing or waiting on the user, leave it open.`,

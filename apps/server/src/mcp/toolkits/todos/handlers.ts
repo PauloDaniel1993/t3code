@@ -3,6 +3,7 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
+import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
 import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 
@@ -40,6 +41,31 @@ const readCaller = Effect.gen(function* () {
   const [subagentRun] = outlived.size === 1 ? outlived : [];
   const runId = thread.activeRunId ?? subagentRun ?? thread.latestRunId;
   return { threadId, projectId: thread.projectId, runId };
+});
+
+/**
+ * A finished to-do is only finished again by a turn that was sent it to be redone. That turn may be
+ * done before the to-do went back to Doing.
+ */
+const redoneCompletion = Effect.fnUntraced(function* (
+  caller: Effect.Success<typeof readCaller>,
+  todo: Todo | null,
+) {
+  if (todo?.status !== "done" || caller.runId === null) return undefined;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const { messages } = yield* threads
+    .getThreadRecords(caller.threadId, ["messages"], {
+      messageRunIds: [caller.runId],
+      messageRoles: ["user"],
+    })
+    .pipe(Effect.mapError(() => invalid("Could not read the messages of this turn.")));
+  return messages.some((message) =>
+    sentTodoContexts(message.text, message.context?.records ?? []).some(
+      (sent) => sent.todoId === todo.id && sent.completedAt === todo.completedAt,
+    ),
+  )
+    ? todo.completedAt
+    : undefined;
 });
 
 /** A thread that waits for the user's answer gets no further by itself, so it keeps nothing. */
@@ -117,8 +143,9 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
           holder === undefined ||
           holder === caller.threadId ||
           keepsTodo(yield* readThread(holder));
+        const redoes = yield* redoneCompletion(caller, todo);
         return yield* todos
-          .complete(todoId, { ...caller, idleHolder: busy ? undefined : holder }, revision)
+          .complete(todoId, { ...caller, idleHolder: busy ? undefined : holder, redoes }, revision)
           .pipe(Effect.mapError(toFailure));
       }),
     { linkedCallers },
