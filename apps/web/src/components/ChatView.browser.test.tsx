@@ -98,7 +98,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
-import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
+import { draftFanoutSelectionsAtom, draftSendState } from "~/components/chat/chatViewSend";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, fakeTimers, stubGlobal } from "../../test/render";
 
@@ -1207,6 +1207,13 @@ it("sends a task to every model, and again for one that failed beside the one do
   await userEvent.keyboard("{End}now{Enter}");
   await expect.element(page.getByText("Attached task is with another thread")).toBeVisible();
   expect(launches).toHaveLength(3);
+  // Only a failed message with a task is remembered: that one may go beside its other threads.
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Control>}a{/Control}Plain words{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(4));
+  await expect.element(editor).toHaveTextContent("Plain words");
+  const { sentTo } = draftSendState(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId)));
+  expect([...sentTo.keys()]).toEqual([formatComposerContextReference(task)]);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

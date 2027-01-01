@@ -115,7 +115,6 @@ const giveBack = Effect.fnUntraced(function* <E>(
   threadId: ThreadId,
   held: ReadonlyArray<ProjectTodos.HeldTodo>,
   at: DateTime.Utc,
-  undone = false,
 ) {
   if (held.length === 0) return;
   const todos = yield* ProjectTodos.ProjectTodos;
@@ -124,23 +123,20 @@ const giveBack = Effect.fnUntraced(function* <E>(
   );
   const left = held.filter(({ id }) => !own.some((carrier) => carrier.todoIds.includes(id)));
   const heirs = [...own, ...(yield* carryingElsewhere(threads, threadId, left))];
-  yield* todos.release({ held, heirs, at, undone });
+  yield* todos.release({ held, heirs, at });
 });
 
-/**
- * Gives back a message's items, without those it `stillCarries`. `undone` is a rewound turn, whose
- * items an agent finished go back as well.
- */
+/** Gives back a message's items, without those it `stillCarries`. */
 const releaseMessage = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
   threadId: ThreadId,
   messageId: MessageId,
   at: DateTime.Utc,
-  { stillCarries, undone = false }: { stillCarries?: ReadonlyArray<TodoId>; undone?: boolean } = {},
+  stillCarries?: ReadonlyArray<TodoId>,
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  const held = yield* todos.heldByMessage(messageId, stillCarries, undone);
-  yield* giveBack(threads, threadId, held, at, undone);
+  const held = yield* todos.heldByMessage(messageId, stillCarries);
+  yield* giveBack(threads, threadId, held, at);
 });
 
 /** Gives back what a thread is doing, or only what is not of the project it `stays` in. */
@@ -157,29 +153,23 @@ const releaseThread = Effect.fnUntraced(function* <E>(
 });
 
 /**
- * Links a message's items to it. It also takes those a thread that stopped working left open,
- * unless it is held back itself. Until then they stay there: the user may go on in that thread.
+ * Links a message's items to it, also those left open by a thread that has stopped working. Until
+ * then they stay there: the user may go on in that thread.
  */
 const link = Effect.fnUntraced(function* <E>(
   threads: Threads<E>,
   message: Parameters<ProjectTodos.ProjectTodos["Service"]["linkFromMessage"]>[0],
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  yield* todos.linkFromMessage(message);
-  const linked = yield* Effect.forEach(message.todoIds, (id) => todos.find(message.projectId, id));
+  const carried = yield* Effect.forEach(message.todoIds, (id) => todos.find(message.projectId, id));
   const holders = new Set(
-    linked.map((todo) => (todo?.status === "doing" ? todo.threadId : undefined)),
+    carried.flatMap((todo) => (todo?.status === "doing" ? (todo.threadId ?? []) : [])),
   );
   holders.delete(message.threadId);
-  for (const holder of holders) {
-    if (holder === undefined || (yield* threads.atWork(holder))) continue;
-    const heirs = (yield* threads.carrying(message.threadId)).filter(
-      (carrier) => carrier.messageId === message.messageId,
-    );
-    const left = yield* todos.heldByThread(holder);
-    const held = left.filter(({ id }) => heirs.some((carrier) => carrier.todoIds.includes(id)));
-    yield* todos.release({ held, heirs, at: message.at });
-  }
+  const idle = yield* Effect.filter([...holders], (holder) =>
+    Effect.map(threads.atWork(holder), (busy) => !busy),
+  );
+  yield* todos.linkFromMessage({ ...message, idle });
 });
 
 /**
@@ -210,9 +200,7 @@ export const handle = Effect.fnUntraced(
         if (role !== "user" || context === undefined) return;
         const todoIds = todoIdsOf(event.payload);
         // An edited queued message may have lost a chip it was sent with.
-        yield* releaseMessage(threads, event.threadId, id, event.occurredAt, {
-          stillCarries: todoIds,
-        });
+        yield* releaseMessage(threads, event.threadId, id, event.occurredAt, todoIds);
         if (todoIds.length === 0) return;
         // A thread only takes on its own project's items, so lists never mix.
         const projectId = yield* threads.projectOf(event.threadId);
@@ -223,7 +211,6 @@ export const handle = Effect.fnUntraced(
           messageId: id,
           todoIds,
           at: event.occurredAt,
-          writtenAt: event.payload.createdAt,
         });
         return;
       }
@@ -238,7 +225,7 @@ export const handle = Effect.fnUntraced(
           const projectId = yield* threads.projectOf(event.threadId);
           if (projectId === null) return;
           for (const { messageId, todoIds } of carried) {
-            yield* link(threads, {
+            yield* todos.linkFromMessage({
               threadId: event.threadId,
               projectId,
               messageId,
@@ -251,32 +238,21 @@ export const handle = Effect.fnUntraced(
         if (neverStarted(event)) {
           return yield* releaseMessage(threads, event.threadId, userMessageId, event.occurredAt);
         }
-        // A rewind undoes the whole turn: what its agent completed, whichever message holds
-        // that, and the messages steered into it. What no message holds may be another thread's,
-        // which stopped with a question when this one completed it.
-        const taken = yield* todos.completedUnheld(id);
-        yield* giveBack(threads, event.threadId, taken, event.occurredAt, true);
+        // A rewind takes back what the turn's agent completed. Then the thread keeps only what one
+        // of its messages that still stands carries. The rest was sent in this turn, was cancelled
+        // or edited away since, or was done for another thread, which may still be waiting.
         yield* todos.reopenCompletedBy(id, event.occurredAt);
-        const steered = yield* threads.runMessages(event.threadId, id);
-        for (const messageId of new Set([
-          userMessageId,
-          ...steered.map((sent) => sent.messageId),
-        ])) {
-          yield* releaseMessage(threads, event.threadId, messageId, event.occurredAt, {
-            undone: true,
-          });
-        }
-        // What a later turn completed is back with the message that sent it, which may have been
-        // cancelled, or have lost the chip, while the item was complete.
-        const held = new Set(
-          (yield* todos.heldByThread(event.threadId)).flatMap(({ messageId }) => messageId ?? []),
+        const held = yield* todos.heldByThread(event.threadId);
+        const standing = yield* threads.standing(event.threadId, [
+          ...new Set(held.flatMap(({ messageId }) => messageId ?? [])),
+        ]);
+        const gone = held.filter(
+          (item) =>
+            !standing.some(
+              (sent) => sent.messageId === item.messageId && sent.todoIds.includes(item.id),
+            ),
         );
-        const standing = yield* threads.standing(event.threadId, [...held]);
-        for (const messageId of held) {
-          yield* releaseMessage(threads, event.threadId, messageId, event.occurredAt, {
-            stillCarries: standing.find((sent) => sent.messageId === messageId)?.todoIds ?? [],
-          });
-        }
+        yield* giveBack(threads, event.threadId, gone, event.occurredAt);
         // The thread may have moved to another project since it completed what is its again.
         // Asked on every rewind, so a retry after a failed read still asks it.
         const projectId = yield* threads.projectOf(event.threadId);
