@@ -55,6 +55,7 @@ const threads: TodoThreadLinks.Threads<string> = {
   carrying: () => Effect.succeed([]),
   liveIn: () => Effect.succeed([]),
   runMessages: () => Effect.succeed([]),
+  heldBack: () => Effect.succeed(false),
   standing: (threadId, ids) =>
     Effect.succeed(published.filter((sent) => ids.includes(sent.messageId))),
 };
@@ -64,23 +65,32 @@ const handle = (event: unknown, asked = threads) =>
 const chips = (todos: ReadonlyArray<Todo>) =>
   todos.map((todo) => formatComposerContextReference(todoContextRecord(todo))).join(" ");
 
+/** When each message was first published: one that is published again later was edited. */
+const firstSent = new Map<string, DateTime.Utc>();
 const message = (
   messageId: string,
   threadId: ThreadId,
   todos: ReadonlyArray<Todo>,
   occurredAt: DateTime.Utc,
   text = chips(todos),
-) => ({
-  type: "message.updated",
-  threadId,
-  occurredAt,
-  payload: {
-    id: MessageId.make(messageId),
-    role: "user",
-    text,
-    context: { version: 1, records: todos.map(todoContextRecord) },
-  },
-});
+) => {
+  const createdAt = firstSent.get(messageId) ?? occurredAt;
+  firstSent.set(messageId, createdAt);
+  return {
+    type: "message.updated",
+    threadId,
+    occurredAt,
+    payload: {
+      id: MessageId.make(messageId),
+      runId: RunId.make(`run of ${messageId}`),
+      role: "user",
+      text,
+      context: { version: 1, records: todos.map(todoContextRecord) },
+      createdAt,
+      updatedAt: occurredAt,
+    },
+  };
+};
 const sent = (...input: Parameters<typeof message>) => {
   const [id, threadId, todos] = input;
   const messageId = MessageId.make(id);
@@ -512,8 +522,12 @@ it.effect("gives an item to another thread only when its own is gone or stopped"
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
 
     // The other completes it in a later turn, and that turn is rewound. Its message that came
-    // with the item still stands, so it has the item, not To do.
+    // with the item still stands, so it has the item, not To do. A later one of its messages with
+    // the item was withdrawn from the queue.
     messages = [];
+    yield* handle(message("withdrawn", threadA, [todo], yield* tick), both);
+    yield* discarded("withdrawn", yield* tick, both);
+    yield* sent("again", threadB, [todo], yield* tick);
     yield* todos.complete(
       todo.id,
       { ...runB, threadId: threadA, idleHolder: threadB },
@@ -536,7 +550,10 @@ it.effect("gives an item to another thread only when its own is gone or stopped"
     // subagent in the background, and not while that message is held back itself.
     const asks = Effect.fnUntraced(function* (threadId: ThreadId, messageId: string, held = false) {
       if (!held) messages.push(carrier(threadId, messageId));
-      yield* handle(message(messageId, threadId, [todo], yield* tick), both);
+      yield* handle(message(messageId, threadId, [todo], yield* tick), {
+        ...both,
+        heldBack: () => Effect.succeed(held),
+      });
     });
     background.add(threadB);
     yield* asks(threadA, "too soon");
@@ -544,24 +561,45 @@ it.effect("gives an item to another thread only when its own is gone or stopped"
     background.delete(threadB);
     yield* asks(threadA, "held back", true);
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
-    // Once it is sent on, its agent has the item.
-    const start = Effect.fnUntraced(function* (messageId: string) {
+    // Nor does it take one that is in To do or finished: its agent has nothing yet.
+    for (const open of ["todo", "done"] as const) {
+      yield* todos.update({ id: todo.id, status: open });
+      yield* asks(threadA, `held back ${open}`, true);
+      assert.deepStrictEqual((yield* status)[0], open);
+    }
+    // Once it is sent on, its agent has the item, whether it starts or waits for a turn to end.
+    const sendsOn = Effect.fnUntraced(function* (
+      messageId: string,
+      run: { readonly status: string; readonly queueHeld?: boolean } = { status: "starting" },
+    ) {
       const started = carrier(threadA, messageId);
       messages.push(started);
-      yield* handle(discardedRun(messageId, yield* tick, "starting"), {
-        ...both,
-        runMessages: () => Effect.succeed([started]),
-      });
+      const event = discardedRun(messageId, yield* tick, run.status);
+      yield* handle(
+        { ...event, payload: { ...event.payload, ...run } },
+        { ...both, runMessages: () => Effect.succeed([started]) },
+      );
     });
-    yield* start("held back");
+    yield* sendsOn("held back done", { status: "queued", queueHeld: true });
+    assert.deepStrictEqual((yield* status)[0], "done");
+    yield* sendsOn("held back done", { status: "queued", queueHeld: false });
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    // What the user finished while the message was held stays finished.
+    yield* todos.update({ id: todo.id, status: "done" });
+    yield* sendsOn("held back");
+    assert.deepStrictEqual((yield* status)[0], "done");
     // The user takes it from that one by hand and sends it in the other thread, which stops. It
-    // stays there when the first message is edited or set up again: that one had its turn.
+    // stays there when the first message is edited, until that one's agent gets to do it.
     yield* todos.update({ id: todo.id, status: "todo" });
     yield* asks(threadB, "moved by hand");
     messages = [carrier(threadA, "held back")];
     yield* asks(threadA, "held back");
-    yield* start("held back");
+    assert.deepStrictEqual(yield* status, ["doing", threadB]);
+    yield* sendsOn("held back");
+    assert.deepStrictEqual(yield* status, ["doing", threadA]);
+    messages = [];
+    yield* asks(threadB, "and back");
+    messages = [];
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
     yield* asks(threadA, "sent since");
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
@@ -569,7 +607,8 @@ it.effect("gives an item to another thread only when its own is gone or stopped"
     yield* asks(threadB, "late");
     assert.deepStrictEqual(yield* status, ["doing", threadA]);
     messages = [];
-    yield* asks(threadB, "after it stopped");
+    // Also when that message's own turn has ended before its event is handled.
+    yield* handle(message("after it stopped", threadB, [todo], yield* tick), both);
     assert.deepStrictEqual(yield* status, ["doing", threadB]);
 
     // The first waits on a question card when the other finishes the item for it. Rewinding that

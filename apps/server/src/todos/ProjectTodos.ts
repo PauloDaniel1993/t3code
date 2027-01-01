@@ -49,7 +49,10 @@ export interface TodoCarrier {
 export interface HeldTodo {
   readonly id: TodoId;
   readonly projectId: ProjectId;
-  /** Null for one whose completion was rewound, by a thread that did it without having it. */
+  /**
+   * For an item whose completion was rewound: null if it was in To do before, and the message of
+   * the thread that was doing it if another thread completed it.
+   */
   readonly messageId: MessageId | null;
 }
 
@@ -79,9 +82,9 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<Todo, TodoError>;
     /**
      * Moves the items a message carries to Doing, if they are of the thread's project and in To
-     * do. It reopens a finished one only the first time it carries it, as sent or added by an
-     * edit, and takes one from the `idle` threads only if it never had it. So when it is edited,
-     * started or steered later, what was done or moved meanwhile stays.
+     * do, done, or with one of the `idle` threads. One finished or moved since the message first
+     * carried it stays, except that one that `starts` takes what an idle thread has: its
+     * agent is about to do it. A message that `waits` for the user only notes what it carries.
      */
     readonly linkFromMessage: (input: {
       readonly threadId: ThreadId;
@@ -90,6 +93,8 @@ export class ProjectTodos extends Context.Service<
       readonly todoIds: ReadonlyArray<TodoId>;
       readonly at: DateTime.Utc;
       readonly idle?: ReadonlyArray<ThreadId>;
+      readonly starts?: boolean;
+      readonly waits?: boolean;
     }) => Effect.Effect<void, TodoError>;
     /** Forgets that a message carried any items but these, for an edit that adds one again. */
     readonly keepCarried: (
@@ -106,6 +111,16 @@ export class ProjectTodos extends Context.Service<
       threadId: ThreadId,
       stays?: ProjectId,
     ) => Effect.Effect<ReadonlyArray<HeldTodo>, TodoError>;
+    /**
+     * The messages by which a thread may keep what it is doing: the one that holds the item or,
+     * for an item it completed for another thread, each of its own that carries it.
+     */
+    readonly keepers: (
+      threadId: ThreadId,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly id: TodoId; readonly messageId: MessageId }>,
+      TodoError
+    >;
     /**
      * Takes `held` items from their messages. Each goes to the first of `heirs` that carries it,
      * and otherwise back to To do, in one write.
@@ -387,17 +402,10 @@ const make = Effect.gen(function* () {
           if (open !== undefined && todoRevision(open.text) !== revision) {
             return yield* new TodoError({ message: unconfirmed(id, open.text), todoId: id });
           }
-          // Whoever finished a task keeps it when another thread completes it again. A thread that
-          // completes one another was doing has it by its own latest message with it, if any, should
-          // a rewind reopen it.
+          // Whoever finished a task keeps it when another thread completes it again. The message
+          // stays that of the thread that was doing it: a rewind asks for it (see `keepers`).
           return yield* sql`
             UPDATE project_todos SET
-              message_id = CASE
-                WHEN status = 'done' OR thread_id = ${caller.threadId} THEN message_id
-                WHEN status = 'doing' THEN (
-                  SELECT key FROM json_each(carried_by)
-                  WHERE value ->> 'thread' = ${caller.threadId} ORDER BY id DESC LIMIT 1
-                ) END,
               thread_id = CASE WHEN status = 'done' THEN thread_id ELSE ${caller.threadId} END,
               done_run_id = CASE WHEN status = 'done' THEN done_run_id
                 ELSE ${caller.runId ?? null} END,
@@ -415,33 +423,41 @@ const make = Effect.gen(function* () {
 
   const linkFromMessage: ProjectTodos["Service"]["linkFromMessage"] = Effect.fn(
     "ProjectTodos.linkFromMessage",
-  )(function* ({ threadId, projectId, messageId, todoIds, at: sentAt, idle = [] }) {
+  )(function* ({
+    threadId,
+    projectId,
+    messageId,
+    todoIds,
+    at: sentAt,
+    idle = [],
+    starts = false,
+    waits = false,
+  }) {
     if (todoIds.length === 0) return;
     const at = DateTime.formatIso(sentAt);
     const mine = sql`todo_id IN ${sql.in(todoIds)} AND project_id = ${projectId}`;
     const key = carriedAt(messageId);
-    const record = (held: boolean) => JSON.stringify({ thread: threadId, held });
+    const stood = sql`status_at < carried_by -> ${key} ->> 'since'`;
     yield* write(
       "Could not link the task to its thread.",
       Effect.gen(function* () {
-        // A finished item reopens past the limit too: its thread is told to do it either way.
-        const linked = yield* sql`
-          UPDATE project_todos SET
-            status = 'doing', thread_id = ${threadId}, message_id = ${messageId},
-            status_at = ${at}, done_run_id = NULL,
-            carried_by = json_set(carried_by, ${key}, json(${record(true)}))
-          WHERE ${mine} AND status_at <= ${at} AND (status = 'todo'
-            OR (status = 'done' AND carried_by -> ${key} IS NULL)
-            OR (status = 'doing' AND thread_id IN ${sql.in(idle)}
-              AND COALESCE(carried_by -> ${key} ->> 'held', 0) = 0))
-          RETURNING ${columns}
-        `;
         yield* sql`
-          UPDATE project_todos
-          SET carried_by = json_insert(carried_by, ${key}, json(${record(false)}))
+          UPDATE project_todos SET carried_by = json_insert(carried_by, ${key},
+            json_object('thread', ${threadId}, 'since', ${at}))
           WHERE ${mine}
         `;
-        return linked;
+        if (waits) return [];
+        // A finished item reopens past the limit too: its thread is told to do it either way.
+        return yield* sql`
+          UPDATE project_todos SET
+            status = 'doing', thread_id = ${threadId}, message_id = ${messageId},
+            status_at = ${at}, done_run_id = NULL
+          WHERE ${mine} AND status_at <= ${at} AND (status = 'todo'
+            OR (status = 'done' AND ${stood})
+            OR (status = 'doing' AND thread_id IN ${sql.in(idle)}
+              AND (${starts ? 1 : 0} = 1 OR ${stood})))
+          RETURNING ${columns}
+        `;
       }).pipe(sql.withTransaction),
     );
   });
@@ -483,6 +499,19 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const keepers: ProjectTodos["Service"]["keepers"] = Effect.fn("ProjectTodos.keepers")(
+    (threadId) =>
+      sql<{ readonly id: TodoId; readonly messageId: MessageId }>`
+        SELECT todo_id AS "id", sent.key AS "messageId"
+        FROM project_todos JOIN json_each(carried_by) AS sent
+        WHERE thread_id = ${threadId} AND status = 'doing' AND sent.value ->> 'thread' = ${threadId}
+          AND (sent.key = message_id OR (message_id IS NOT NULL
+            AND carried_by -> ('$."' || message_id || '"') ->> 'thread' IS NOT ${threadId}))
+      `.pipe(
+        Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
+      ),
+  );
+
   const release: ProjectTodos["Service"]["release"] = Effect.fn("ProjectTodos.release")(function* ({
     held,
     heirs,
@@ -503,8 +532,8 @@ const make = Effect.gen(function* () {
           : sql`
               UPDATE project_todos SET
                 thread_id = ${heir.threadId}, message_id = ${heir.messageId},
-                carried_by = json_set(carried_by, ${carriedAt(heir.messageId)},
-                  json(${JSON.stringify({ thread: heir.threadId, held: true })}))
+                carried_by = json_insert(carried_by, ${carriedAt(heir.messageId)},
+                  json_object('thread', ${heir.threadId}, 'since', ${now}))
               WHERE ${mine} RETURNING ${columns}
             `;
       }).pipe(
@@ -548,6 +577,7 @@ const make = Effect.gen(function* () {
     keepCarried,
     heldByMessage,
     heldByThread,
+    keepers,
     release,
     reopenCompletedBy,
     heldThreads,
