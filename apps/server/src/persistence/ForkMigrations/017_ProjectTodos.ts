@@ -12,5 +12,6 @@ export default Effect.gen(function* () {
     shared TEXT, created_at TEXT NOT NULL, status_at TEXT NOT NULL
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS project_todos_project ON project_todos(project_id, status, status_at)`;
-  yield* sql`CREATE INDEX IF NOT EXISTS project_todos_thread ON project_todos(thread_id) WHERE status = 'doing'`;
+  yield* sql`CREATE INDEX IF NOT EXISTS project_todos_thread ON project_todos(thread_id) WHERE thread_id IS NOT NULL`;
+  yield* sql`CREATE INDEX IF NOT EXISTS project_todos_run ON project_todos(run_id) WHERE run_id IS NOT NULL`;
 });

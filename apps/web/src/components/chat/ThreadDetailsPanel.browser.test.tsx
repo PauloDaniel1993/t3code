@@ -871,8 +871,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
               task(`old:${index}`, `Old ${index}`, "done"),
             ),
           ].filter((_, index) =>
-            input.completedLimit === 10
-              ? index < 9 || index === 11
+            input.completedLimit === 5
+              ? index < 4 || index === 11
               : index < (input.completedLimit ?? 0),
           ),
         ],
@@ -921,14 +921,14 @@ it("keeps the project's tasks reachable on a short card", async () => {
     .toBeChecked();
   // A section opens with a few, so the rest of the card stays near.
   const completed = page.getByRole("list", { name: "Complete" }).getByRole("checkbox");
-  await expect.element(completed).toHaveLength(10);
+  await expect.element(completed).toHaveLength(5);
   // The keyboard goes to the first new row, for someone who can only read the list to its menu.
   appAtomRegistry.set(canEdit, false);
-  await page.getByRole("button", { name: "Show 2 more" }).click();
+  await page.getByRole("button", { name: "Show 7 more" }).click();
   await expect.element(completed).toHaveLength(12);
-  await expect.element(page.getByRole("button", { name: "Task actions Old 8" })).toHaveFocus();
+  await expect.element(page.getByRole("button", { name: "Task actions Old 3" })).toHaveFocus();
   appAtomRegistry.set(canEdit, true);
-  expect([...new Set(requested)]).toEqual([0, 10, 110]);
+  expect([...new Set(requested)]).toEqual([0, 5, 105]);
 
   // A row drags as a whole, so its words are copied from its menu.
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -1433,6 +1433,16 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await expect.poll(() => saves.length).toBe(5);
   saves[4]!();
   await expect.element(adding).toHaveValue("");
+
+  // An agent completes the task whose row has the keyboard: the next row takes it.
+  appAtomRegistry.set(sidebarDone, false);
+  const sidebar = page.getByRole("checkbox", { name: "Fix the sidebar" });
+  await expect.element(sidebar).toBeVisible();
+  (sidebar.element() as HTMLElement).focus();
+  appAtomRegistry.set(sidebarDone, true);
+  await expect
+    .element(page.getByRole("checkbox", { name: "Write the notes for the release" }))
+    .toHaveFocus();
 
   // The list stops loading: it says so, and the tasks already here stay on screen.
   appAtomRegistry.set(offline, true);

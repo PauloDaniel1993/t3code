@@ -41,6 +41,7 @@ import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/serve
 import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 
 const COMPLETED_SHOWN = 100;
+const LEFT_OUT_MAX = 1_000;
 
 /** The thread an agent calls from, which limits it to that project's list. */
 export interface TodoCaller {
@@ -50,9 +51,9 @@ export interface TodoCaller {
   readonly runId?: RunId | null;
   /** A thread that is not at work, which therefore does not keep its items from the caller. */
   readonly idleHolder?: ThreadId | undefined;
-  /** The completion that a message of this run was sent to have done again. */
+  /** The completion that a message of this thread was sent to have done again. */
   readonly redoes?: string | undefined;
-  /** The send to several models that gave this run the item: the first of them to finish ends it. */
+  /** The send to several models that gave it the item: the first of them to finish ends it. */
   readonly shared?: string | undefined;
 }
 
@@ -82,9 +83,8 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<{ readonly id: TodoId }, TodoError>;
     /**
      * Marks an item of the caller's project as done, unless a thread is working on it that did not
-     * get it in the same send. A
-     * `revision` other than the item's is refused with the item's current words and revision:
-     * the caller worked from words the user has changed since.
+     * get it in the same send. A `revision` other than the item's is refused with the item's
+     * current words and revision: the caller worked from words the user has changed since.
      */
     readonly complete: (
       id: TodoId,
@@ -208,8 +208,11 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
         : Effect.succeed(record),
   );
   const gone = records.flatMap((record) => ("gone" in record ? [record.todoId] : []));
+  leftOut.delete(messageId);
   if (gone.length > 0) leftOut.set(messageId, gone);
-  else leftOut.delete(messageId);
+  // Asked for once the message is stored as received, which is soon after this.
+  const [oldest] = leftOut.keys();
+  if (leftOut.size > LEFT_OUT_MAX && oldest !== undefined) leftOut.delete(oldest);
   return { ...message, context: { ...context, records } };
 });
 
@@ -226,7 +229,7 @@ const NO_PROJECT: Refusal = { message: "This project no longer exists.", reason:
 
 /** What a thread hears when the revision it completes a task with is not the task's. */
 const unconfirmed = (id: TodoId, text: string) =>
-  `This to-do does not read as that revision says: the user may have changed it since you got it. It now reads:\n${text}\nCheck that all of it is done, and do what is missing. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
+  `This task does not read as that revision says: the user may have changed it since you got it. It now reads:\n${text}\nCheck that all of it is done, and do what is missing. Once it is finished and checked, call complete_todo(${JSON.stringify({ todoId: id, revision: todoRevision(text) })}).`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -249,7 +252,7 @@ const make = Effect.gen(function* () {
         SELECT ${columns} FROM project_todos
         WHERE project_id = ${projectId}
           AND ${named === undefined ? sql`status IN ('todo', 'doing')` : sql`todo_id IN ${sql.in(named)}`}
-        ORDER BY CASE status WHEN 'doing' THEN status_at ELSE created_at END DESC, rowid DESC
+        ORDER BY status_at DESC, rowid DESC
       `.pipe(Effect.flatMap(decodeRows));
       const completed = yield* sql`
         SELECT ${columns} FROM project_todos
@@ -367,9 +370,9 @@ const make = Effect.gen(function* () {
       AND (status <> 'doing' OR thread_id IN (${caller.threadId}, ${caller.idleHolder ?? null})
         OR shared = ${caller.shared ?? null})`;
   const unknownTo = (id: TodoId) =>
-    `This project has no to-do with id ${id}. Call list_todos for its current list.`;
+    `This project has no task with id ${id}. Call list_todos for its current list.`;
   const heldElsewhere =
-    "Another thread is working on this to-do, so it is not yours to complete. Leave it, and tell the user if its work is done.";
+    "Another thread is working on this task, so it is not yours to complete. Leave it, and tell the user if its work is done.";
   /** Why an agent's completion was refused, for a row that exists. */
   const refusal = (id: TodoId, caller: TodoCaller) => (row: typeof Row.Type) => ({
     message: row.projectId !== caller.projectId ? unknownTo(id) : heldElsewhere,
@@ -432,7 +435,7 @@ const make = Effect.gen(function* () {
       const now = yield* nowIso;
       // Sent to be redone, and done before the follower put it in Doing: its late `take` then
       // finds another completion than the one it was sent for.
-      const redone = sql`(status = 'done' AND status_at = ${caller.redoes ?? null})`;
+      const redone = sql`(status = 'done' AND status_at IS ${caller.redoes ?? null})`;
       const open = sql`(status <> 'done' OR ${redone})`;
       const [row] = yield* write(
         "Could not complete the task.",

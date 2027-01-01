@@ -42,7 +42,14 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
@@ -235,7 +242,12 @@ function TodoField(props: {
         submitAfterDictation();
       }}
     >
-      <div className={cn("min-w-28 flex-1", props.onCancel && "basis-full")}>
+      <div
+        className={cn(
+          "min-w-28 flex-1",
+          props.onCancel ? "basis-full" : "pointer-coarse:self-center",
+        )}
+      >
         <TextFieldDictationCover speech={speech}>
           <Textarea
             ref={textareaRef}
@@ -253,7 +265,7 @@ function TodoField(props: {
           />
         </TextFieldDictationCover>
       </div>
-      <div className="ms-auto flex min-h-[calc(1lh+6px)] max-w-full flex-wrap items-center justify-end gap-0.5">
+      <div className="ms-auto flex min-h-[calc(1lh+6px)] max-w-full flex-wrap items-center justify-end gap-0.5 pointer-coarse:gap-0 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
         <TextFieldSpeechControls speech={speech} disabled={saving} />
         {props.onCancel ? (
           <Button
@@ -303,7 +315,7 @@ function TodoThreadLink(props: {
     providers.find((candidate) => candidate.instanceId === instanceId),
   );
   const className =
-    "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground pointer-coarse:py-1";
+    "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground pointer-coarse:-mb-2 pointer-coarse:min-h-9";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
   // In the sidebar's words.
   const waitsForUser = {
@@ -421,14 +433,15 @@ function TodoStatusMark(props: {
 function focusAfterLeaving(row: HTMLElement | null): () => void {
   const mark = (neighbour: Element | null | undefined) =>
     neighbour?.querySelector<HTMLElement>('[role="checkbox"]');
-  const target =
-    mark(row?.nextElementSibling) ??
-    mark(row?.previousElementSibling) ??
-    row?.closest("[data-project-todos]")?.querySelector<HTMLElement>("button[aria-expanded]");
+  const target = mark(row?.nextElementSibling) ?? mark(row?.previousElementSibling);
+  const toggle = row
+    ?.closest("[data-project-todos]")
+    ?.querySelector<HTMLElement>("button[aria-expanded]");
   return () => {
     const active = row?.ownerDocument.activeElement;
     if (active && active !== row?.ownerDocument.body && !row?.contains(active)) return;
-    if (target?.isConnected) target.focus();
+    // The neighbour may have left with it.
+    (target?.isConnected ? target : toggle)?.focus();
   };
 }
 
@@ -502,6 +515,13 @@ function TodoRow(props: {
           description: thrownErrorMessage(error) ?? String(error),
         }),
     );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an agent or another device moves the task too: the row leaves with the keyboard focus it has, which only its removal tells
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    return () => {
+      if (row?.contains(document.activeElement)) queueMicrotask(focusAfterLeaving(row));
+    };
+  }, []);
   const stopEditing = () => {
     // A held row leaves this list when its edit ends, so focus goes to a neighbour, not its menu.
     const refocus = props.held ? focusAfterLeaving(rowRef.current) : null;
@@ -901,7 +921,7 @@ export function ThreadDetailsTodos(props: {
           type="button"
           aria-expanded={compactOpen}
           aria-label={list ? toggleLabel(compactOpen) : gt`Project tasks`}
-          className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
+          className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset pointer-coarse:h-9"
           onClick={() => setCompactOpen(!compactOpen)}
         >
           <span className="min-w-0 flex-1 truncate">{gt`Project tasks`}</span>

@@ -23,7 +23,7 @@ narrow the search. Files outside the primary folder are inserted with their full
 
 ## Project tasks
 
-On web and desktop, each project has a to-do list under **Project tasks** in the thread's details card. Type a task or dictate it with the microphone.
+On web and desktop, each project has its own list under **Project tasks** in the thread's details card. Type a task or dictate it with the microphone.
 
 - Drag a task into the composer, or choose **Add to message** in its menu. Once an agent receives it, the task moves to **Doing** and links to that thread. The agent marks it complete when the work is done. Sent to several models, the first to finish completes it. One without T3 Code's tools says so in its reply instead, and you tick the task.
 - A task in **Doing** shows **Idle** when its thread stopped without finishing it. Send it to any thread to continue, or choose **Move to To do**. Settling the thread does that too.

@@ -19,7 +19,7 @@ const readThread = Effect.fnUntraced(function* (threadId: ThreadId) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   return yield* threads
     .getThreadShell(threadId)
-    .pipe(Effect.mapError(() => invalid("Could not read the to-do's thread.")));
+    .pipe(Effect.mapError(() => invalid("Could not read the task's thread.")));
 });
 
 /** Every tool works on the calling thread's own project, so lists never mix. */
@@ -34,31 +34,30 @@ const readCaller = Effect.gen(function* () {
 });
 
 /**
- * A to-do as the caller's turn was sent it: to have a completion redone, or in a message to several
- * models. Its agent may be done before the to-do is in Doing.
+ * A to-do as a thread was last sent it: to have a completion redone, or in a message to several
+ * models. Its agent may finish it in a later turn, or before the to-do is in Doing.
  */
-const sentInTurn = Effect.fnUntraced(function* (
-  caller: Effect.Success<typeof readCaller>,
-  todoId: TodoId,
-) {
-  if (caller.runId === null) return undefined;
+const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId: TodoId) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  // Not one steered into the turn that its agent is yet to read.
-  const { turnItems } = yield* threads
-    .getThreadRecords(caller.threadId, ["turnItems"], {
-      turnItemRunIds: [caller.runId],
+  const { turnItems, runs } = yield* threads
+    .getThreadRecords(threadId, ["turnItems", "runs"], {
       turnItemTypes: ["user_message"],
-      turnItemStatuses: ["completed"],
+      runStatuses: ["rolled_back"],
     })
-    .pipe(Effect.mapError(() => invalid("Could not read the messages of this turn.")));
+    .pipe(Effect.mapError(() => invalid("Could not read this thread's messages.")));
+  const rewound = new Set<string | null>(runs.map((run) => run.id));
   return turnItems
     .flatMap((item) =>
-      item.type === "user_message" ? sentTodoContexts(item.text, item.context?.records ?? []) : [],
+      // A pending one is a steer that its agent is yet to read. One that never reached it is
+      // cancelled, and stays so when Resume sends it again.
+      item.type === "user_message" && item.status !== "pending" && !rewound.has(item.runId)
+        ? sentTodoContexts(item.text, item.context?.records ?? [])
+        : [],
     )
     .findLast((sent) => sent.todoId === todoId);
 });
 
-const linkedCallers = { refused: "change this project's to-dos" } as const;
+const linkedCallers = { refused: "change this project's tasks" } as const;
 
 /**
  * The words of one list are held to about 6,000 tokens of its caller's context: past that, the
@@ -96,7 +95,7 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
         .pipe(Effect.mapError(toFailure));
       if (todoId !== undefined) {
         if (list.todos.length > 0) return { ...list, todos: list.todos.map(inFull) };
-        return yield* invalid(`This project has no to-do with the id ${todoId}.`);
+        return yield* invalid(`This project has no task with the id ${todoId}.`);
       }
       const at = cutLength(list.todos.map((todo) => todo.text.length));
       return {
@@ -129,7 +128,8 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
           holder === undefined ||
           holder === caller.threadId ||
           holdsTodos(yield* readThread(holder));
-        const sent = holder === caller.threadId ? undefined : yield* sentInTurn(caller, todoId);
+        const sent =
+          holder === caller.threadId ? undefined : yield* lastSent(caller.threadId, todoId);
         return yield* todos
           .complete(
             todoId,

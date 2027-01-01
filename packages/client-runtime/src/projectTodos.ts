@@ -81,7 +81,7 @@ export const todoEditingRowsAtom = Atom.family((_listKey: string) =>
 );
 
 /** How many rows a section opens with, so the rest of the card stays near, and "Show more" adds. */
-export const TODO_FIRST_PAGE = 10;
+export const TODO_FIRST_PAGE = 5;
 export const TODO_PAGE = 100;
 
 export interface TodoSection {

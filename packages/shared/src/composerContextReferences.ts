@@ -392,6 +392,8 @@ const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
 
 function kindDisplayName(kind: ComposerContextKind): string {
+  // Agents repeat this word to the user, who knows it by the list's name.
+  if (kind === "todo") return "Project task";
   const spaced = kind.replace(/-/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
@@ -631,12 +633,12 @@ export function formatComposerContextProviderPayload(
         const [list, reason] = GONE_TODOS[record.gone];
         return [
           formatTodoContextWords(record),
-          `From the user's to-do list ${list}. Do not do it. Do what else the message asks, and say in your reply that you left this out because ${reason}.`,
+          `From the user's Project tasks list ${list}. Do not do it. Do what else the message asks, and say in your reply that you left this out because ${reason}.`,
         ].join("\n");
       }
       return [
         formatTodoContextWords(record),
-        `From the user's to-do list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. ${"toolless" in record ? "You have no tool to mark it complete: once it is finished and checked, say so in your reply, and the user does." : `Once it is finished and checked, also if that is in a later turn, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the to-do is finished. If it is unfinished, failing or waiting on the user, leave it open.`}`,
+        `From the user's Project tasks list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. ${"toolless" in record ? "You have no tool to mark it complete: once it is finished and checked, say so in your reply, and the user does." : `Once it is finished and checked, also if that is in a later turn, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the task is finished. If it is unfinished, failing or waiting on the user, leave it open.`}`,
       ].join("\n");
     case "environment":
       return [
@@ -654,7 +656,7 @@ export function formatTodoContextWords(record: TodoContextRecord): string {
   const note =
     quoted === record.text
       ? ""
-      : " (T3 Code added the invisible U+2060 after each currency sign; the to-do does not have it, so leave it out of what you write and do not mention it)";
+      : " (T3 Code added the invisible U+2060 after each currency sign; the task does not have it, so leave it out of what you write and do not mention it)";
   return [`todoId: ${record.todoId}`, `text${note}:`, indent(quoted)].join("\n");
 }
 

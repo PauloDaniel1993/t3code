@@ -31,11 +31,13 @@ const own = ProjectId.make("project:mcp-test");
 const otherProject = ProjectId.make("project:other");
 const other = ThreadId.make("thread:other-model");
 const current = RunId.make("run:mcp-test");
+const earlier = RunId.make("run:earlier");
 
 /** What the tools find when they ask about threads. Each test starts with this. */
 const unasked = {
   otherShell: { activityRunStatus: "running" } as object,
-  sentInRun: [] as ReadonlyArray<{ status: string; runId: RunId; type: string }>,
+  messages: [] as ReadonlyArray<object>,
+  rewound: [] as ReadonlyArray<RunId>,
 };
 const asked = { ...unasked };
 
@@ -58,14 +60,10 @@ const threadsLayer = Layer.effect(
   Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
     ThreadManagementService.ThreadManagementService.of({
       ...real,
-      getThreadRecords: (_id, _fields, filter) =>
-        Effect.sync(() => {
-          const matches = ({ status, runId, type }: (typeof asked.sentInRun)[number]) =>
-            filter?.turnItemStatuses?.includes(status as never) &&
-            filter.turnItemRunIds?.includes(runId) &&
-            filter.turnItemTypes?.includes(type as never);
-          return { turnItems: asked.sentInRun.filter(matches) } as never;
-        }),
+      getThreadRecords: () =>
+        Effect.sync(
+          () => ({ turnItems: asked.messages, runs: asked.rewound.map((id) => ({ id })) }) as never,
+        ),
       getThreadShell: (id) =>
         Effect.sync(() =>
           id === other
@@ -216,31 +214,38 @@ it.layer(layerServices)("the to-do tools", (it) => {
     }),
   );
 
-  it.effect("finish a finished to-do again only when this turn was sent it", () =>
+  it.effect("finish a finished to-do again only when their thread was sent it", () =>
     Effect.gen(function* () {
       const { todos, call } = yield* harness;
-      // Finished again, a to-do stays as it was completed, unless this turn was sent it to be redone.
+      // Finished again, a to-do stays as it was completed, unless it was sent to be redone.
       const { id: again } = yield* todos.add({ projectId: own, text: "Again" });
       const finish = call("complete_todo", { todoId: again, revision: todoRevision("Again") });
       yield* finish;
       const done = (yield* todos.find(own, again))!;
       const redo = [todoContextRecord(done)];
       const text = formatComposerContextReference(redo[0]!);
+      const first = {
+        text,
+        context: { records: [todoContextRecord({ ...done, completedAt: undefined })] },
+      };
       for (const [message, kept] of [
-        [
-          { text, context: { records: [todoContextRecord({ ...done, completedAt: undefined })] } },
-          true,
-        ],
+        [{}, true],
         [{ text: "No longer linked", context: { records: redo } }, true],
         // Steered into the turn, and not read yet.
         [{ text, context: { records: redo }, status: "pending" }, true],
-        // Sent to another turn.
-        [{ text, context: { records: redo }, runId: RunId.make("run:ended") }, true],
+        // Sent to a turn that was rewound.
+        [{ text, context: { records: redo }, runId: earlier }, true],
         [{ text, context: { records: redo } }, false],
       ] as const) {
-        asked.sentInRun = [
-          { type: "user_message", status: "completed", runId: current, ...message } as never,
-        ];
+        // The message that had it done the first time is in the thread too.
+        asked.messages = [{}, message].map((last) => ({
+          type: "user_message",
+          status: "completed",
+          runId: current,
+          ...first,
+          ...last,
+        }));
+        asked.rewound = [earlier];
         yield* TestClock.adjust("1 second");
         yield* finish;
         expect((yield* todos.find(own, again))!.completedAt === done.completedAt).toBe(kept);
@@ -278,33 +283,53 @@ it.layer(layerServices)("the to-do tools", (it) => {
         for (const working of [running, { status: "queued" }, asks(false)]) {
           asked.otherShell = working;
           expect(yield* call("complete_todo", finish)).toMatchObject({
-            message: expect.stringContaining("Another thread is working on this to-do"),
+            message: expect.stringContaining("Another thread is working on this task"),
           });
         }
         asked.otherShell = stopped;
         expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
-        // Sent to both in one message, it is done once one of them did it.
-        yield* todos.update({ id: shared.id, status: "todo" });
+        yield* todos.delete(shared.id);
+      }
+      // Sent to both in one message, it is done once one of them did it: in the turn that got the
+      // message, in a later one, or in one that Resume started with a message that did not arrive.
+      asked.otherShell = running;
+      const both = yield* todos.add({ projectId: own, text: "Both" });
+      const record = { ...todoContextRecord(both), shared: "send" };
+      for (const [sent, ends] of [
+        [
+          { runId: current, status: "completed" },
+          { status: "done", threadId },
+        ],
+        [
+          { runId: earlier, status: "completed" },
+          { status: "done", threadId },
+        ],
+        [
+          { runId: earlier, status: "cancelled" },
+          { status: "done", threadId },
+        ],
+        // The message was rewound, and with it the thread's part in the send.
+        [{ runId: earlier, status: "completed", rewound: true }, { code: "invalid_request" }],
+      ] as const) {
+        yield* todos.update({ id: both.id, status: "todo" });
         yield* todos.take({
           threadId: other,
           projectId: own,
-          runId: RunId.make(`run:${text}`),
-          todos: [{ todoId: shared.id, shared: "send" }],
+          runId: RunId.make("run:both"),
+          todos: [{ todoId: both.id, shared: "send" }],
           at: yield* DateTime.now,
         });
-        asked.otherShell = running;
-        const record = { ...todoContextRecord(shared), shared: "send" };
-        asked.sentInRun = [
+        asked.messages = [
           {
             type: "user_message",
-            status: "completed",
-            runId: current,
+            ...sent,
             text: formatComposerContextReference(record),
             context: { records: [record] },
-          } as never,
+          },
         ];
-        expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
-        asked.sentInRun = [];
+        asked.rewound = "rewound" in sent ? [earlier] : [];
+        const finish = { todoId: both.id, revision: todoRevision("Both") };
+        expect(yield* call("complete_todo", finish)).toMatchObject(ends);
       }
     }),
   );

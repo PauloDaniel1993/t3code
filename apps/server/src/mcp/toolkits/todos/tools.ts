@@ -26,18 +26,18 @@ const ReadTodo = Schema.Struct({ ...Todo.fields, revision: Schema.optional(Schem
 const ListTodosTool = Tool.make("list_todos", {
   ...shared,
   description:
-    "List the open to-dos in the user's Project tasks list for this thread's project in T3 Code. Not your own task plan or delegated tasks.",
+    "List the open tasks in the user's Project tasks list for this thread's project in T3 Code. Not your own task plan or delegated tasks.",
   parameters: Schema.Struct({
     includeCompleted: Schema.optional(Schema.Boolean).annotate({
-      description: "Also return the latest completed to-dos.",
+      description: "Also return the latest completed ones.",
     }),
     todoId: Schema.optional(TodoId).annotate({
-      description: "Return only this to-do, with its text in full.",
+      description: "Return only this task, with its text in full.",
     }),
   }),
   success: Schema.Struct({ todos: Schema.Array(ReadTodo), completedCount: Schema.Number }),
 })
-  .annotate(Tool.Title, "List project to-dos")
+  .annotate(Tool.Title, "List project tasks")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
@@ -45,27 +45,27 @@ const ListTodosTool = Tool.make("list_todos", {
 
 const AddTodoTool = Tool.make("add_todo", {
   ...shared,
-  description: "Add a to-do to the user's Project tasks list for this project, only when they ask.",
+  description: "Add a task to the user's Project tasks list for this project, only when they ask.",
   parameters: Schema.Struct({ text: TodoText }),
   success: ReadTodo,
 })
-  .annotate(Tool.Title, "Add a project to-do")
+  .annotate(Tool.Title, "Add a project task")
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CompleteTodoTool = Tool.make("complete_todo", {
   ...shared,
   description:
-    "Mark a to-do of the user's Project tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
+    "Mark a task of the user's Project tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
   parameters: Schema.Struct({
     todoId: TodoId,
     revision: Schema.String.check(Schema.isMaxLength(16)).annotate({
-      description: "The revision given with the to-do. list_todos returns the current one.",
+      description: "The revision given with the task. list_todos returns the current one.",
     }),
   }),
   success: Todo,
 })
-  .annotate(Tool.Title, "Complete a project to-do")
+  .annotate(Tool.Title, "Complete a project task")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);

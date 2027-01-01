@@ -150,7 +150,7 @@ it.effect("keeps each project's list apart, for clients, agents and dragged item
 
     // An agent can only finish its own project's items, even when it knows another id.
     const foreign = yield* completes(dragon, threadA, runOf("m")).pipe(Effect.flip);
-    assert.include(foreign.message, "no to-do with id");
+    assert.include(foreign.message, "no task with id");
 
     // A chip dragged into another project's thread does not link the item to it.
     yield* send("m", threadA, [dragon]);
@@ -676,7 +676,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
       yield* Queue.takeN(started, 2).pipe(Effect.timeout("25 seconds"));
       const starts = yield* Ref.get(turns);
       const told = starts.map(({ text }) => text);
-      assert.include(delivered[2], "[Todo: b, reworded; ref=");
+      assert.include(delivered[2], "[Project task: b, reworded; ref=");
       assert.include(delivered[2], todoRevision("b, reworded"));
       for (const text of [told[0], told[1]]) assert.include(text, "call complete_todo(");
       assert.include(told[2], "completed after this message was sent. Do not do it.");
@@ -839,6 +839,8 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       yield* send("several again", threadB, [{ ...taken!, shared: draft }]);
       assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
       yield* byOther;
+      // Also once one that was at it still says that it has finished.
+      yield* completes(reworded, threadA, runOf("late"), { shared: draft });
       assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), finished);
     }
     // An agent that was told to leave it out does not get it, also if the other stops before it
@@ -882,8 +884,13 @@ it.effect("edits, reopens and deletes, and streams only its own project", () =>
     assert.deepStrictEqual(seen.at(-1), ["done:Fix it"]);
     assert.isFalse(seen.flat().some((entry) => entry.includes("dragon")));
 
+    // One that comes back is first in To do, where it is on screen however many there are.
+    const newer = yield* todos.add({ projectId: app, text: "Newer" });
+    yield* tick;
     const reopened = yield* todos.update({ id: todo.id, status: "todo" });
     assert.isUndefined(reopened.completedAt);
+    assert.deepStrictEqual((yield* todos.list({ projectId: app })).todos, [reopened, newer]);
+    yield* todos.delete(newer.id);
     // Words saved from an edit that began on an open task leave it where it is, unless a thread
     // completed it just before: then it opens again, since nobody did the new words.
     const edit = { id: todo.id, reopen: true };
