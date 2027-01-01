@@ -24,7 +24,7 @@ export function TodoContextChip(props: {
           data-markdown-copy={props.copyMarkdown}
         >
           {redo ? <ListRestartIcon /> : <ListTodoIcon />}
-          <ContextChipLabel>{label}</ContextChipLabel>
+          <ContextChipLabel>{redo ? gt`Redo: ${{ label }}` : label}</ContextChipLabel>
         </ContextChip>
       }
       label={

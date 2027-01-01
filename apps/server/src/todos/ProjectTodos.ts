@@ -11,7 +11,10 @@ import {
   todoRevision,
   type TodoUpdateInput,
 } from "@t3tools/contracts/todo";
-import type { DeliveredTodoRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  type DeliveredTodoRecord,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -83,8 +86,9 @@ export class ProjectTodos extends Context.Service<
       input: TodoClaim & { readonly runId: RunId; readonly at: DateTime.Utc },
     ) => Effect.Effect<void, TodoError>;
     /**
-     * Notes on these items, and no others, that they wait in the thread's queue. An item has one
-     * note, which a thread that is not `idle` keeps. It changes nothing else.
+     * Notes on these items, and no others, that a message that links them waits in this thread.
+     * An item has one note, which a thread that is not `idle` keeps. Finishing or reopening the
+     * item leaves it: the message still waits.
      */
     readonly queue: (input: TodoClaim) => Effect.Effect<void, TodoError>;
     readonly hasQueued: (threadId: ThreadId) => Effect.Effect<boolean, TodoError>;
@@ -166,7 +170,8 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
     return find(record.projectId, record.todoId).pipe(
       Effect.map((todo): DeliveredTodoRecord => {
         if (todo === null) return { ...record, gone: "deleted" };
-        const reworded = { ...record, text: todo.text };
+        const { label, text } = todoContextRecord(todo);
+        const reworded = { ...record, label, text };
         return todo.status === "done" && todo.completedAt !== record.completedAt
           ? { ...reworded, gone: "finished" }
           : reworded;
@@ -354,7 +359,6 @@ const make = Effect.gen(function* () {
             text = COALESCE(${text ?? null}, text),
             thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
             run_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE run_id END,
-            queued_thread_id = CASE WHEN ${next} = 'done' THEN NULL ELSE queued_thread_id END,
             done_thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE done_thread_id END,
             done_run_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE done_run_id END,
             status_at = CASE WHEN ${next} IS NULL OR ${next} = status
@@ -412,7 +416,6 @@ const make = Effect.gen(function* () {
             UPDATE project_todos SET
               thread_id = CASE WHEN ${redone} THEN ${caller.threadId} ELSE thread_id END,
               run_id = CASE WHEN ${redone} THEN ${caller.runId ?? null} ELSE run_id END,
-              queued_thread_id = CASE WHEN ${open} THEN NULL ELSE queued_thread_id END,
               done_thread_id = CASE WHEN ${open} THEN ${caller.threadId} ELSE done_thread_id END,
               done_run_id = CASE WHEN ${open} THEN ${caller.runId ?? null} ELSE done_run_id END,
               status_at = CASE WHEN ${open} THEN ${now} ELSE status_at END,
@@ -459,7 +462,9 @@ const make = Effect.gen(function* () {
 
   const queue: ProjectTodos["Service"]["queue"] = Effect.fn("ProjectTodos.queue")(
     function* (input) {
-      const waits = claimed(input);
+      const { projectId, todos } = input;
+      const ids = todos.map(({ todoId }) => todoId);
+      const waits = sql`(project_id = ${projectId} AND todo_id IN ${sql.in(ids)})`;
       yield* write(
         "Could not link the task to its thread.",
         // Only rows that change, so the list is not sent again for the others.

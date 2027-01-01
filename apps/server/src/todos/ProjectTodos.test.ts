@@ -284,6 +284,8 @@ it.effect("follows an item from message to completion", () =>
     }
     yield* send("behind", threadA, [done]);
     yield* waits("behind", threadA, [done]);
+    yield* shows("a, and b:done thread-b queued thread-a");
+    yield* begins("behind", threadA, [done]);
     yield* shows("a, and b:done thread-b");
     yield* todos.update({ id: todo.id, status: "todo" });
     yield* send("m2", threadB, [todo]);
@@ -306,6 +308,7 @@ it.effect("follows an item from message to completion", () =>
         yield* tick;
         yield* handle({ ...event, threadId: threadB });
         yield* shows("a, and b:todo");
+        queued.clear();
       }
     }
 
@@ -355,7 +358,14 @@ it.effect("puts an item in Doing when an agent gets its message, and not before"
     // What was finished meanwhile stays so when its turn begins.
     yield* writes("waits", threadA, [a, b]);
     yield* todos.update({ id: a.id, status: "done" });
-    yield* shows("a:done", "b:todo queued thread-a");
+    yield* shows("a:done queued thread-a", "b:todo queued thread-a");
+    // Reopened, it still waits with its message, so no other thread gets it.
+    working.add(threadA);
+    yield* todos.update({ id: a.id, status: "todo" });
+    yield* send("other", threadB, [a]);
+    yield* shows("a:todo queued thread-a", "b:todo queued thread-a");
+    working.delete(threadA);
+    yield* todos.update({ id: a.id, status: "done" });
     yield* begins("waits", threadA, [a, b]);
     yield* shows("a:done", "b:doing thread-a");
 
@@ -486,12 +496,13 @@ it.effect("undoes what a rewound turn did", () =>
     yield* shows("a:done thread-b", "b:done thread-a");
     yield* rewind(second, threadB);
     yield* shows("a:doing thread-a", "b:done thread-a");
-    // Not to one that only had it in its queue.
+    // Not to one that only has it in its queue, where it goes on to wait.
     yield* todos.update({ id: a.id, status: "todo" });
     yield* waits("queued", threadA, [a]);
     yield* completes(a, threadB, second);
     yield* rewind(second, threadB);
-    yield* shows("a:todo", "b:done thread-a");
+    yield* shows("a:todo queued thread-a", "b:done thread-a");
+    yield* runIs(runOf("queued"), threadA, "cancelled");
     yield* send("first", threadA, [a]);
     // Not if that one moved to another project since, where its agent cannot complete it.
     yield* completes(a, threadB, second, { idleHolder: threadA });
@@ -822,7 +833,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
         "b, reworded:doing thread-a",
         "c:todo",
         "d:doing thread-a",
-        "e:done",
+        "e:done queued thread-a",
       );
       yield* todos.delete(c!.id);
       yield* dispatch(c!, "queue_after_active", "c once more");
@@ -830,7 +841,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
       yield* Queue.takeN(started, 4).pipe(Effect.timeout("5 seconds"));
       const starts = yield* Ref.get(turns);
       const told = starts.map(({ text }) => text);
-      assert.include(delivered[1], "b, reworded");
+      assert.include(delivered[1], "[Todo: b, reworded; ref=");
       assert.include(delivered[1], todoRevision("b, reworded"));
       for (const text of [told[0], told[1]]) assert.include(text, "call complete_todo(");
       assert.include(told[2], "completed after this message was sent. Do not do it.");

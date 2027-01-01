@@ -135,6 +135,8 @@ it("refuses to send a task another thread is doing, or one that was deleted", as
   // Nothing to ask for one that is open again.
   const again = { ...task("c", "todo") };
   expect(unsendableTodo([chip(old)], here, known(again), keeps)).toBeNull();
+  const reopened = { todos: [again, mine], completedCount: 0 };
+  expect(heldTodoRecords(reopened, [chip(old)])).toEqual([chip(again)]);
   const gone = chip(task("gone", "todo"));
   expect(unsendableTodo([chip(old), gone], here, known(old), keeps)).toEqual({
     reason: "deleted",

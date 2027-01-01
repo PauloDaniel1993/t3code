@@ -177,12 +177,13 @@ export const liveTodos = (
 
 /**
  * The records of the tasks a draft holds, in the words those tasks have now. Which completion a
- * message asks to redo is the user's choice, so that stays as it was attached.
+ * message asks to redo is the user's choice, so that stays as it was attached until the task is open.
  */
 export const heldTodoRecords = (list: TodoListResult, held: ReadonlyArray<TodoContextRecord>) =>
   list.todos.flatMap((todo) => {
     const record = held.find(({ todoId }) => todoId === todo.id);
-    return record ? [todoContextRecord({ ...todo, completedAt: record.completedAt })] : [];
+    const completedAt = todo.status === "done" ? record?.completedAt : undefined;
+    return record ? [todoContextRecord({ ...todo, completedAt })] : [];
   });
 
 /**

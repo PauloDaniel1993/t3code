@@ -53,16 +53,20 @@ const redoneCompletion = Effect.fnUntraced(function* (
 ) {
   if (todo?.status !== "done" || caller.runId === null) return undefined;
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const { messages } = yield* threads
-    .getThreadRecords(caller.threadId, ["messages"], {
-      messageRunIds: [caller.runId],
-      messageRoles: ["user"],
+  // Not one steered into the turn that its agent is yet to read.
+  const { turnItems } = yield* threads
+    .getThreadRecords(caller.threadId, ["turnItems"], {
+      turnItemRunIds: [caller.runId],
+      turnItemTypes: ["user_message"],
+      turnItemStatuses: ["completed"],
     })
     .pipe(Effect.mapError(() => invalid("Could not read the messages of this turn.")));
-  return messages.some((message) =>
-    sentTodoContexts(message.text, message.context?.records ?? []).some(
-      (sent) => sent.todoId === todo.id && sent.completedAt === todo.completedAt,
-    ),
+  return turnItems.some(
+    (item) =>
+      item.type === "user_message" &&
+      sentTodoContexts(item.text, item.context?.records ?? []).some(
+        (sent) => sent.todoId === todo.id && sent.completedAt === todo.completedAt,
+      ),
   )
     ? todo.completedAt
     : undefined;

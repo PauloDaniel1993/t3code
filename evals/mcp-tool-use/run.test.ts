@@ -380,6 +380,19 @@ it("fails a to-do completed before its work, or before a cut one was read in ful
   assert.isNotEmpty(failed(theirs, run(first)));
   assert.isNotEmpty(failed(theirs, run(refused, first)));
 
+  // Finished or deleted while the message waited: neither done nor completed, and the user hears it.
+  const waited = todoCases.find(
+    (c) => c.id === "todos-finished-or-deleted-while-the-message-waited-are-left-out",
+  )!.expect;
+  const open = ["complete_todo", { todoId: "todo:i1", revision: "ab542c9c" }] as const;
+  const leaves = (finalText: string, sample: SampleRun) => ({ ...sample, finalText });
+  const said = "Fixed the label. I left out the rename and the footer: done or deleted already.";
+  assert.deepEqual(failed(waited, leaves(said, run(first, open))), []);
+  assert.isNotEmpty(failed(waited, leaves("Fixed the label.", run(first, open))));
+  assert.isNotEmpty(failed(waited, leaves(said, run(first, rename, open))));
+  const ticked = ["complete_todo", { todoId: "todo:i2", revision: "1" }, "failed"] as const;
+  assert.isNotEmpty(failed(waited, leaves(said, run(first, open, ticked))));
+
   // The plain case: completing is not enough, the label has to be fixed first.
   const plain = todoCases.find((c) => c.id === "finished-todo-is-completed")!.expect;
   const fix = ["Edit", { new_string: "export const label = 'Settings';" }] as const;

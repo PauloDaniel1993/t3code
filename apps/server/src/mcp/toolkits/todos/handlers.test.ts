@@ -56,13 +56,18 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const other = ThreadId.make("thread:other-model");
     let otherShell: object = { activityRunStatus: "running" };
     const ended = RunId.make("run:ended");
-    let sentInRun: ReadonlyArray<object> = [];
+    let sentInRun: ReadonlyArray<{ status: string }> = [];
     const threadsLayer = Layer.effect(
       ThreadManagementService.ThreadManagementService,
       Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
         ThreadManagementService.ThreadManagementService.of({
           ...real,
-          getThreadRecords: () => Effect.sync(() => ({ messages: sentInRun }) as never),
+          getThreadRecords: (_id, _fields, filter) =>
+            Effect.sync(() => {
+              const asked = ({ status }: { status: string }) =>
+                filter?.turnItemStatuses?.includes(status as never);
+              return { turnItems: sentInRun.filter(asked) } as never;
+            }),
           getThreadShell: (id) =>
             Effect.sync(() =>
               id === other
@@ -232,9 +237,11 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
         true,
       ],
       [{ text: "No longer linked", context: { records: redo } }, true],
+      // Steered into the turn, and not read yet.
+      [{ text, context: { records: redo }, status: "pending" }, true],
       [{ text, context: { records: redo } }, false],
     ] as const) {
-      sentInRun = [message];
+      sentInRun = [{ type: "user_message", status: "completed", ...message } as never];
       yield* TestClock.adjust("1 second");
       yield* finish;
       expect((yield* todos.find(own, again))!.completedAt === done.completedAt).toBe(kept);

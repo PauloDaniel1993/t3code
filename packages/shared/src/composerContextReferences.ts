@@ -619,15 +619,17 @@ export function projectComposerContextForProvider(input: {
   const isExample = ({ contextId, start, end }: ComposerContextReferenceOccurrence) =>
     !recordsById.has(contextId) && inline.some((code) => code.start <= start && end <= code.end);
   const body = expandAssistantCitationsForProvider(
-    replaceComposerContextReferences(input.text, (occurrence) =>
-      isExample(occurrence)
-        ? occurrence.source
-        : formatComposerContextProviderMarker(
-            recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
-            occurrence.label,
-            occurrence.contextId,
-          ),
-    ),
+    replaceComposerContextReferences(input.text, (occurrence) => {
+      if (isExample(occurrence)) return occurrence.source;
+      const { contextId } = occurrence;
+      const record = recordsById.get(contextId);
+      return formatComposerContextProviderMarker(
+        record?.kind ?? occurrence.kind,
+        // A task reworded since its message was sent is named in its words of now.
+        record?.kind === "todo" ? record.label : occurrence.label,
+        contextId,
+      );
+    }),
   );
   const seen = new Set<ComposerContextId>();
   const entries: string[] = [];
