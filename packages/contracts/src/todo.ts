@@ -44,7 +44,7 @@ export const Todo = Schema.Struct({
   projectId: ProjectId,
   text: TodoText,
   status: TodoStatus,
-  /** The thread that is doing it or did it. */
+  /** The thread that is doing it, did it, or gave it back when it was settled. */
   threadId: Schema.optional(ThreadId),
   /** That thread's title: a client may not have loaded the thread. */
   threadTitle: Schema.optional(Schema.String),

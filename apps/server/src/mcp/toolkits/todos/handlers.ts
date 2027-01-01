@@ -37,7 +37,7 @@ const readCaller = Effect.gen(function* () {
  * A to-do as a thread was last sent it: to have a completion redone, or in a message to several
  * models. Its agent may finish it in a later turn, or before the to-do is in Doing.
  */
-const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId: TodoId) {
+export const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId: TodoId) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const { turnItems, runs } = yield* threads
     .getThreadRecords(threadId, ["turnItems", "runs"], {

@@ -41,7 +41,6 @@ import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/serve
 import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 
 const COMPLETED_SHOWN = 100;
-const LEFT_OUT_MAX = 1_000;
 
 /** The thread an agent calls from, which limits it to that project's list. */
 export interface TodoCaller {
@@ -94,10 +93,21 @@ export class ProjectTodos extends Context.Service<
     /**
      * Puts the items of a message that a run's agent received at `at` in Doing, with that run. It
      * takes those of the thread's project that are in To do, with one of the `idle` threads, or
-     * sent to be done again. One that was moved or finished since it was sent stays as it is.
+     * sent to be done again. One that was moved or finished since it was sent stays as it is, and so
+     * does one that this message's agent was told to leave out.
      */
     readonly take: (
-      input: TodoClaim & { readonly runId: RunId; readonly at: DateTime.Utc },
+      input: TodoClaim & {
+        readonly messageId: MessageId;
+        readonly runId: RunId;
+        readonly at: DateTime.Utc;
+      },
+    ) => Effect.Effect<void, TodoError>;
+    /** Which of its items the agent of a message is told to leave out, each time it is delivered. */
+    readonly leaveOut: (
+      messageId: MessageId,
+      items: ReadonlyArray<TodoId>,
+      left: ReadonlyArray<TodoId>,
     ) => Effect.Effect<void, TodoError>;
     /**
      * Puts what a rewound run took or completed back in To do. What a later run or the user did
@@ -105,14 +115,12 @@ export class ProjectTodos extends Context.Service<
      */
     readonly undo: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
-     * Puts what a thread is doing back in To do, or only items that are not of the project it
-     * `stays` in.
+     * Puts what a thread is doing back in To do, still with a link to it: its work so far is there.
+     * With `stays`, only items that are not of that project, and without the link.
      */
     readonly release: (threadId: ThreadId, stays?: ProjectId) => Effect.Effect<void, TodoError>;
-    /** What a deleted thread finished no longer links to it. */
+    /** What a deleted thread finished or gave back no longer links to it. */
     readonly forget: (threadId: ThreadId) => Effect.Effect<void, TodoError>;
-    /** What the agent of each message was told to leave out, so its thread does not take it. */
-    readonly leftOut: Map<MessageId, ReadonlyArray<TodoId>>;
     /** The threads that have an item in Doing. */
     readonly holders: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
   }
@@ -163,9 +171,10 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
 });
 
 /**
- * A message with its tasks as they are when it reaches an agent, which may be long after it was
- * sent: with their words of now, and marked if one is no longer to be done here. A task that can't
- * be read goes as it was sent, but never without knowing which project the thread is in.
+ * A message with its tasks as they are when it reaches an agent, in their words of now and marked
+ * if one is not to be done here. A task that can't be read goes as it was sent, but never without
+ * knowing the thread's project. The message that began `runId` takes what it asks for, also from a
+ * thread that stopped while this one's workspace was prepared.
  */
 export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(function* <
   Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId">,
@@ -174,15 +183,17 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
   threads: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getThreadShell">,
   session: Pick<ProviderAdapterSessionRuntime, "providerSession">,
   message: Message,
-  messageId: MessageId,
+  { messageId, runId }: { readonly messageId: MessageId; readonly runId?: RunId },
 ) {
   const { context, threadId } = message;
   if (Option.isNone(todos) || !context?.records.some(isTodoRecord)) {
     return message;
   }
-  const { find, leftOut } = todos.value;
+  const { find, leaveOut, take } = todos.value;
   const { thread } = yield* threads.getThreadRecords(threadId, []);
   const { supportsMcpTools } = session.providerSession.capabilities.tools;
+  const idle: Array<ThreadId> = [];
+  const wanted: Array<TodoContextRecord> = [];
   const current = Effect.fnUntraced(function* (record: TodoContextRecord) {
     // Before any read, which could fail. The words it has by now are not for this thread's agent.
     if (record.projectId !== thread.projectId) return { ...record, gone: "moved" as const };
@@ -192,8 +203,11 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
     const holder =
       other === undefined
         ? null
-        : yield* threads.getThreadShell(other).pipe(Effect.orElseSucceed(() => null));
-    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder));
+        : yield* threads.getThreadShell(other).pipe(Effect.orElseSucceed(() => undefined));
+    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder ?? null));
+    if (gone === null && (todo?.status !== "doing" || other !== undefined)) wanted.push(record);
+    // One that cannot be read may be at work: it is asked for, and stays where it is.
+    if (other !== undefined && holder !== undefined && !holdsTodos(holder)) idle.push(other);
     const { label, text } = todo === null ? record : todoContextRecord(todo);
     return { ...record, label, text, ...(gone === null ? {} : { gone }) };
   });
@@ -208,11 +222,26 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
         : Effect.succeed(record),
   );
   const gone = records.flatMap((record) => ("gone" in record ? [record.todoId] : []));
-  leftOut.delete(messageId);
-  if (gone.length > 0) leftOut.set(messageId, gone);
-  // Asked for once the message is stored as received, which is soon after this.
-  const [oldest] = leftOut.keys();
-  if (leftOut.size > LEFT_OUT_MAX && oldest !== undefined) leftOut.delete(oldest);
+  const items = context.records.flatMap((record) => (isTodoRecord(record) ? [record.todoId] : []));
+  yield* leaveOut(messageId, items, gone).pipe(
+    Effect.andThen(
+      runId === undefined || wanted.length === 0 || !thread.projectId
+        ? Effect.void
+        : Effect.flatMap(DateTime.now, (at) =>
+            take({
+              threadId,
+              projectId: thread.projectId!,
+              messageId,
+              runId,
+              todos: wanted,
+              idle,
+              at,
+            }),
+          ),
+    ),
+    // The list is behind then. The message goes out all the same.
+    Effect.catch((cause) => Effect.logWarning("linking a message's tasks failed", { cause })),
+  );
   return { ...message, context: { ...context, records } };
 });
 
@@ -239,9 +268,9 @@ const make = Effect.gen(function* () {
     thread_id AS "threadId", created_at AS "createdAt", status_at AS "statusAt",
     (SELECT title FROM orchestration_v2_projection_threads AS thread
       WHERE thread.thread_id = project_todos.thread_id) AS "threadTitle", shared`;
-  /** Back in To do, with nothing left of the thread that had it. */
+  /** Back in To do. */
   const reopened = (at: string) => sql`
-    status = 'todo', status_at = ${at}, thread_id = NULL, run_id = NULL, shared = NULL`;
+    status = 'todo', status_at = ${at}, run_id = NULL, shared = NULL`;
 
   const list = Effect.fn("ProjectTodos.list")(function* (input: TodoListInput) {
     const { projectId } = input;
@@ -444,25 +473,28 @@ const make = Effect.gen(function* () {
           const [current] = yield* sql<{ text: string }>`
             SELECT text FROM project_todos WHERE todo_id = ${id} AND ${allowed(caller)} AND ${open}
           `;
-          if (current !== undefined && todoRevision(current.text) !== revision) {
+          if (current === undefined) return [];
+          if (todoRevision(current.text) !== revision) {
             return yield* new TodoError({ message: unconfirmed(id, current.text), todoId: id });
           }
-          // Whoever finished a task keeps it when it is completed again.
           return yield* sql`
             UPDATE project_todos SET
-              thread_id = CASE WHEN ${open} THEN ${caller.threadId} ELSE thread_id END,
-              run_id = CASE WHEN ${open} THEN ${caller.runId ?? null} ELSE run_id END,
-              shared = CASE WHEN thread_id = ${caller.threadId} OR NOT ${open}
+              shared = CASE WHEN status = 'doing' AND thread_id = ${caller.threadId}
                 THEN shared ELSE ${caller.shared ?? null} END,
-              status_at = CASE WHEN ${open} THEN ${now} ELSE status_at END,
-              status = 'done'
-            WHERE todo_id = ${id} AND ${allowed(caller)}
+              thread_id = ${caller.threadId}, run_id = ${caller.runId ?? null},
+              status_at = ${now}, status = 'done'
+            WHERE todo_id = ${id}
             RETURNING ${columns}
           `;
         }).pipe(sql.withTransaction),
         id,
       );
-      return row ?? (yield* refused(id, refusal(id, caller), { message: unknownTo(id) }));
+      if (row !== undefined) return row;
+      // Whoever finished a task keeps it when it is completed again: nothing changes.
+      const finished = yield* find(caller.projectId, id);
+      return finished?.status === "done"
+        ? finished
+        : yield* refused(id, refusal(id, caller), { message: unknownTo(id) });
     },
   );
 
@@ -490,17 +522,31 @@ const make = Effect.gen(function* () {
           shared = CASE ${sql.join(" ", false, "WHEN 0 THEN NULL")(sends)} END
         WHERE ${claimed(input)} AND status_at <= ${at}
           AND (status <> 'doing' OR thread_id IN ${sql.in(input.idle ?? [])})
+          AND left_out IS NOT ${input.messageId}
         RETURNING ${columns}
       `,
     );
   });
+
+  // Nothing of it shows in a list, so no subscriber is told.
+  const leaveOut: ProjectTodos["Service"]["leaveOut"] = Effect.fn("ProjectTodos.leaveOut")(
+    function* (messageId, items, left) {
+      const isLeft = sql`todo_id IN ${sql.in(left)}`;
+      yield* sql`
+        UPDATE project_todos SET left_out = CASE WHEN ${isLeft} THEN ${messageId} END
+        WHERE todo_id IN ${sql.in(items)} AND (${isLeft} OR left_out = ${messageId})
+      `.pipe(
+        Effect.mapError((cause) => new TodoError({ message: "Could not save the tasks.", cause })),
+      );
+    },
+  );
 
   const undo: ProjectTodos["Service"]["undo"] = Effect.fn("ProjectTodos.undo")(
     function* (runId, at) {
       yield* write(
         "Could not undo the turn's tasks.",
         sql`
-          UPDATE project_todos SET ${reopened(DateTime.formatIso(at))}
+          UPDATE project_todos SET ${reopened(DateTime.formatIso(at))}, thread_id = NULL
           WHERE run_id = ${runId}
           RETURNING ${columns}
         `,
@@ -520,7 +566,7 @@ const make = Effect.gen(function* () {
       yield* write(
         "Could not release the thread's tasks.",
         sql`
-          UPDATE project_todos SET ${reopened(now)}
+          UPDATE project_todos SET ${reopened(now)}${stays === undefined ? sql`` : sql`, thread_id = NULL`}
           WHERE ${held}
           RETURNING ${columns}
         `,
@@ -534,7 +580,7 @@ const make = Effect.gen(function* () {
         "Could not unlink the thread's tasks.",
         sql`
           UPDATE project_todos SET thread_id = NULL
-          WHERE thread_id = ${threadId} AND status = 'done' RETURNING ${columns}
+          WHERE thread_id = ${threadId} AND status <> 'doing' RETURNING ${columns}
         `,
       );
     },
@@ -559,7 +605,7 @@ const make = Effect.gen(function* () {
     undo,
     release,
     forget,
-    leftOut: new Map(),
+    leaveOut,
     holders,
   });
 });

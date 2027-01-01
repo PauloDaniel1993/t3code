@@ -117,23 +117,20 @@ export const handle = Effect.fnUntraced(
             ? yield* threads.resent(item.threadId, item.runId)
             : { ...item, id: item.messageId };
         if (message === undefined) return;
-        const left = todos.leftOut.get(message.id) ?? [];
         // Only a record the text links reaches the agent.
-        const sent = sentTodoContexts(message.text, message.context?.records ?? []).filter(
-          ({ todoId }) => !left.includes(todoId),
-        );
+        const sent = sentTodoContexts(message.text, message.context?.records ?? []);
         if (sent.length === 0) return;
         const claimed = yield* claim(threads, item.threadId, projectId, sent);
         // The item may be written again later; when its agent received it does not change.
         const at = item.completedAt ?? event.occurredAt;
-        return yield* todos.take({ ...claimed, runId: item.runId, at });
+        return yield* todos.take({ ...claimed, messageId: message.id, runId: item.runId, at });
       }
       case "run.updated":
         if (event.payload.status !== "rolled_back") return;
         return yield* todos.undo(event.payload.id, event.occurredAt);
       case "thread.deleted":
-        yield* todos.forget(event.threadId);
-        return yield* settle(threads, event.threadId);
+        yield* settle(threads, event.threadId);
+        return yield* todos.forget(event.threadId);
       // Its agent can no longer complete what it was doing in the project it left, or anything once
       // the thread continues on another machine and only reads here. One that is settled is over:
       // what it left undone is to do again.

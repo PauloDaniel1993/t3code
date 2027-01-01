@@ -438,7 +438,7 @@ export const layer: Layer.Layer<
             projections,
             loaded.session.value,
             withMessageReferences(storedMessage, loaded.session.value, false),
-            storedMessage.id,
+            { messageId: storedMessage.id },
           );
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,

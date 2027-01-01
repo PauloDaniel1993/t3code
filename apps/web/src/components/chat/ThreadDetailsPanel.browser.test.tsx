@@ -846,6 +846,7 @@ it("gives screen readers the context row's details in its name, on an element wi
 });
 
 it("keeps the project's tasks reachable on a short card", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:project-todos-open"));
   const projectId = ProjectId.make("project");
   const task = (id: string, text: string, status: "todo" | "done") => ({
     id: TodoId.make(id),
@@ -927,6 +928,10 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await page.getByRole("button", { name: "Show 7 more" }).click();
   await expect.element(completed).toHaveLength(12);
   await expect.element(page.getByRole("button", { name: "Task actions Old 3" })).toHaveFocus();
+  await page.getByRole("button", { name: "Show less" }).click();
+  await expect.element(completed).toHaveLength(5);
+  await page.getByRole("button", { name: "Show 7 more" }).click();
+  await expect.element(completed).toHaveLength(12);
   appAtomRegistry.set(canEdit, true);
   expect([...new Set(requested)]).toEqual([0, 5, 105]);
 
@@ -973,6 +978,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
     .toHaveValue("Half a thought");
   await expect.element(edit).toHaveValue("Fix the sidebar today");
   await expect.element(second).toHaveValue("Write the release notes");
+  // Nor how far a section was opened.
+  await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
   // An edit that came back with the card does not take the keyboard from the chat.
   expect(document.activeElement).toBe(document.body);
 
@@ -1084,9 +1091,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
   const asking = Atom.make<object>({});
-  const listed = Atom.make(true);
+  const listed = Atom.make(true).pipe(Atom.keepAlive);
   const doing = { status: "doing", threadId: threadRef.threadId } as const;
-  const held = Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle">>(doing);
+  const held = Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle" | "shared">>(doing);
   using _shell = vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(
     Atom.make((get) =>
       get(listed)
@@ -1169,6 +1176,10 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   expect(mark()).not.toBe(working);
   // The section says how many have stopped, also while it is closed.
   await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
+  // Another of the models it was sent to may be at work with it still.
+  appAtomRegistry.set(held, { ...doing, shared: "send" });
+  await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
+  appAtomRegistry.set(held, doing);
   // From another thread the link names the model: threads of one send share their title.
   await screen.rerender(listIn(ThreadId.make("other")));
   await expect
@@ -1264,6 +1275,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   const sidebarDone = Atom.make(false);
   const notes = Atom.make("Write the notes");
   const offline = Atom.make(false);
+  const canEdit = Atom.make(true);
   const asked: unknown[] = [];
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(({ input }) => {
     asked.push(input);
@@ -1288,7 +1300,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   });
   using _canEdit = vi
     .spyOn(serverEnvironment.addTodo, "permissionAtom")
-    .mockReturnValue(Atom.make(true) as never);
+    .mockReturnValue(canEdit as never);
   const saves: Array<(failure?: object) => void> = [];
   const saved: unknown[] = [];
   state.answerCommand = (command, value) => {
@@ -1443,6 +1455,17 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await expect
     .element(page.getByRole("checkbox", { name: "Write the notes for the release" }))
     .toHaveFocus();
+  // For someone who can only read the list, its menu does.
+  appAtomRegistry.set(canEdit, false);
+  appAtomRegistry.set(sidebarDone, false);
+  const actions = page.getByRole("button", { name: "Task actions Fix the sidebar" });
+  await expect.element(actions).toBeInTheDocument();
+  (actions.element() as HTMLElement).focus();
+  appAtomRegistry.set(sidebarDone, true);
+  await expect
+    .element(page.getByRole("button", { name: "Task actions Write the notes for the release" }))
+    .toHaveFocus();
+  appAtomRegistry.set(canEdit, true);
 
   // The list stops loading: it says so, and the tasks already here stay on screen.
   appAtomRegistry.set(offline, true);
@@ -1451,4 +1474,19 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   appAtomRegistry.set(offline, false);
   await expect.element(page.getByText(/^Could not load project tasks/)).not.toBeInTheDocument();
   state.answerCommand = null;
+
+  // A thread in a window of its own keeps the keyboard there too.
+  await screen.unmount();
+  appAtomRegistry.set(sidebarDone, false);
+  const popout = document.createElement("iframe");
+  document.body.append(popout);
+  onTestFinished(() => popout.remove());
+  const { body } = popout.contentDocument!;
+  screen = await render(card, { container: body.appendChild(document.createElement("div")) });
+  const marks = () => body.querySelectorAll<HTMLElement>('[role="checkbox"]');
+  await expect.poll(() => marks().length).toBe(3);
+  marks()[0]!.focus();
+  appAtomRegistry.set(sidebarDone, true);
+  await expect.poll(() => marks().length).toBe(2);
+  await expect.poll(() => popout.contentDocument!.activeElement === marks()[0]).toBe(true);
 });

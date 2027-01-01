@@ -1,6 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { TODO_TEXT_MAX_CHARS, todoRevision } from "@t3tools/contracts/todo";
 import {
@@ -275,6 +281,7 @@ it.layer(layerServices)("the to-do tools", (it) => {
         yield* todos.take({
           threadId: other,
           projectId: own,
+          messageId: MessageId.make(text),
           runId: RunId.make(`run:${text}`),
           todos: [{ todoId: shared.id }],
           at: now,
@@ -315,6 +322,7 @@ it.layer(layerServices)("the to-do tools", (it) => {
         yield* todos.take({
           threadId: other,
           projectId: own,
+          messageId: MessageId.make("both"),
           runId: RunId.make("run:both"),
           todos: [{ todoId: both.id, shared: "send" }],
           at: yield* DateTime.now,

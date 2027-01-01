@@ -501,7 +501,7 @@ const ATTACHED_KINDS = {
   element: "Element",
   terminal: "Terminal",
   // Its chip keeps only a cut label, and a thread's next machine has no list to read it from.
-  todo: "To-do",
+  todo: "Project task",
 } as const;
 
 const withoutCapture = <Element extends ElementContextDetails>(element: Element): Element => ({
@@ -564,7 +564,7 @@ export function attachedContext(
       case "todo":
         // The words alone: whether it is still open, and whose it is, the list says on completing.
         comments.push(
-          `[${name}]\n${formatTodoContextWords(record)}\nThese are its words as sent; the user may have changed it since.`,
+          `[${name}]\n${formatTodoContextWords(record)}\nThese are its words as sent; the user may have changed it since. If your work finishes it, call list_todos with this todoId for its revision, then complete_todo.`,
         );
         break;
     }

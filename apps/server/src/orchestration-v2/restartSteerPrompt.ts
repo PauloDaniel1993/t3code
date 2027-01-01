@@ -99,7 +99,7 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
           store,
           session,
           withMessageReferences(message, session, false),
-          message.id,
+          { messageId: message.id },
         ),
         previous.createdBy,
       );
@@ -163,13 +163,9 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
         : [];
     const promptMessages = [
       ...(yield* Effect.forEach(carriedSteers, (steer) =>
-        ProjectTodos.withCurrentTodos(
-          input.projectTodos,
-          store,
-          input.session,
-          steer,
-          steer.messageId,
-        ),
+        ProjectTodos.withCurrentTodos(input.projectTodos, store, input.session, steer, {
+          messageId: steer.messageId,
+        }),
       )),
       providerMessage,
     ];

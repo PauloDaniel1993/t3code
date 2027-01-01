@@ -423,7 +423,6 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         }),
         yield* service.prepareLegacyImport({ ...route, threadId: commented.threadId, items }),
       ];
-      // No history says how to complete the task: the list answers that when it is asked.
       for (const handoff of handoffs) {
         const message = handoff.history?.messages[0];
         assert.equal(message?.text, commented.text);
@@ -455,11 +454,11 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
             "title: Cart",
             "selector: #checkout",
             "component: CheckoutButton",
-            `[To-do ${task.contextId}]`,
+            `[Project task ${task.contextId}]`,
             "todoId: todo:export",
             "text:",
             `  ${words}`,
-            "These are its words as sent; the user may have changed it since.",
+            "These are its words as sent; the user may have changed it since. If your work finishes it, call list_todos with this todoId for its revision, then complete_todo.",
           ].join("\n"),
         );
         const excerpts = message?.attachedExcerpts ?? "";
