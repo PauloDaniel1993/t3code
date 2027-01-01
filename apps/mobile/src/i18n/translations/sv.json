@@ -7209,6 +7209,8 @@
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " subagent körs"], "other": [["count"], " subagenter körs"] }]],
+  "1c09b2b557013312": ["Misslyckade uppgifter: ", ["count"]],
+  "2537ed442199b38d": ["Slutförda uppgifter: ", ["count"]],
   "efaf8b561247d789": ["Väntar på dig: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",
   "5de57696f3ecc2e5": "Döljer gruppens trådar.",

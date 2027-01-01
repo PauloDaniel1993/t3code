@@ -162,7 +162,7 @@ export function ThreadGroupHeader(props: {
   const inactiveNameColor = flattenThemeColor(themeColorWithAlpha(titleColor, 0.25), mutedColor);
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
-  const { runningSubagents, waiting } = heading.activity;
+  const { runningSubagents, finishedTasks, failedTasks, waiting } = heading.activity;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
@@ -398,6 +398,22 @@ export function ThreadGroupHeader(props: {
               <Icon name="robot" size={11} color={mutedColor} />
               <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
                 {String(runningSubagents)}
+              </Text>
+            </View>
+          ) : null}
+          {failedTasks > 0 ? (
+            <View layout={GROUP_PR_LAYOUT}>
+              <Icon name="xmark" size={10} color={theme.danger} />
+              <Text fontSize={12} color={theme.danger} numberOfLines={1} iosRenderer="core-text">
+                {String(failedTasks)}
+              </Text>
+            </View>
+          ) : null}
+          {finishedTasks > 0 ? (
+            <View layout={GROUP_PR_LAYOUT}>
+              <Icon name="checkmark" size={10} color={theme.online} />
+              <Text fontSize={12} color={theme.online} numberOfLines={1} iosRenderer="core-text">
+                {String(finishedTasks)}
               </Text>
             </View>
           ) : null}

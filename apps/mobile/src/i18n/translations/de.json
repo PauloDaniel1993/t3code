@@ -7599,6 +7599,8 @@
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " Thread"], "other": [["shown"], " Threads"] }]],
   "5ca008b1629ffacb": ["Pull Requests: ", ["count"]],
   "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " Subagent läuft"], "other": [["count"], " Subagenten laufen"] }]],
+  "1c09b2b557013312": ["Fehlgeschlagene Aufgaben: ", ["count"]],
+  "2537ed442199b38d": ["Abgeschlossene Aufgaben: ", ["count"]],
   "efaf8b561247d789": ["Wartet auf dich: ", ["count"]],
   "3e9a8eef15d24479": "Zeigt die Threads der Gruppe.",
   "5de57696f3ecc2e5": "Blendet die Threads der Gruppe aus.",

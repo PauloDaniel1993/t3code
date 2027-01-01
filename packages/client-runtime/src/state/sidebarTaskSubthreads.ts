@@ -234,6 +234,9 @@ function sidebarTaskDisplayEqual(left: Thread, right: Thread) {
     left.createdAt === right.createdAt &&
     left.runtime?.activeRunId === right.runtime?.activeRunId &&
     left.runtime?.status === right.runtime?.status &&
+    left.runtime?.providerInstanceId === right.runtime?.providerInstanceId &&
+    left.modelSelection.instanceId === right.modelSelection.instanceId &&
+    arrayElementsEqual(left.providerInstanceHistory, right.providerInstanceHistory) &&
     left.latestRun?.status === right.latestRun?.status &&
     left.latestRun?.runId === right.latestRun?.runId &&
     left.latestRun?.requestedAt === right.latestRun?.requestedAt &&
@@ -386,6 +389,87 @@ export function sidebarHasUnreadTaskResults(
     );
     return Number.isFinite(delivered) && (!Number.isFinite(visited) || delivered > visited);
   });
+}
+
+const timestamp = (value: string | null | undefined) => {
+  const at = Date.parse(value ?? "");
+  return Number.isFinite(at) ? at : -Infinity;
+};
+
+/**
+ * When the user last saw a thread's task results: the server's visit mark, or this client's own
+ * when it is newer. History imported before shells existed starts seen. -Infinity when never.
+ */
+export function sidebarTaskSeenAt(
+  parent: Pick<Thread, "lastVisitedAt" | "source">,
+  localVisitedAt?: string,
+): number {
+  return Math.max(
+    timestamp(localVisitedAt),
+    timestamp(parent.lastVisitedAt),
+    timestamp(
+      parent.source.historyOrigin === "v1_import" ? parent.source.legacyImportedAt : undefined,
+    ),
+  );
+}
+
+export interface SidebarTaskOutcomes {
+  readonly finished: number;
+  readonly failed: number;
+}
+
+const NO_TASK_OUTCOMES: SidebarTaskOutcomes = { finished: 0, failed: 0 };
+
+/**
+ * The tasks that finished or failed since their thread was last opened, which its row and its
+ * group's heading count. A task that still asks shows its request instead.
+ */
+export function sidebarTaskOutcomes(
+  tasks: ReadonlyArray<Thread>,
+  seenAt: number,
+): SidebarTaskOutcomes {
+  let finished = 0;
+  let failed = 0;
+  for (const task of tasks) {
+    if (timestamp(task.latestRun?.completedAt) <= seenAt || sidebarTaskRequest(task) !== null) {
+      continue;
+    }
+    const state = resolveSidebarTaskState(task);
+    if (state === "finished") finished += 1;
+    else if (state === "failed") failed += 1;
+  }
+  return finished === 0 && failed === 0 ? NO_TASK_OUTCOMES : { finished, failed };
+}
+
+/** Each thread's task outcomes, from every loaded shell. Joined on first use: most lists have no group. */
+export function sidebarTaskOutcomesByParent(
+  threads: ReadonlyArray<Thread>,
+): (parent: Thread) => SidebarTaskOutcomes {
+  let byParent: Map<string, Thread[]> | undefined;
+  return (parent) => {
+    if (byParent === undefined) {
+      byParent = new Map();
+      for (const thread of threads) {
+        const parentId = thread.lineage.parentThreadId;
+        if (
+          parentId === null ||
+          thread.archivedAt !== null ||
+          thread.deletedAt !== null ||
+          !isSidebarTaskThread(thread)
+        ) {
+          continue;
+        }
+        const key = `${thread.environmentId}:${parentId}`;
+        const tasks = byParent.get(key);
+        if (tasks === undefined) byParent.set(key, [thread]);
+        else tasks.push(thread);
+      }
+    }
+    const tasks = byParent.get(`${parent.environmentId}:${parent.id}`);
+    return tasks === undefined
+      ? NO_TASK_OUTCOMES
+      : sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent));
+  };
 }
 
 /** Acknowledgement/disposal cannot undo a delivery that actually happened. */

@@ -3898,6 +3898,8 @@
   "19df05d390e2c3ae": "Alle Projekte anzeigen",
   "2c9a9539e606d4fd": "Keine Threads in den ausgewählten Umgebungen",
   "84fa7d3765db7e84": "Noch keine Threads",
+  "1c09b2b557013312": ["Fehlgeschlagene Aufgaben: ", ["count"]],
+  "2537ed442199b38d": ["Abgeschlossene Aufgaben: ", ["count"]],
   "1022d7887f5a9b7c": "New task results",
   "8c9cb16d4379ff01": ["Tasks for ", ["title"]],
   "1d2db72578f8a804": "Provider-owned agents",

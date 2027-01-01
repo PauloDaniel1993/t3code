@@ -205,14 +205,14 @@ const atOrAfter = (at: DateTime.Utc | null | undefined, since: DateTime.Utc) =>
   at != null && DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(since);
 
 // The server wakes an idle parent for its child's question in a later commit, and again when a
-// blocking wait on the child ends, unless the user stopped it. Until a run requested after the
-// question ends, or a stop after it, the coordinator is still about to answer.
+// blocking wait on the child ends, unless the user stopped it. A coordinator that is still running
+// gets the question inside that run. Until a run requested after the question ends, or the run
+// that was live ends after it, the coordinator is still about to answer.
 const wakeIsPending = (parent: OrchestrationV2ThreadShell, askedAt: DateTime.Utc) =>
   parent.status === "queued" ||
   !(
     atOrAfter(parent.latestRunRequestedAt, askedAt) ||
-    ((parent.status === "interrupted" || parent.status === "cancelled") &&
-      atOrAfter(parent.latestRunCompletedAt, askedAt))
+    atOrAfter(parent.latestRunCompletedAt, askedAt)
   );
 
 const rolledUpRequest = (

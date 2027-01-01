@@ -1,6 +1,9 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import type { PendingSubagentRequest } from "@t3tools/client-runtime/state/models";
-import type { SidebarTaskState } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
+import type {
+  SidebarTaskOutcomes,
+  SidebarTaskState,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import {
   sidebarTaskRequestWord,
   sidebarTaskStatusWord,
@@ -13,6 +16,29 @@ const REQUEST_MARKS = {
   approval: { Icon: ShieldAlertFilledIcon, className: "text-warning-foreground" },
   user_input: { Icon: CircleHelpFilledIcon, className: "text-indigo-600 dark:text-indigo-300" },
 } as const;
+
+/** How many tasks finished and failed since their thread was last opened. Nothing when none did. */
+export function SidebarTaskOutcomeCounts({ finished, failed }: SidebarTaskOutcomes) {
+  const gt = useGT();
+  return (
+    <>
+      {failed > 0 ? (
+        <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-destructive-foreground tabular-nums">
+          <XIcon aria-hidden className="size-3" />
+          <span aria-hidden>{failed}</span>
+          <span className="sr-only">{gt`Tasks failed: ${{ count: failed }}`}</span>
+        </span>
+      ) : null}
+      {finished > 0 ? (
+        <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-success-foreground tabular-nums">
+          <CheckIcon aria-hidden className="size-3" />
+          <span aria-hidden>{finished}</span>
+          <span className="sr-only">{gt`Tasks finished: ${{ count: finished }}`}</span>
+        </span>
+      ) : null}
+    </>
+  );
+}
 
 export function SidebarTaskMark({
   state,

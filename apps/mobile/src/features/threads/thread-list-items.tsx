@@ -826,7 +826,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   );
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
-  const { runningSubagents, waiting } = heading.activity;
+  const { runningSubagents, finishedTasks, failedTasks, waiting } = heading.activity;
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
@@ -964,6 +964,8 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           )}`,
         ]
       : []),
+    ...(failedTasks > 0 ? [gt`Tasks failed: ${{ count: failedTasks }}`] : []),
+    ...(finishedTasks > 0 ? [gt`Tasks finished: ${{ count: finishedTasks }}`] : []),
     ...(waiting > 0 ? [gt`Waiting on you: ${{ count: waiting }}`] : []),
   ].join(", ");
   return (
@@ -1047,6 +1049,24 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
             <View className="shrink-0 flex-row items-center gap-0.5">
               <SymbolView name="robot" size={11} tintColorClassName={mutedTint} />
               <Text className={cn("text-xs tabular-nums", mutedText)}>{runningSubagents}</Text>
+            </View>
+          ) : null}
+          {failedTasks > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              <SymbolView name="xmark" size={10} tintColorClassName="accent-danger-foreground" />
+              <Text className="text-xs tabular-nums text-danger-foreground">{failedTasks}</Text>
+            </View>
+          ) : null}
+          {finishedTasks > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              <SymbolView
+                name="checkmark"
+                size={10}
+                tintColorClassName="accent-adaptive-emerald-600-400"
+              />
+              <Text className="text-xs tabular-nums text-adaptive-emerald-600-400">
+                {finishedTasks}
+              </Text>
             </View>
           ) : null}
           {waiting > 0 ? (

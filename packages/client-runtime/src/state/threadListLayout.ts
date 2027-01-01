@@ -28,6 +28,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
+import { sidebarTaskOutcomesByParent } from "./sidebarTaskSubthreads.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
 import { threadLimitRecoveryOwnsSnooze } from "./threadExecution.ts";
@@ -728,6 +729,8 @@ export function threadGroupHeadingsEqual(a: ThreadListGroupHeading, b: ThreadLis
     a.dot === b.dot &&
     a.pullRequestCount === b.pullRequestCount &&
     a.activity.runningSubagents === b.activity.runningSubagents &&
+    a.activity.finishedTasks === b.activity.finishedTasks &&
+    a.activity.failedTasks === b.activity.failedTasks &&
     a.activity.waiting === b.activity.waiting &&
     a.activity.waitingFor === b.activity.waitingFor &&
     a.sharedWakeAt === b.sharedWakeAt &&
@@ -750,6 +753,7 @@ function layoutThreadGroupSection(input: {
   readonly startIndex: number;
   readonly toggledGroupKeys: ReadonlySet<string> | undefined;
   readonly selectedThreadKey: string | null;
+  readonly taskOutcomes: ReturnType<typeof sidebarTaskOutcomesByParent>;
 }) {
   const { threads, section } = input;
   const groups = threadGroups(threads);
@@ -796,7 +800,7 @@ function layoutThreadGroupSection(input: {
           active: selected !== undefined,
           dot: collapsed ? resolveProjectFolderDot(members) : null,
           pullRequestCount: threadGroupPullRequestCount(members),
-          activity: threadGroupActivity(members),
+          activity: threadGroupActivity(members, input.taskOutcomes),
           sharedWakeAt:
             section === "snoozed" && members.every((member) => member.snoozedUntil === wake)
               ? wake
@@ -1432,6 +1436,7 @@ export function buildThreadListItems(input: {
   const items: ThreadListItem[] = [];
   const groupHeadings: ThreadListGroupHeadingPlacement[] = [];
   const groupIcons = threadGroupIcons(input.threads);
+  const taskOutcomes = sidebarTaskOutcomesByParent(input.threads);
   const push = (
     section: ThreadListSection,
     listed: ReadonlyArray<EnvironmentThreadShell>,
@@ -1450,6 +1455,7 @@ export function buildThreadListItems(input: {
             startIndex: items.length,
             toggledGroupKeys: input.toggledGroupKeys,
             selectedThreadKey,
+            taskOutcomes,
           });
     groupHeadings.push(...grouped.headings);
     for (const thread of grouped.threads) {

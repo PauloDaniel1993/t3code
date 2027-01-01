@@ -30,6 +30,12 @@ SHALL be unchanged by owning tasks.
   blue spinner while running, a green check when finished, and carries a return marker when the task
   returned results to the parent
 
+#### Scenario: Task row shows its providers
+
+- **WHEN** a task row renders
+- **THEN** it shows the same provider icon stack as a thread row beside the elapsed-time label: the
+  providers the task ran on, with the current one last and in front
+
 #### Scenario: Task waiting on the user
 
 - **WHEN** a task waits on the user for an approval or an answer
@@ -90,6 +96,33 @@ and done indicators.
 
 - **WHEN** a task's result delivery was skipped
 - **THEN** the parent row does not show the unread-results dot for that task
+
+### Requirement: Count finished and failed tasks on the parent row and the group heading
+
+The sidebar SHALL count, beside a parent row's task count, the tasks that finished and the tasks
+that failed since the user last visited the parent, each with its own mark. These counts SHALL take
+the place of the blue unread-results dot, which remains for results they leave out. A thread group's
+heading SHALL show the sum of both counts over its threads, on web and on both mobile clients.
+
+#### Scenario: Task finishes while the user is elsewhere
+
+- **WHEN** a task finishes after the user last visited its parent
+- **THEN** the parent row and its group's heading count it as finished
+
+#### Scenario: Task fails while the user is elsewhere
+
+- **WHEN** a task fails after the user last visited its parent
+- **THEN** the parent row and its group's heading count it as failed
+
+#### Scenario: Visiting the parent clears the counts
+
+- **WHEN** the user opens the parent thread
+- **THEN** the tasks that ended before the visit leave both counts
+
+#### Scenario: Task that still asks
+
+- **WHEN** a finished task still waits on the user
+- **THEN** it shows its request and is left out of the counts
 
 ### Requirement: Offer manual task creation from the sidebar and the active thread
 
