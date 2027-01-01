@@ -15,6 +15,7 @@ import { type Todo, TODO_TEXT_MAX_CHARS, type TodoStatus } from "@t3tools/contra
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import { Link } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages } from "gt-react";
 import {
@@ -95,6 +96,23 @@ const selectShellProvider = (shell: EnvironmentThreadShell | null) =>
   shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId ?? null;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>
   shell?.modelSelection.model ?? null;
+
+/**
+ * What the thread that has a task is at. It keeps a task it was sent until the task is completed or
+ * given back, so Doing alone does not say that its agent is at work now.
+ */
+type Holder = "working" | "input" | "idle";
+const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
+function useHolder(environmentId: EnvironmentId, threadId: ThreadId | undefined): Holder {
+  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
+  return useAtomValue(
+    threadId === undefined
+      ? NO_SHELL
+      : environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
+    (shell): Holder =>
+      shell?.hasPendingUserInput ? "input" : keepsTodos(shell, live) ? "working" : "idle",
+  );
+}
 
 /** A task's text with the mic, for adding and for editing. Enter saves; Shift+Enter breaks the line. */
 function TodoField(props: {
@@ -229,15 +247,13 @@ function TodoThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   current: boolean;
-  /** It is doing the task, and did not finish it. */
-  doing: boolean;
+  /** Null when it finished the task. */
+  holder: Holder | null;
 }) {
   const gt = useGT();
-  const { environmentId, threadId } = props;
+  const { environmentId, threadId, holder } = props;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
   const title = useThreadTitle({ environmentId, threadId }, environmentId);
-  const live = useAtomValue(environmentShell.statusAtom(environmentId)) === "live";
-  const idle = !useAtomValue(shell, (value) => keepsTodos(value, live));
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
@@ -245,9 +261,15 @@ function TodoThreadLink(props: {
   );
   const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
-  // The thread keeps a task it was sent until the task is completed or given back, so Doing
-  // alone does not say that its agent is at work now.
-  const note = props.doing && idle ? <span className="shrink-0">· {gt`Idle`}</span> : null;
+  const note =
+    holder === "idle" ? (
+      <span className="shrink-0">· {gt`Idle`}</span>
+    ) : holder === "input" ? (
+      // In the sidebar's word for it. Brighter than the rest: it is the one that waits for the user.
+      <span className="shrink-0 text-foreground">
+        · {gt({ context: "thread status: needs user input" })`Input`}
+      </span>
+    ) : null;
   if (props.current) {
     return (
       <span className={className}>
@@ -257,9 +279,8 @@ function TodoThreadLink(props: {
       </span>
     );
   }
-  // The title of an older settled thread is asked for. One that finished the task and has none was
-  // deleted.
-  if (!title && !props.doing) return null;
+  // One that finished the task and was deleted since has nothing to open.
+  if (title === null && holder === null) return null;
   const link = (
     <Link
       to="/$environmentId/$threadId"
@@ -299,6 +320,7 @@ function TodoThreadLink(props: {
 const STATUS_MARKS = {
   todo: { Icon: CircleIcon, className: "text-muted-foreground/70" },
   doing: { Icon: CircleDashedIcon, className: "text-info-foreground" },
+  idle: { Icon: CircleDashedIcon, className: "text-muted-foreground/70" },
   done: { Icon: CircleCheckFilledIcon, className: "text-success-foreground" },
 } as const;
 
@@ -308,11 +330,13 @@ const STATUS_MARKS = {
  */
 function TodoStatusMark(props: {
   status: TodoStatus;
+  /** Its thread has stopped, so nobody is at work with it. */
+  idle: boolean;
   textId: string;
   disabled: boolean;
   onToggle: () => void;
 }) {
-  const { Icon, className } = STATUS_MARKS[props.status];
+  const { Icon, className } = STATUS_MARKS[props.idle ? "idle" : props.status];
   const open = props.status !== "done";
   return (
     <button
@@ -406,6 +430,8 @@ function TodoRow(props: {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
   const done = todo.status === "done";
+  const doing = todo.status === "doing";
+  const holder = useHolder(props.environmentId, doing ? todo.threadId : undefined);
   const measure = (text: HTMLParagraphElement | null) => {
     if (!text) return;
     const update = () => setClipped(text.scrollHeight > text.clientHeight + 1);
@@ -498,6 +524,7 @@ function TodoRow(props: {
     >
       <TodoStatusMark
         status={todo.status}
+        idle={doing && holder === "idle"}
         textId={textId}
         disabled={!props.canEdit}
         onToggle={() => void leave(() => commands.move(todo, done ? "todo" : "done"))}
@@ -535,7 +562,7 @@ function TodoRow(props: {
             environmentId={props.environmentId}
             threadId={todo.threadId}
             current={todo.threadId === props.threadId}
-            doing={!done}
+            holder={doing ? holder : null}
           />
         )}
       </div>
@@ -579,7 +606,7 @@ function TodoRow(props: {
                   <PencilIcon />
                   {gt({ context: "verb, change a task's text" })`Edit`}
                 </MenuItem>
-                {todo.status === "doing" ? (
+                {doing ? (
                   <MenuItem onClick={() => void leave(() => commands.move(todo, "todo"))}>
                     <Undo2Icon />
                     {gt`Move to To do`}

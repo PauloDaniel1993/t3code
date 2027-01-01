@@ -98,7 +98,7 @@ function projectFailure(error: Project.ProjectServiceError) {
         : error._tag === "ProjectConflictError"
           ? "The workspace is already registered to a project."
           : error._tag === "ProjectNotEmptyError"
-            ? "The project is not empty; force=true is required to delete it."
+            ? "The project has threads or to-dos; force=true deletes them with it."
             : error.message;
   return new OrchestratorMcpFailure({ ...detail, code: "invalid_request", message });
 }

@@ -2,9 +2,13 @@ import type {
   ApplicationProjectEvent,
   ApplicationStoredEvent,
 } from "@t3tools/contracts/applicationEvent";
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import { holdsTodos, sentTodoContexts } from "@t3tools/shared/composerContextReferences";
+import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
@@ -29,7 +33,9 @@ const follows = (event: FollowedEvent): boolean => {
       return (
         event.payload.type === "user_message" &&
         event.payload.status === "completed" &&
-        event.payload.context?.records.some((record) => record.kind === "todo") === true
+        // Resume has no text of its own, and may send again a message that never reached the agent.
+        (event.payload.text === "" ||
+          event.payload.context?.records.some((record) => record.kind === "todo") === true)
       );
     case "run.updated":
       return event.payload.status === "rolled_back";
@@ -49,6 +55,11 @@ export interface Threads<E> {
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
   /** Whether the others have to leave it the items it is doing. */
   readonly keeps: (threadId: ThreadId) => Effect.Effect<boolean, E>;
+  /** The message that this run, started by Resume, sends again. */
+  readonly resent: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<Pick<OrchestrationV2ConversationMessage, "text" | "context"> | undefined, E>;
 }
 
 /** The thread's claim on these items. */
@@ -102,8 +113,9 @@ export const handle = Effect.fnUntraced(
         if (item.type !== "user_message" || item.status !== "completed" || !item.runId) return;
         const projectId = yield* threads.projectOf(item.threadId);
         if (projectId === null) return;
+        const message = item.text === "" ? yield* threads.resent(item.threadId, item.runId) : item;
         // Only a record the text links reaches the agent.
-        const sent = sentTodoContexts(item.text, item.context?.records ?? []);
+        const sent = sentTodoContexts(message?.text ?? "", message?.context?.records ?? []);
         const claimed = yield* claim(threads, item.threadId, projectId, sent);
         // The item may be written again later; when its agent received it does not change.
         const at = item.completedAt ?? event.occurredAt;
@@ -166,6 +178,18 @@ export const layer = Layer.effectDiscard(
             ),
           ),
       keeps: (threadId) => engine.getThreadShell(threadId).pipe(Effect.map(holdsTodos)),
+      resent: Effect.fnUntraced(function* (threadId, runId) {
+        const { runs, ...rest } = yield* engine.getThreadRecords(threadId, [
+          "runs",
+          "attempts",
+          "providerTurns",
+        ]);
+        const resumed = runs.find((run) => run.id === runId);
+        const source = unsentManualContinuationSource(resumed, { runs, ...rest });
+        if (source === undefined) return undefined;
+        const messages = yield* engine.getMessagesById(threadId, [source.userMessageId]);
+        return messages.get(source.userMessageId);
+      }),
     };
     // A failed stream comes back after the last event handled, so no change is skipped.
     let handled: number | undefined;

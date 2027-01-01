@@ -149,14 +149,14 @@ export const removeProject = Effect.fn("ProjectTodos.removeProject")(function* (
 
 /**
  * A message with its tasks as they are when it reaches an agent, which may be long after it was
- * sent: with their words of now, and marked if one is no longer to be done here. What can't be
- * read goes as it was sent.
+ * sent: with their words of now, and marked if one is no longer to be done here. A task that can't
+ * be read goes as it was sent, but never without knowing which project the thread is in.
  */
 export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(function* <
   Message extends Pick<OrchestrationV2ConversationMessage, "context" | "threadId">,
 >(
   todos: Option.Option<ProjectTodos["Service"]>,
-  threads: Pick<ProjectionStoreV2Shape, "getThreadShell">,
+  threads: Pick<ProjectionStoreV2Shape, "getThreadRecords" | "getThreadShell">,
   message: Message,
 ) {
   const { context, threadId } = message;
@@ -164,13 +164,15 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
     return message;
   }
   const { find } = todos.value;
-  const shellOf = (id: ThreadId) =>
-    threads.getThreadShell(id).pipe(Effect.orElseSucceed(() => null));
-  const thread = { id: threadId, projectId: (yield* shellOf(threadId))?.projectId };
+  const { thread } = yield* threads.getThreadRecords(threadId, []);
   const current = Effect.fnUntraced(function* (record: TodoContextRecord) {
     const todo = yield* find(record.projectId, record.todoId);
-    const holder = todo?.threadId && todo.threadId !== threadId && (yield* shellOf(todo.threadId));
-    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder || null));
+    const other = todo?.threadId === threadId ? undefined : todo?.threadId;
+    const holder =
+      other === undefined
+        ? null
+        : yield* threads.getThreadShell(other).pipe(Effect.orElseSucceed(() => null));
+    const gone = goneTodo(record, todo, thread, () => holdsTodos(holder));
     // The words another project's task has by now are not for this thread's agent.
     const { label, text } = todo === null || gone === "moved" ? record : todoContextRecord(todo);
     return { ...record, label, text, ...(gone === null ? {} : { gone }) };
@@ -216,7 +218,7 @@ const make = Effect.gen(function* () {
         SELECT ${columns} FROM project_todos
         WHERE project_id = ${projectId}
           AND ${named === undefined ? sql`status IN ('todo', 'doing')` : sql`todo_id IN ${sql.in(named)}`}
-        ORDER BY created_at DESC, rowid DESC
+        ORDER BY CASE status WHEN 'doing' THEN status_at ELSE created_at END DESC, rowid DESC
       `.pipe(Effect.flatMap(decodeRows));
       const completed = yield* sql`
         SELECT ${columns} FROM project_todos

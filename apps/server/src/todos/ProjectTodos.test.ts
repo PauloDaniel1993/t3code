@@ -62,6 +62,7 @@ const layer = () =>
 const threads = {
   projectOf: (threadId: ThreadId) => Effect.succeed(projects.get(threadId) ?? null),
   keeps: (threadId: ThreadId) => Effect.succeed(working.has(threadId)),
+  resent: () => Effect.undefined,
 } as TodoThreadLinks.Threads<string>;
 const handle = (event: unknown, asked = threads) =>
   TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
@@ -354,6 +355,17 @@ it.effect(
       const todos = yield* ProjectTodos.ProjectTodos;
       const todo = yield* todos.add({ projectId: app, text: "a" });
       yield* send("to b", threadB, [todo]);
+      // Above one that was added later and has been in Doing for longer.
+      const newer = yield* todos.add({ projectId: app, text: "newer" });
+      yield* send("newer", threadB, [newer]);
+      yield* todos.update({ id: todo.id, status: "todo" });
+      yield* send("to b", threadB, [todo]);
+      const { todos: doing } = yield* todos.list({ projectId: app });
+      assert.deepStrictEqual(
+        doing.map(({ text }) => text),
+        ["a", "newer"],
+      );
+      yield* todos.delete(newer.id);
       // At work with it, that one keeps it from a message whose turn comes later.
       working.add(threadB);
       yield* send("late", threadA, [todo]);
@@ -406,9 +418,10 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const orphan = yield* todos.add({ projectId: app, text: "orphan" });
     const sent = yield* todos.add({ projectId: app, text: "sent" });
     const late = yield* todos.add({ projectId: app, text: "late" });
+    const resumed = yield* todos.add({ projectId: app, text: "resumed" });
     // Left in Doing by a thread that went away while the server was down.
     yield* send("before the restart", threadB, [orphan]);
-    yield* shows("late:todo", "orphan:doing thread-b", "sent:todo");
+    yield* shows("late:todo", "orphan:doing thread-b", "resumed:todo", "sent:todo");
 
     const at = yield* tick;
     const event = (type: string, payload: object) => ({
@@ -424,7 +437,16 @@ it.effect("follows the stored events, and comes back after the last one it handl
       { sequence: 6, event: item("m1", sent, "completed") },
       { sequence: 8, event: item("m3", orphan, "pending") },
       { sequence: 9, event: item("m4", late, "completed") },
-      { sequence: 10, event: event("thread.archived", {}) },
+      // Resume sends again what "unsent" could not, and has no words or tasks of its own.
+      {
+        sequence: 10,
+        event: event("turn-item.updated", {
+          ...message("resume", [], { text: "" }),
+          type: "user_message",
+          status: "completed",
+        }),
+      },
+      { sequence: 11, event: event("thread.archived", {}) },
     ];
     const asked: Array<number | undefined> = [];
     const broke = yield* Deferred.make<void>();
@@ -434,6 +456,17 @@ it.effect("follows the stored events, and comes back after the last one it handl
         Effect.succeed(
           threadId === threadA ? { projectId: app, archivedAt: null, deletedAt: null } : null,
         ),
+      getThreadRecords: () =>
+        Effect.succeed({
+          runs: [
+            { id: runOf("unsent"), userMessageId: "unsent" },
+            { id: runOf("resume"), manualContinuationOfRunId: runOf("unsent") },
+          ],
+          attempts: [],
+          providerTurns: [],
+        }),
+      getMessagesById: (_threadId: ThreadId, [id]: ReadonlyArray<string>) =>
+        Effect.succeed(new Map([[id, message(id!, [resumed])]])),
     };
     const store = {
       latestApplicationSequence: Effect.succeed(4),
@@ -474,15 +507,18 @@ it.effect("follows the stored events, and comes back after the last one it handl
     );
 
     yield* Deferred.await(broke);
-    yield* until("late:todo", "orphan:todo", "sent:doing thread-a");
+    yield* until("late:todo", "orphan:todo", "resumed:todo", "sent:doing thread-a");
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
-    yield* until("late:doing thread-a", "orphan:todo", "sent:doing thread-a").pipe(
-      Effect.timeout("10 seconds"),
-    );
+    yield* until(
+      "late:doing thread-a",
+      "orphan:todo",
+      "resumed:doing thread-a",
+      "sent:doing thread-a",
+    ).pipe(Effect.timeout("10 seconds"));
     yield* Deferred.succeed(archive, undefined);
-    yield* until("late:todo", "orphan:todo", "sent:todo");
+    yield* until("late:todo", "orphan:todo", "resumed:todo", "sent:todo");
     // The second connection starts after the last event the first one handled.
     assert.deepStrictEqual(asked, [4, 6]);
   }).pipe(Effect.provide(layer())),
@@ -676,25 +712,36 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     yield* send("mine", threadA, [own!]);
     yield* todos.update({ id: taken!.id, text: "taken, reworded" });
     const delivers = (
-      shells: (threadId: ThreadId) => Effect.Effect<unknown, unknown>,
-      extra = {},
+      other: Effect.Effect<object, string>,
+      {
+        mine = Effect.succeed(app),
+        ...extra
+      }: { mine?: Effect.Effect<ProjectId, string>; shared?: true } = {},
     ) =>
-      ProjectTodos.withCurrentTodos(Option.some(todos), { getThreadShell: shells as never }, {
-        threadId: threadA,
-        context: {
-          version: 1,
-          records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
+      ProjectTodos.withCurrentTodos(
+        Option.some(todos),
+        {
+          getThreadShell: () => other as never,
+          getThreadRecords: (id) =>
+            Effect.map(mine, (projectId) => ({ thread: { id, projectId } })) as never,
         },
-      } as const).pipe(
+        {
+          threadId: threadA,
+          context: {
+            version: 1,
+            records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
+          },
+        } as const,
+      ).pipe(
         Effect.map(({ context }) =>
-          context.records.map(
+          context!.records.map(
             (record) =>
               `${"text" in record ? record.text : ""}${"gone" in record ? ` ${record.gone}` : ""}`,
           ),
         ),
       );
-    const shell = (activityRunStatus: string | null) => () =>
-      Effect.succeed({ projectId: app, status: "idle", activityRunStatus });
+    const shell = (activityRunStatus: string | null) =>
+      Effect.succeed({ status: "idle", activityRunStatus });
     const asSent = ["taken, reworded", "own"];
     assert.deepStrictEqual(yield* delivers(shell("running")), ["taken, reworded taken", "own"]);
     // One whose thread stopped is this thread's to take.
@@ -702,11 +749,16 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     // Each of several models it was sent to does it.
     assert.deepStrictEqual(yield* delivers(shell("running"), { shared: true }), asSent);
     // In another project since, it is told to skip them, in the words they were sent with.
-    const moved = () =>
-      Effect.succeed({ projectId: game, status: "idle", activityRunStatus: null });
-    assert.deepStrictEqual(yield* delivers(moved), ["taken moved", "own moved"]);
-    // What its threads are at is unknown: it is asked for, and only one thread can complete it.
-    assert.deepStrictEqual(yield* delivers(() => Effect.fail("database is busy")), asSent);
+    const moved = { mine: Effect.succeed(game) };
+    assert.deepStrictEqual(yield* delivers(shell(null), moved), ["taken moved", "own moved"]);
+    // What the other thread is at is unknown: it is asked for, and only one thread can complete it.
+    const busy = Effect.fail("database is busy");
+    assert.deepStrictEqual(yield* delivers(busy), asSent);
+    // Without its own project it might be told to do another project's task, so it is told nothing.
+    assert.strictEqual(
+      yield* delivers(shell(null), { mine: busy }).pipe(Effect.flip, Effect.map(String)),
+      "database is busy",
+    );
   }).pipe(Effect.provide(layer())),
 );
 

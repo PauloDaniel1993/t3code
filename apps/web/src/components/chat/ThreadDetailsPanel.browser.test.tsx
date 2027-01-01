@@ -1065,6 +1065,7 @@ it("drags a task onto the composer", async () => {
 it("says when the thread that holds a Doing task stopped, and lets another take it", async () => {
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
+  const asking = Atom.make(false);
   const listed = Atom.make(true);
   const doing = { status: "doing", threadId: threadRef.threadId } as const;
   const held = Atom.make<Pick<Todo, "status" | "threadId">>(doing);
@@ -1075,6 +1076,7 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
             title: "Fix the build",
             modelSelection: { instanceId: "codex", model: "gpt-5.5" },
             runtime: null,
+            hasPendingUserInput: get(asking),
             source: get(running) ? { activityRunStatus: "running" } : { status: "completed" },
           }
         : null,
@@ -1130,9 +1132,17 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
     .element(page.getByRole("checkbox", { name: "Fix the sidebar" }))
     .toBePartiallyChecked();
   await expect.element(page.getByText("· Idle")).not.toBeInTheDocument();
+  const mark = () =>
+    getComputedStyle(page.getByRole("checkbox", { name: "Fix the sidebar" }).element()).color;
+  const working = mark();
+  // It waits for the user, as the sidebar says of it too.
+  appAtomRegistry.set(asking, true);
+  await expect.element(page.getByText("· Input")).toBeVisible();
+  appAtomRegistry.set(asking, false);
   // The turn ended or was stopped without completing the task: it is still this thread's.
   appAtomRegistry.set(running, false);
   await expect.element(page.getByText("· Idle")).toBeVisible();
+  expect(mark()).not.toBe(working);
   // From another thread the link names the model: threads of one send share their title.
   await screen.rerender(listIn(ThreadId.make("other")));
   await expect.element(page.getByText("Codex · GPT-5.5")).toBeInTheDocument();
@@ -1152,6 +1162,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const closed = page.getByRole("button", { name: /^Complete/, expanded: false });
   if (closed.query() !== null) await closed.click();
   await expect.element(link("Fix the old build")).toBeVisible();
+  // Its line is there before the title is, so the list does not grow under the pointer.
+  appAtomRegistry.set(titles, AsyncResult.initial(true));
+  await expect.element(link("Another thread")).toBeVisible();
   appAtomRegistry.set(titles, AsyncResult.success({}));
   await expect.element(page.getByText("Fix the sidebar")).toBeVisible();
   await expect.element(page.getByRole("link")).not.toBeInTheDocument();

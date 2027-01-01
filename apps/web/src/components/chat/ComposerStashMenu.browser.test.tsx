@@ -157,6 +157,17 @@ it("keeps a stashed Arabic prompt right-to-left when it holds a tilde-fenced cod
   expect(snippet.direction).toBe("rtl");
 });
 
+it("quotes a task in a stashed prompt, so its words end where the user's go on", () => {
+  const { text } = stashEntrySnippet({
+    id: "task",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    prompt: "Do [Fix the sidebar](t3-context://v1/todo/todo_1) and nothing else",
+    attachments: [],
+    droppedImageNames: [],
+  });
+  expect(text).toBe("Do “Fix the sidebar” and nothing else");
+});
+
 it("shows a listed model mention in a stashed prompt as its slug and leaves other text alone", async () => {
   const environmentId = EnvironmentId.make("stash-models");
   await using _screen = await render(
