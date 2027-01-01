@@ -1,12 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { TODO_TEXT_MAX_CHARS, todoRevision } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
@@ -196,11 +190,8 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
     const threads: TodoThreadLinks.Threads<never> = {
       projectOf: () => Effect.succeed(own),
       atWork: () => Effect.succeed(false),
-      carrying: () => Effect.succeed([]),
-      liveIn: () => Effect.succeed([]),
-      runMessages: () => Effect.succeed([]),
-      heldBack: () => Effect.succeed(false),
-      standing: () => Effect.succeed([]),
+      run: () => Effect.undefined,
+      sentTo: () => Effect.succeed([]),
     };
     for (const runId of [RunId.make("run:mcp-test"), ended]) {
       outlivesRun = runId === ended;
@@ -214,7 +205,7 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
           type: "run.updated",
           threadId,
           occurredAt: yield* DateTime.now,
-          payload: { id: runId, userMessageId: "message:none", status: "rolled_back" },
+          payload: { id: runId, status: "rolled_back" },
         } as never,
         threads,
       ).pipe(Effect.provideService(ProjectTodos.ProjectTodos, todos));
@@ -234,12 +225,14 @@ it.effect("an agent's to-do tools stay in its own thread's project", () =>
       ["Hold", { status: "interrupted", handoffBlocked: true }],
     ] as const) {
       const shared = yield* todos.add({ projectId: own, text });
-      yield* todos.linkFromMessage({
+      const now = yield* DateTime.now;
+      yield* todos.take({
         threadId: other,
         projectId: own,
-        messageId: MessageId.make(`message:${text}`),
+        runId: RunId.make(`run:${text}`),
         todoIds: [shared.id],
-        at: yield* DateTime.now,
+        writtenAt: now,
+        at: now,
       });
       const finish = { todoId: shared.id, revision: todoRevision(text) };
       for (const working of [running, { status: "queued" }, asks(false)]) {

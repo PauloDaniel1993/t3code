@@ -14,8 +14,10 @@ import {
 import { collectModelMentionsOutsideCodeBlocks } from "@t3tools/client-runtime/composer-model-mentions";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
+  collectComposerContextReferences,
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
+  sentTodoContexts,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -61,6 +63,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
+import { TodoContextChip } from "../TodoContextChip";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -305,7 +308,10 @@ export function QueuedRunsControl({
             ? ""
             : trimMessageText(
                 composerFileLinksToPlainText(
-                  replaceComposerContextReferences(item.text, (reference) => reference.label),
+                  replaceComposerContextReferences(item.text, (reference) =>
+                    // A task's label is a sentence, so it stays a chip.
+                    reference.kind === "todo" ? reference.source : reference.label,
+                  ),
                 ),
               );
           const lastCollapsedRow = collapsible && !showAll && position === visibleItems.length - 1;
@@ -538,12 +544,22 @@ type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 
 function QueuedMessageText(props: {
   readonly text: string;
+  readonly context: QueuedRunMessage["context"] | undefined;
   readonly environmentId: EnvironmentId;
 }) {
   const { text } = props;
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
+  }
+  const tasks = sentTodoContexts(text, props.context?.records ?? []);
+  for (const { contextId, label, start, end } of collectComposerContextReferences(text)) {
+    const task = tasks.find((record) => record.contextId === contextId);
+    chips.push({
+      start,
+      end,
+      node: <TodoContextChip key={start} record={task ?? { label, text: label }} />,
+    });
   }
   for (const mention of collectModelMentionsOutsideCodeBlocks(text)) {
     chips.push({
@@ -600,7 +616,9 @@ function QueuedMessage(props: {
   const senderTitle = useThreadTitle(senderRef, props.environmentId) || sender?.title?.trim();
   const summaryText =
     attribution === "automation" || attribution === "agent"
-      ? assistantCitationsToPlainText(props.previewText).trim()
+      ? assistantCitationsToPlainText(
+          replaceComposerContextReferences(props.previewText, (reference) => reference.label),
+        ).trim()
       : "";
   const fold =
     attribution === "automation"
@@ -697,7 +715,11 @@ function QueuedMessage(props: {
             ) : null}
             {/* In full, like a sent turn: a queued message is read before it is sent. */}
             {props.previewText ? (
-              <QueuedMessageText text={props.previewText} environmentId={props.environmentId} />
+              <QueuedMessageText
+                text={props.previewText}
+                context={props.message?.context}
+                environmentId={props.environmentId}
+              />
             ) : null}
           </div>
         ) : null}

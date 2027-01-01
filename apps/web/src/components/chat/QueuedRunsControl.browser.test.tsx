@@ -1,10 +1,14 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import { CommandId, RunId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, RunId, TodoId } from "@t3tools/contracts/baseSchemas";
 import {
   SKILL_REQUIRES_NEW_TURN_CODE,
   OrchestrationV2DispatchCommandError,
 } from "@t3tools/contracts/orchestrationV2";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -340,4 +344,30 @@ it("shows model mentions in a queued message as chips", async () => {
   await expect
     .element(page.getByText("model:codex/gpt-6.1", { exact: false }))
     .not.toBeInTheDocument();
+});
+
+it("shows a task in a queued message as a chip", async () => {
+  setup();
+  const record = todoContextRecord({
+    id: TodoId.make("todo:one"),
+    projectId: ProjectId.make("project:one"),
+    text: "Fix the sidebar",
+  });
+  const text = `First ${formatComposerContextReference(record)} then tell me`;
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: false,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:task"), userMessageId: "message:task" },
+        text,
+        attachments: [],
+        stopBlocksPromotion: false,
+      },
+    ],
+  };
+  await using _screen = await renderQueue();
+
+  await expect.element(page.getByLabelText("Task, Fix the sidebar")).toBeVisible();
+  await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
 });
