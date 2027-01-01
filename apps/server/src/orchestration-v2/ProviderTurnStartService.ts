@@ -2454,6 +2454,7 @@ export const layer: Layer.Layer<
         projectionStore,
         session,
         withMessageReferences(providerMessage, session, opensThread),
+        providerMessage.id,
       );
       // Keep the item ID in the handoff so the next turn knows the retry delivered it.
       const historyWithPromptReference = (

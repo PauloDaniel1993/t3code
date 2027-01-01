@@ -41,6 +41,7 @@ const follows = (event: FollowedEvent): boolean => {
       return event.payload.status === "rolled_back";
     case "thread.deleted":
     case "thread.archived":
+    case "thread.settled":
     // Moving a thread to another project is one of these.
     case "thread.metadata-updated":
       return true;
@@ -51,7 +52,7 @@ const follows = (event: FollowedEvent): boolean => {
 
 /** What the follower asks about threads. */
 export interface Threads<E> {
-  /** Null for a thread that is gone, archived or continued on another machine. */
+  /** Null for a thread that is gone, archived, settled or continued on another machine. */
   readonly projectOf: (threadId: ThreadId) => Effect.Effect<ProjectId | null, E>;
   /** Whether the others have to leave it the items it is doing. */
   readonly keeps: (threadId: ThreadId) => Effect.Effect<boolean, E>;
@@ -59,7 +60,10 @@ export interface Threads<E> {
   readonly resent: (
     threadId: ThreadId,
     runId: RunId,
-  ) => Effect.Effect<Pick<OrchestrationV2ConversationMessage, "text" | "context"> | undefined, E>;
+  ) => Effect.Effect<
+    Pick<OrchestrationV2ConversationMessage, "id" | "text" | "context"> | undefined,
+    E
+  >;
 }
 
 /** The thread's claim on these items. */
@@ -108,9 +112,16 @@ export const handle = Effect.fnUntraced(
         if (item.type !== "user_message" || item.status !== "completed" || !item.runId) return;
         const projectId = yield* threads.projectOf(item.threadId);
         if (projectId === null) return;
-        const message = item.text === "" ? yield* threads.resent(item.threadId, item.runId) : item;
+        const message =
+          item.text === ""
+            ? yield* threads.resent(item.threadId, item.runId)
+            : { ...item, id: item.messageId };
+        if (message === undefined) return;
+        const left = todos.leftOut.get(message.id) ?? [];
         // Only a record the text links reaches the agent.
-        const sent = sentTodoContexts(message?.text ?? "", message?.context?.records ?? []);
+        const sent = sentTodoContexts(message.text, message.context?.records ?? []).filter(
+          ({ todoId }) => !left.includes(todoId),
+        );
         if (sent.length === 0) return;
         const claimed = yield* claim(threads, item.threadId, projectId, sent);
         // The item may be written again later; when its agent received it does not change.
@@ -124,8 +135,10 @@ export const handle = Effect.fnUntraced(
         yield* todos.forget(event.threadId);
         return yield* settle(threads, event.threadId);
       // Its agent can no longer complete what it was doing in the project it left, or anything once
-      // the thread continues on another machine and only reads here.
+      // the thread continues on another machine and only reads here. One that is settled is over:
+      // what it left undone is to do again.
       case "thread.archived":
+      case "thread.settled":
       case "thread.metadata-updated":
         return yield* settle(threads, event.threadId);
     }
@@ -169,6 +182,7 @@ export const layer = Layer.effectDiscard(
               thread === null ||
               thread.archivedAt !== null ||
               thread.deletedAt !== null ||
+              thread.settledOverride === "settled" ||
               thread.handoff?.state === "departed"
                 ? null
                 : thread.projectId,

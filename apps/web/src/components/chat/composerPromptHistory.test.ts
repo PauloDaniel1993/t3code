@@ -130,5 +130,18 @@ describe("stepComposerPromptHistory", () => {
     expect(backward(position, chip("Fix the sidebar"))?.prompt).toBe("first");
     expect(forward(position, chip("Fix the sidebar"))?.prompt).toBe("third");
     expect(backward(position, `${chip("Fix the sidebar")} please`)).toBeNull();
+    // Recalled from a message to several models, a task is asked for anew.
+    const record = todoContextRecord({ ...task, text: "Fix it" });
+    const [recalled] = buildComposerPromptHistoryEntries([
+      {
+        id: "m4",
+        role: "user",
+        createdBy: "user",
+        creationSource: "web",
+        text: chip("Fix it"),
+        context: { version: 1, records: [{ ...record, shared: "send" }] },
+      } as never,
+    ]);
+    expect(recalled?.mentions.environmentContexts).toEqual([record]);
   });
 });

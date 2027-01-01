@@ -283,6 +283,28 @@ it.layer(layerServices)("the to-do tools", (it) => {
         }
         asked.otherShell = stopped;
         expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
+        // Sent to both in one message, it is done once one of them did it.
+        yield* todos.update({ id: shared.id, status: "todo" });
+        yield* todos.take({
+          threadId: other,
+          projectId: own,
+          runId: RunId.make(`run:${text}`),
+          todos: [{ todoId: shared.id, shared: "send" }],
+          at: yield* DateTime.now,
+        });
+        asked.otherShell = running;
+        const record = { ...todoContextRecord(shared), shared: "send" };
+        asked.sentInRun = [
+          {
+            type: "user_message",
+            status: "completed",
+            runId: current,
+            text: formatComposerContextReference(record),
+            context: { records: [record] },
+          } as never,
+        ];
+        expect(yield* call("complete_todo", finish)).toMatchObject({ status: "done", threadId });
+        asked.sentInRun = [];
       }
     }),
   );

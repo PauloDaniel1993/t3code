@@ -20,7 +20,9 @@ const failProjectMutation = Effect.fn("environment.projects.failMutation")(funct
   cause: ProjectService.ProjectServiceError | ServerRuntimeStartup.ServerRuntimeStartupError,
 ) {
   if (cause._tag === "ProjectNotEmptyError") {
-    return yield* failEnvironmentInvalidRequest("project_not_empty");
+    return yield* failEnvironmentInvalidRequest("project_not_empty", {
+      detail: "This project still has threads or project tasks.",
+    });
   }
   const expected =
     cause._tag === "ServerRuntimeStartupError" ? undefined : expectedProjectMutationFailure(cause);

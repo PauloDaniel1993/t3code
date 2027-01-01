@@ -302,7 +302,8 @@ function TodoThreadLink(props: {
   const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
     providers.find((candidate) => candidate.instanceId === instanceId),
   );
-  const className = "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground";
+  const className =
+    "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground pointer-coarse:py-1";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
   // In the sidebar's words.
   const waitsForUser = {
@@ -395,7 +396,7 @@ function TodoStatusMark(props: {
       disabled={props.disabled}
       onClick={props.onToggle}
       className={cn(
-        "group/mark relative flex size-5 shrink-0 items-center justify-center rounded-full outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-2 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset not-disabled:cursor-pointer disabled:opacity-64",
+        "group/mark relative flex size-5 shrink-0 items-center justify-center rounded-full outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-3 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset not-disabled:cursor-pointer disabled:opacity-64",
         className,
       )}
     >
@@ -431,15 +432,17 @@ function focusAfterLeaving(row: HTMLElement | null): () => void {
   };
 }
 
-/** Moves keyboard focus to the first task "Show more" brings in, since the button itself may go. */
+/**
+ * Moves keyboard focus to the first task "Show more" brings in, since the button itself may go. It
+ * may come before one that was on screen already, past its page.
+ */
 function focusFirstAdded(button: HTMLElement) {
-  const item = button.closest("li");
-  const list = item?.parentElement;
-  const last = item?.previousElementSibling;
-  if (!list || !last) return;
+  const list = button.closest("ul");
+  if (!list) return;
+  const before = new Set(list.children);
   const observer = new MutationObserver(() => {
-    const added = last.nextElementSibling;
-    if (!added || added === item) return;
+    const added = [...list.children].find((item) => !before.has(item));
+    if (!added) return;
     observer.disconnect();
     const active = list.ownerDocument.activeElement;
     if (active !== button && active !== list.ownerDocument.body) return;
@@ -566,7 +569,7 @@ function TodoRow(props: {
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        "group/todo relative flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-1.5 hover:bg-foreground/4 active:cursor-grabbing",
+        "group/todo relative flex min-w-0 cursor-grab items-start gap-1.5 rounded-md py-1 ps-1.75 pe-1.5 hover:bg-foreground/4 active:cursor-grabbing pointer-coarse:py-3",
         dragging && "opacity-50",
       )}
     >
@@ -602,6 +605,7 @@ function TodoRow(props: {
           <div className="text-2xs/4">
             <InlineButton
               tone="muted"
+              touchTarget="padded"
               aria-expanded={expanded}
               aria-controls={textId}
               onClick={() => setExpanded(!expanded)}
@@ -691,8 +695,9 @@ function TodoSectionHeader(props: {
 }) {
   const { empty } = props;
   const className = cn(
-    // The count sits under the Tasks count, which has a chevron to its right.
-    "flex h-6 w-full items-center gap-1.5 rounded-md ps-2.5 pe-7.5 text-left text-2xs text-muted-foreground",
+    // The label sits over the tasks' words, and the count under the Tasks count, which has a
+    // chevron to its right.
+    "flex h-6 w-full items-center gap-1.5 rounded-md ps-1.75 pe-7.5 pointer-coarse:h-9 text-left text-2xs text-muted-foreground",
     empty
       ? "opacity-50 select-none"
       : "cursor-pointer outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset",
@@ -702,7 +707,7 @@ function TodoSectionHeader(props: {
       <ChevronDownIcon
         aria-hidden
         className={cn(
-          "size-3 shrink-0 transition-transform",
+          "mx-1 size-3 shrink-0 transition-transform",
           !props.expanded && "-rotate-90",
           empty && "invisible",
         )}
@@ -981,9 +986,10 @@ export function ThreadDetailsTodos(props: {
                         );
                       })}
                       {open[status] && more > 0 ? (
-                        <li className="px-2.5 py-1 text-2xs/4">
+                        <li className="py-1 ps-8.25 pe-2.5 text-2xs/4">
                           <InlineButton
                             tone="muted"
+                            touchTarget="padded"
                             onClick={(event) => {
                               focusFirstAdded(event.currentTarget);
                               setLimits((current) => ({

@@ -1,5 +1,5 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
 import { holdsTodos, sentTodoContexts } from "@t3tools/shared/composerContextReferences";
@@ -34,14 +34,14 @@ const readCaller = Effect.gen(function* () {
 });
 
 /**
- * A finished to-do is only finished again by a turn that was sent it to be redone. That turn may be
- * done before the to-do went back to Doing.
+ * A to-do as the caller's turn was sent it: to have a completion redone, or in a message to several
+ * models. Its agent may be done before the to-do is in Doing.
  */
-const redoneCompletion = Effect.fnUntraced(function* (
+const sentInTurn = Effect.fnUntraced(function* (
   caller: Effect.Success<typeof readCaller>,
-  todo: Todo | null,
+  todoId: TodoId,
 ) {
-  if (todo?.status !== "done" || caller.runId === null) return undefined;
+  if (caller.runId === null) return undefined;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   // Not one steered into the turn that its agent is yet to read.
   const { turnItems } = yield* threads
@@ -51,15 +51,11 @@ const redoneCompletion = Effect.fnUntraced(function* (
       turnItemStatuses: ["completed"],
     })
     .pipe(Effect.mapError(() => invalid("Could not read the messages of this turn.")));
-  return turnItems.some(
-    (item) =>
-      item.type === "user_message" &&
-      sentTodoContexts(item.text, item.context?.records ?? []).some(
-        (sent) => sent.todoId === todo.id && sent.completedAt === todo.completedAt,
-      ),
-  )
-    ? todo.completedAt
-    : undefined;
+  return turnItems
+    .flatMap((item) =>
+      item.type === "user_message" ? sentTodoContexts(item.text, item.context?.records ?? []) : [],
+    )
+    .findLast((sent) => sent.todoId === todoId);
 });
 
 const linkedCallers = { refused: "change this project's to-dos" } as const;
@@ -127,16 +123,24 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
       Effect.gen(function* () {
         const caller = yield* readCaller;
         const todos = yield* ProjectTodos.ProjectTodos;
-        // Sent to several threads, a to-do may be finished by one after the one that has it stopped.
         const todo = yield* todos.find(caller.projectId, todoId).pipe(Effect.mapError(toFailure));
         const holder = todo?.status === "doing" ? todo.threadId : undefined;
         const busy =
           holder === undefined ||
           holder === caller.threadId ||
           holdsTodos(yield* readThread(holder));
-        const redoes = yield* redoneCompletion(caller, todo);
+        const sent = holder === caller.threadId ? undefined : yield* sentInTurn(caller, todoId);
         return yield* todos
-          .complete(todoId, { ...caller, idleHolder: busy ? undefined : holder, redoes }, revision)
+          .complete(
+            todoId,
+            {
+              ...caller,
+              idleHolder: busy ? undefined : holder,
+              redoes: sent?.completedAt,
+              shared: sent?.shared,
+            },
+            revision,
+          )
           .pipe(Effect.mapError(toFailure));
       }),
     { linkedCallers },

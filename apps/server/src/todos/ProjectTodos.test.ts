@@ -128,7 +128,7 @@ const completes = Effect.fnUntraced(function* (
   todo: Todo,
   threadId: ThreadId,
   runId: RunId,
-  more: Pick<ProjectTodos.TodoCaller, "idleHolder" | "redoes"> = {},
+  more: Pick<ProjectTodos.TodoCaller, "idleHolder" | "redoes" | "shared"> = {},
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
   yield* tick;
@@ -628,16 +628,17 @@ it.live("follows a thread's own turns, queue and steers", () =>
       yield* until("a:doing thread-a", "b:todo", "c:todo", "d:todo", "e:todo");
       // A message sent before the provider has the turn joins it instead of steering it.
       const events = yield* OrchestrationEventStore.OrchestrationEventStore;
-      yield* events
-        .streamProjectedApplicationEvents({
-          afterSequence: 0,
-          filter: (stored) =>
-            "event" in stored &&
-            stored.event.type === "provider-turn.updated" &&
-            stored.event.payload.status === "running",
-          project: ({ sequence }) => ({ sequence }),
-        })
-        .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("25 seconds"));
+      const happened = (is: (event: TodoThreadLinks.FollowedEvent) => boolean) =>
+        events
+          .streamProjectedApplicationEvents({
+            afterSequence: 0,
+            filter: (stored) => "event" in stored && is(stored.event),
+            project: ({ sequence }) => ({ sequence }),
+          })
+          .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("25 seconds"));
+      yield* happened(
+        ({ type, payload }) => type === "provider-turn.updated" && payload.status === "running",
+      );
       yield* dispatch(d!, "queue_after_active");
       const dropped = yield* steer(c!, running);
       // Of another project: the project its thread is in counts for a steer too.
@@ -670,7 +671,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
       // left is not asked for.
       const { completedAt } = (yield* todos.find(app, e!.id))!;
       yield* dispatch({ ...e!, completedAt }, "queue_after_active", "e again");
-      yield* dispatch(dragon, "queue_after_active", "dragon again");
+      const last = yield* dispatch(dragon, "queue_after_active", "dragon again");
       yield* Queue.offer(turnEnds, undefined);
       yield* Queue.takeN(started, 2).pipe(Effect.timeout("25 seconds"));
       const starts = yield* Ref.get(turns);
@@ -687,9 +688,20 @@ it.live("follows a thread's own turns, queue and steers", () =>
       // The list names the thread of a task, for a client that has not loaded it, until it is gone.
       // A list that is on screen hears of that, also when all the thread has is finished.
       assert.strictEqual((yield* todos.find(app, b!.id))?.threadTitle, "A");
-      for (const todo of [a, b, c, d, e]) {
-        if (todo !== c) yield* todos.update({ id: todo!.id, status: "done" });
-      }
+      for (const todo of [b, d, e]) yield* todos.update({ id: todo!.id, status: "done" });
+      // Settled, the thread is over: what it did not finish is to do again.
+      yield* Queue.offer(turnEnds, undefined);
+      yield* happened(
+        ({ type, payload }) =>
+          type === "run.updated" && payload.id === last && payload.status === "completed",
+      );
+      yield* engine.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle thread-a"),
+        threadId: threadA,
+      });
+      const finished = ["b, reworded:done thread-a", "d:done thread-a", "e:done thread-a"];
+      yield* until("a:todo", ...finished);
       const unlinked = yield* todos.subscribeList({ projectId: app }).pipe(
         Stream.filter((list) => list.todos.every((todo) => todo.threadId === undefined)),
         Stream.take(1),
@@ -730,6 +742,7 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     const [taken, own] = yield* Effect.forEach(["taken", "own"], (text) =>
       todos.add({ projectId: app, text }),
     );
+    const [extra] = yield* Effect.forEach(["extra"], (text) => todos.add({ projectId: app, text }));
     yield* send("other", threadB, [taken!]);
     yield* send("mine", threadA, [own!]);
     yield* todos.update({ id: taken!.id, text: "taken, reworded" });
@@ -762,6 +775,7 @@ it.effect("tells a late message's agent what another thread has taken since", ()
             records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
           },
         } as const,
+        MessageId.make("delivered"),
       ).pipe(
         Effect.map(({ context }) =>
           context!.records.map(
@@ -811,6 +825,11 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), asSent);
     const finished = ["taken, reworded finished", "own"];
     assert.deepStrictEqual(yield* delivers(shell(null)), finished);
+    // The first to finish it ends it, also while the one that has it is at work.
+    yield* todos.update({ id: taken!.id, status: "todo" });
+    yield* send("with another", threadB, [extra!, { ...taken!, shared: draft }]);
+    yield* completes(reworded, threadA, runOf("delivered"), { shared: draft });
+    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
     // Once the user or a thread that is not of them has finished it, none of them does it.
     for (const byOther of [
       todos.update({ id: taken!.id, status: "done" }),
@@ -821,6 +840,22 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
       yield* byOther;
       assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), finished);
+    }
+    // An agent that was told to leave it out does not get it, also if the other stops before it
+    // says it read the message. Delivered again after that, it does.
+    yield* todos.update({ id: taken!.id, status: "todo" });
+    yield* send("other again", threadB, [taken!]);
+    for (const [activity, holder] of [
+      ["running", threadB],
+      [null, threadA],
+    ] as const) {
+      yield* delivers(shell(activity));
+      yield* send("delivered", threadA, [taken!]);
+      // Resume sends that message again in a run with an empty one of its own.
+      const again = { ...message("delivered", [taken!]), id: MessageId.make("delivered") };
+      const asked = { ...threads, resent: () => Effect.succeed(again as never) };
+      yield* send("resumes", threadA, [], { text: "" }, asked);
+      assert.strictEqual((yield* todos.find(app, taken!.id))?.threadId, holder);
     }
   }).pipe(Effect.provide(layer())),
 );

@@ -17,6 +17,7 @@ import {
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { trimMessageText } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/composer-editor/mentions";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 
@@ -194,7 +195,10 @@ export function recallComposerMessage(
 ): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
-  const environmentRecords = records.filter(isDraftIdentityRecord);
+  // A task of an old send to several models is asked for anew.
+  const environmentRecords = records
+    .filter(isDraftIdentityRecord)
+    .map((record) => (record.kind === "todo" ? Struct.omit(record, ["shared"]) : record));
   const prompt = restoreTrailingTokenSpace(
     replaceComposerContextReferences(
       recallableComposerPrompt(

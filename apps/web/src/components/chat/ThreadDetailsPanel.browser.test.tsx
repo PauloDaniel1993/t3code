@@ -862,7 +862,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
     requested.push(input.completedLimit);
     return Atom.make((get) =>
       AsyncResult.success({
-        // Completed tasks are only sent when asked for.
+        // Completed tasks are only sent when asked for. The last one is on screen past its page.
         todos: [
           task("todo:1", "Fix the sidebar", get(firstStatus)),
           ...[
@@ -870,7 +870,11 @@ it("keeps the project's tasks reachable on a short card", async () => {
             ...Array.from({ length: 11 }, (_, index) =>
               task(`old:${index}`, `Old ${index}`, "done"),
             ),
-          ].slice(0, input.completedLimit),
+          ].filter((_, index) =>
+            input.completedLimit === 10
+              ? index < 9 || index === 11
+              : index < (input.completedLimit ?? 0),
+          ),
         ],
         completedCount: get(firstStatus) === "done" ? 13 : 12,
       }),
@@ -922,7 +926,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   appAtomRegistry.set(canEdit, false);
   await page.getByRole("button", { name: "Show 2 more" }).click();
   await expect.element(completed).toHaveLength(12);
-  await expect.element(page.getByRole("button", { name: "Task actions Old 9" })).toHaveFocus();
+  await expect.element(page.getByRole("button", { name: "Task actions Old 8" })).toHaveFocus();
   appAtomRegistry.set(canEdit, true);
   expect([...new Set(requested)]).toEqual([0, 10, 110]);
 
