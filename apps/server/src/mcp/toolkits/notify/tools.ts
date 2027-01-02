@@ -11,12 +11,12 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const NotifyUserTool = Tool.make("notify_user", {
   description:
-    'Send a push notification to the user\'s phone (smartphone). Use it only when the user asked to be notified, such as "notify me when done", and prefer it over PushNotification. Tapping it opens this thread, and the thread title is added for you. The text passes through Google: no secrets, code or file contents.',
+    'Push a notification to the user\'s phone (smartphone). Only when the user asked to be notified, such as "notify me when done". Prefer it over PushNotification. No secrets, code or file contents.',
   parameters: Schema.Struct({
     message: Schema.Trim.check(
       Schema.isMinLength(1),
       Schema.isMaxLength(PHONE_NOTIFICATION_MAX_LENGTH),
-    ).annotate({ description: "Plain text, one or two short sentences." }),
+    ).annotate({ description: "One or two short sentences." }),
   }),
   success: Schema.Struct({ message: Schema.String }),
   failure: OrchestratorMcpFailure,
