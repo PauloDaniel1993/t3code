@@ -4,7 +4,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { BoringSidebarRow } from "./BoringSidebarSettings";
 import { NotificationSettings } from "./NotificationSettings";
-import { PhoneNotificationSettings } from "./PhoneNotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -954,8 +953,6 @@ export function GeneralSettingsPanel() {
           />
         ) : null}
       </SettingsSection>
-
-      <PhoneNotificationSettings />
 
       <SettingsSection {...subsection("sidebar")}>
         <SidebarNavigationSettings />
