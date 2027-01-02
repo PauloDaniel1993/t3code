@@ -224,14 +224,20 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   expect(pushed.todo.rows.at(-1)).toEqual(last);
   expect(pushed.todo.held).toEqual(new Set([last.id]));
   // One that is on screen for its edit is not promised once more, whether the list sends it or not.
-  const edits = (status: "todo" | "done", listed: number) => {
-    const all = Array.from({ length: 6 }, (_, index) => task(`${status}-${index}`, status));
+  const edits = (status: "todo" | "done", listed: number, edited = 5, was = status) => {
+    const all = Array.from({ length: 6 }, (_, index) => ({
+      ...task(`${status}-${index}`, status),
+      ...(status === "done" ? { completedAt: `2026-12-0${6 - index}` } : {}),
+    }));
     const completedCount = status === "done" ? 6 : 0;
     const list = { todos: all.slice(0, listed), completedCount };
-    return todoSections(list, { todo: 5, doing: 5, done: 5 }, [all[5]!], [])[status];
+    const row = all[edited] ?? { ...task("deleted", was), completedAt: "2026-12-07" };
+    return todoSections(list, { todo: 5, doing: 5, done: 5 }, [row], [])[status];
   };
   for (const section of [edits("todo", 6), edits("done", 6), edits("done", 5)]) {
     expect(section.rows).toHaveLength(6);
     expect(section).toMatchObject({ count: 6, more: 0, less: false });
   }
+  // One that was deleted while it was being edited is none of those that are yet to be sent.
+  for (const was of ["todo", "done"] as const) expect(edits("done", 5, -1, was).more).toBe(1);
 });

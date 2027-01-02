@@ -172,6 +172,10 @@ export function todoSections(
       (todo) => (opened.get(todo.id) ?? todo.status) === status,
     );
     const count = status === "done" ? Math.max(list.completedCount, own.length) : own.length;
+    // Being edited, and among the completed ones that are yet to be sent: on screen already. One
+    // that is not sent for another reason was deleted.
+    const oldest = own.at(-1)?.completedAt ?? "";
+    const early = unsent.filter((todo) => todo.status === "done" && todo.completedAt! <= oldest);
     /** The page is the list's own; a row kept for its edit is added to it, not counted in it. */
     const pageOf = (limit: number) => {
       const page = own.filter(
@@ -182,10 +186,9 @@ export function todoSections(
     const rowsOf = (page: ReadonlySet<Todo["id"]>) =>
       all.filter(({ id }) => opened.has(id) || page.has(id));
     const size = (limit: number) => {
-      // Only the latest completed ones are sent, and none while their section is closed. One that
-      // is being edited is on screen already.
+      // Only the latest completed ones are sent, and none while their section is closed.
       const coming = Math.min(limit, count, TODO_COMPLETED_LIMIT_MAX) - Math.min(limit, own.length);
-      return rowsOf(pageOf(limit)).length + Math.max(0, coming - unsent.length);
+      return rowsOf(pageOf(limit)).length + Math.max(0, coming - early.length);
     };
     const limit = shown[status];
     const page = pageOf(limit);

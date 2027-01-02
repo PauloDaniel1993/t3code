@@ -150,10 +150,9 @@ const completes = Effect.fnUntraced(function* (
 ) {
   const todos = yield* ProjectTodos.ProjectTodos;
   yield* tick;
-  const from = { messageId: MessageId.make(sent), runId: runOf(sent) };
   return yield* todos.complete(
     todo.id,
-    { threadId, projectId: app, runId, idle, sent: { ...record, ...from } },
+    { threadId, projectId: app, runId, idle, sent: { ...record, messageId: MessageId.make(sent) } },
     todoRevision(todo.text),
   );
 });
@@ -213,80 +212,13 @@ it.effect("follows an item from message to completion", () =>
     const done = yield* completes(reworded, threadA, runOf("m1"));
     assert.strictEqual(done.status, "done");
     assert.isDefined(done.completedAt);
-
-    // Finished stays finished, whatever message still has it, until the user sends it as finished:
-    // the agent that gets that one does it again.
+    // Finished stays finished, whatever message still has it.
     yield* send("m2", threadB, [todo]);
     yield* shows("a, and b:done thread-a");
-    yield* send("again", threadB, [done]);
-    yield* shows("a, and b:doing thread-b");
-    // Only that completion: a window that is behind neither takes the item from the thread that
-    // has it nor opens it once more.
-    working.add(threadB);
-    yield* send("behind", threadA, [done]);
-    yield* shows("a, and b:doing thread-b");
-    const redone = yield* completes(reworded, threadB, runOf("again"));
-    // Completed once more, unasked, it still is that completion, which a waiting message may be
-    // sent to redo. An agent may have done so before the follower has its message, which then
-    // changes nothing, also when it is of the same turn. Rewound, it is open.
-    // Completed once more, nothing changes, and the clients are not sent the list for it.
-    const heard = yield* todos
-      .subscribeList({ projectId: app })
-      .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild({ startImmediately: true }));
-    const repeated = yield* completes(reworded, threadA, runOf("m1"));
-    assert.deepStrictEqual(repeated, redone);
-    yield* tick;
-    const next = yield* todos.add({ projectId: app, text: "next" });
-    assert.strictEqual((yield* Fiber.join(heard))[1]?.todos[0]?.text, "next");
-    yield* todos.delete(next.id);
-    for (const runId of [runOf("quick"), runOf("again")]) {
-      const { completedAt } = (yield* todos.find(app, todo.id))!;
-      const message = { ...redone, completedAt };
-      const old = yield* completes(todo, threadB, runId, { completedAt }).pipe(Effect.flip);
-      assert.include(old.message, reworded.text);
-      yield* completes(reworded, threadB, runId, { completedAt });
-      yield* send("quick", threadB, [message], { into: runId });
-      yield* shows("a, and b:done thread-b");
-    }
-    yield* send("behind", threadA, [done]);
-    yield* shows("a, and b:done thread-b");
-    yield* todos.update({ id: todo.id, status: "todo" });
-    yield* send("m2", threadB, [todo]);
-    yield* shows("a, and b:doing thread-b");
-
-    // A thread that moves to another project gives back what it was doing in the one it left. So
-    // does one that continues on another machine, is archived or is deleted. What it did is still
-    // linked where it can be opened from this project, and is its own again once it goes on here.
-    // One of those events that is read again at start says nothing of the thread as it is now.
-    const types = [
-      "thread.metadata-updated",
-      "thread.archived",
-      "thread.unarchived",
-      "thread.settled",
-      "thread.unsettled",
-      "thread.deleted",
-    ];
-    for (const type of types) yield* handle({ type, threadId: threadB });
-    yield* shows("a, and b:doing thread-b");
-    for (const type of types) {
-      for (const [place, outcome] of [
-        [{ projectId: app, over: true }, "a, and b:todo thread-b"],
-        [{ projectId: game, over: false }, "a, and b:todo"],
-        [null, "a, and b:todo"],
-      ] as const) {
-        yield* send(`before ${type}, ${outcome}, ${place?.projectId}`, threadB, [todo]);
-        yield* shows("a, and b:doing thread-b");
-        yield* tick;
-        const gone = { ...threads, placeOf: () => Effect.succeed(place) };
-        yield* handle({ type, threadId: threadB }, gone);
-        yield* shows(outcome);
-        yield* handle({ type, threadId: threadB });
-        yield* shows(place?.over ? "a, and b:doing thread-b" : outcome);
-      }
-    }
 
     // A chip that still holds older words is refused too, and so is an item the user took back
     // while its thread was working.
+    yield* todos.update({ id: todo.id, status: "todo" });
     yield* send("stale chip", threadB, [todo]);
     yield* todos.update({ id: todo.id, status: "todo" });
     const stale = yield* completes(todo, threadB, runOf("stale chip")).pipe(Effect.flip);
@@ -298,6 +230,89 @@ it.effect("follows an item from message to completion", () =>
     yield* todos.update({ id: todo.id, status: "done" });
     assert.isUndefined((yield* completes(reworded, threadA, runOf("m1"))).byThread);
     yield* shows("a, and b:done thread-b");
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("has a finished item done again only for a message that was sent it as finished", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const todo = yield* todos.add({ projectId: app, text: "a" });
+    const done = yield* completes(todo, threadA, runOf("m1"));
+    yield* send("again", threadB, [done]);
+    yield* shows("a:doing thread-b");
+    // Only that completion: a window that is behind neither takes the item from the thread that
+    // has it nor opens it once more.
+    working.add(threadB);
+    yield* send("behind", threadA, [done]);
+    yield* shows("a:doing thread-b");
+    const redone = yield* completes(todo, threadB, runOf("again"));
+    // Completed once more, unasked, it still is that completion, which a waiting message may be
+    // sent to redo. An agent may have done so before the follower has its message, which then
+    // changes nothing, also when it is of the same turn. Rewound, it is open.
+    // Completed once more, nothing changes, and the clients are not sent the list for it.
+    const heard = yield* todos
+      .subscribeList({ projectId: app })
+      .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild({ startImmediately: true }));
+    const repeated = yield* completes(todo, threadA, runOf("m1"));
+    assert.deepStrictEqual(repeated, redone);
+    yield* tick;
+    const next = yield* todos.add({ projectId: app, text: "next" });
+    assert.strictEqual((yield* Fiber.join(heard))[1]?.todos[0]?.text, "next");
+    yield* todos.delete(next.id);
+    for (const runId of [runOf("quick"), runOf("again")]) {
+      const { completedAt } = (yield* todos.find(app, todo.id))!;
+      const message = { ...redone, completedAt };
+      const old = { ...todo, text: "older words" };
+      const refused = yield* completes(old, threadB, runId, { completedAt }).pipe(Effect.flip);
+      assert.include(refused.message, "It now reads:\na\n");
+      yield* completes(todo, threadB, runId, { completedAt });
+      yield* send("quick", threadB, [message], { into: runId });
+      yield* shows("a:done thread-b");
+    }
+    yield* send("behind", threadA, [done]);
+    yield* shows("a:done thread-b");
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* send("m2", threadB, [todo]);
+    yield* shows("a:doing thread-b");
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("takes an item back from a thread that leaves, until that thread goes on here", () =>
+  Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const todo = yield* todos.add({ projectId: app, text: "a" });
+    yield* send("m1", threadB, [todo]);
+    // It moved to another project, continues on another machine, is archived, settled or deleted.
+    // What it did is still linked where it can be opened from this project. An event that is read
+    // again at start says nothing of the thread as it is now.
+    const types = [
+      "thread.metadata-updated",
+      "thread.archived",
+      "thread.unarchived",
+      "thread.settled",
+      "thread.unsettled",
+      "thread.pinned",
+      "thread.guest-share-updated",
+      "thread.deleted",
+    ];
+    for (const type of types) yield* handle({ type, threadId: threadB });
+    yield* shows("a:doing thread-b");
+    for (const type of types) {
+      for (const [place, outcome] of [
+        [{ projectId: app, over: true }, "a:todo thread-b"],
+        [{ projectId: game, over: false }, "a:todo"],
+        [null, "a:todo"],
+      ] as const) {
+        yield* send(`before ${type}, ${outcome}, ${place?.projectId}`, threadB, [todo]);
+        yield* shows("a:doing thread-b");
+        yield* tick;
+        const gone = { ...threads, placeOf: () => Effect.succeed(place) };
+        yield* handle({ type, threadId: threadB }, gone);
+        yield* shows(outcome);
+        yield* handle({ type, threadId: threadB });
+        yield* shows(place?.over ? "a:doing thread-b" : outcome);
+      }
+    }
   }).pipe(Effect.provide(layer())),
 );
 
@@ -762,7 +777,16 @@ it.live("follows a thread's own turns, queue and steers", () =>
       // The link stays, for what it did so far.
       const finished = ["b, reworded:done thread-a", "d:done thread-a", "e:done thread-a"];
       yield* until("a:todo thread-a", ...finished);
-      // A reply that names no task reopens it, and it has that one again.
+      // A pin reopens it, and it has that one again. So does a reply that names no task.
+      const pinned = { type: "thread.pin", commandId: CommandId.make("pin thread-a") } as const;
+      yield* engine.dispatch({ ...pinned, threadId: threadA });
+      yield* until("a:doing thread-a", ...finished);
+      yield* engine.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle thread-a again"),
+        threadId: threadA,
+      });
+      yield* until("a:todo thread-a", ...finished);
       yield* engine.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("go on"),
@@ -816,63 +840,74 @@ it.live("follows a thread's own turns, queue and steers", () =>
   }),
 );
 
+const shell = (activityRunStatus: string | null) =>
+  Effect.succeed({ status: "idle", activityRunStatus });
+const busy = Effect.fail("database is busy");
+/** Two items, and what the agent of a message in thread A that links both is told of them. */
+const makeDelivery = Effect.gen(function* () {
+  const todos = yield* ProjectTodos.ProjectTodos;
+  const taken = yield* todos.add({ projectId: app, text: "taken" });
+  const own = yield* todos.add({ projectId: app, text: "own" });
+  const has = Effect.fnUntraced(function* (status: string, threadId?: ThreadId) {
+    const now = yield* todos.find(app, taken.id);
+    assert.deepStrictEqual([now?.status, now?.threadId], [status, threadId]);
+  });
+  /** With `other` as the shell of thread B, and `second` as that of thread C. */
+  const delivers = (
+    other: Effect.Effect<object, string>,
+    {
+      mine = Effect.succeed(app),
+      list = todos,
+      supportsMcpTools = true,
+      runId,
+      text = chips([taken, own]),
+      second = other,
+      ...extra
+    }: {
+      mine?: Effect.Effect<ProjectId, string>;
+      list?: typeof todos;
+      supportsMcpTools?: boolean;
+      runId?: RunId;
+      text?: string;
+      second?: Effect.Effect<object, string>;
+      shared?: ThreadId;
+    } = {},
+  ) =>
+    ProjectTodos.withCurrentTodos(
+      Option.some(list),
+      {
+        getThreadShell: (id) => (id === threadC ? second : other) as never,
+        getThreadRecords: (id) =>
+          Effect.map(mine, (projectId) => ({ thread: { id, projectId } })) as never,
+      },
+      { providerSession: { capabilities: { tools: { supportsMcpTools } } } } as never,
+      {
+        threadId: threadA,
+        text,
+        context: {
+          version: 1,
+          records: [taken, own].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
+        },
+      } as const,
+      { messageId: MessageId.make("delivered"), ...(runId === undefined ? {} : { runId }) },
+    ).pipe(
+      Effect.map(({ context }) =>
+        context!.records.map(
+          (record) =>
+            `${"text" in record ? record.text : ""}${"gone" in record ? ` ${record.gone}` : ""}${"toolless" in record ? " toolless" : ""}`,
+        ),
+      ),
+    );
+  return { todos, taken, own, has, delivers };
+});
+const draft = ThreadId.make("draft");
+
 it.effect("tells a late message's agent what another thread has taken since", () =>
   Effect.gen(function* () {
-    const todos = yield* ProjectTodos.ProjectTodos;
-    const [taken, own] = yield* Effect.forEach(["taken", "own"], (text) =>
-      todos.add({ projectId: app, text }),
-    );
-    const [extra] = yield* Effect.forEach(["extra"], (text) => todos.add({ projectId: app, text }));
-    yield* send("other", threadB, [taken!]);
-    yield* send("mine", threadA, [own!]);
-    yield* todos.update({ id: taken!.id, text: "taken, reworded" });
-    const delivers = (
-      other: Effect.Effect<object, string>,
-      {
-        mine = Effect.succeed(app),
-        list = todos,
-        supportsMcpTools = true,
-        runId,
-        text = chips([taken!, own!]),
-        second = other,
-        ...extra
-      }: {
-        mine?: Effect.Effect<ProjectId, string>;
-        list?: typeof todos;
-        supportsMcpTools?: boolean;
-        runId?: RunId;
-        text?: string;
-        second?: Effect.Effect<object, string>;
-        shared?: ThreadId;
-      } = {},
-    ) =>
-      ProjectTodos.withCurrentTodos(
-        Option.some(list),
-        {
-          getThreadShell: (id) => (id === threadC ? second : other) as never,
-          getThreadRecords: (id) =>
-            Effect.map(mine, (projectId) => ({ thread: { id, projectId } })) as never,
-        },
-        { providerSession: { capabilities: { tools: { supportsMcpTools } } } } as never,
-        {
-          threadId: threadA,
-          text,
-          context: {
-            version: 1,
-            records: [taken!, own!].map((todo) => ({ ...todoContextRecord(todo), ...extra })),
-          },
-        } as const,
-        { messageId: MessageId.make("delivered"), ...(runId === undefined ? {} : { runId }) },
-      ).pipe(
-        Effect.map(({ context }) =>
-          context!.records.map(
-            (record) =>
-              `${"text" in record ? record.text : ""}${"gone" in record ? ` ${record.gone}` : ""}${"toolless" in record ? " toolless" : ""}`,
-          ),
-        ),
-      );
-    const shell = (activityRunStatus: string | null) =>
-      Effect.succeed({ status: "idle", activityRunStatus });
+    const { todos, taken, own, delivers } = yield* makeDelivery;
+    yield* send("other", threadB, [taken]);
+    yield* send("mine", threadA, [own]);
+    yield* todos.update({ id: taken.id, text: "taken, reworded" });
     const asSent = ["taken, reworded", "own"];
     assert.deepStrictEqual(yield* delivers(shell("running")), ["taken, reworded taken", "own"]);
     // One whose thread stopped is this thread's to take.
@@ -882,7 +917,6 @@ it.effect("tells a late message's agent what another thread has taken since", ()
       "own toolless",
     ]);
     // Sent to several models, it still is the other thread's, which has it from another message.
-    const draft = ThreadId.make("draft");
     const left = ["taken, reworded taken", "own"];
     assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), left);
     // In another project since, it is told to skip them, in the words they were sent with.
@@ -896,152 +930,191 @@ it.effect("tells a late message's agent what another thread has taken since", ()
     ]);
     assert.deepStrictEqual(yield* delivers(shell(null), { list: unreadable }), ["taken", "own"]);
     // What the other thread is at is unknown: it is asked for, and only one thread can complete it.
-    const busy = Effect.fail("database is busy");
     assert.deepStrictEqual(yield* delivers(busy), asSent);
     // Without its own project it might be told to do another project's task, so it is told nothing.
     assert.strictEqual(
       yield* delivers(shell(null), { mine: busy }).pipe(Effect.flip, Effect.map(String)),
       "database is busy",
     );
-    // Another of the models has it, or has finished it: each of them does it.
-    yield* todos.update({ id: taken!.id, status: "todo" });
-    yield* send("one of several", threadB, [{ ...taken!, shared: draft }]);
-    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
-    const reworded = { ...taken!, text: "taken, reworded" };
-    yield* completes(reworded, threadB, runOf("one of several"));
-    assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), asSent);
-    const finished = ["taken, reworded finished", "own"];
-    assert.deepStrictEqual(yield* delivers(shell(null)), finished);
-    // The first to finish it ends it, also while the one that has it is at work.
-    yield* todos.update({ id: taken!.id, status: "todo" });
-    yield* send("with another", threadB, [extra!, { ...taken!, shared: draft }]);
-    yield* completes(reworded, threadA, runOf("delivered"), { shared: draft });
-    assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
-    // Another message leaves it to them for as long as one of them is at work.
-    yield* todos.update({ id: taken!.id, status: "todo" });
-    yield* send("one of two", threadB, [{ ...taken!, shared: draft }]);
-    yield* send("two of two", threadC, [{ ...taken!, shared: draft }]);
-    assert.deepStrictEqual(yield* delivers(shell(null), { second: shell("running") }), left);
-    assert.deepStrictEqual(yield* delivers(shell(null)), asSent);
-    // Once the user or a thread that is not of them has finished it, none of them does it.
-    for (const byOther of [
-      todos.update({ id: taken!.id, status: "done" }),
-      completes(reworded, threadC, runOf("another"), { idle: [threadB, threadA] }),
-    ]) {
-      yield* todos.update({ id: taken!.id, status: "todo" });
-      yield* send("several again", threadB, [{ ...taken!, shared: draft }]);
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect(
+  "tells each model of a send to do an item until one that is not of them finished it",
+  () =>
+    Effect.gen(function* () {
+      const { todos, taken, delivers } = yield* makeDelivery;
+      const reworded = { ...taken, text: "taken, reworded" };
+      yield* todos.update({ id: taken.id, text: reworded.text });
+      const asSent = ["taken, reworded", "own"];
+      const left = ["taken, reworded taken", "own"];
+      // Another of the models has it, or has finished it: each of them does it.
+      yield* todos.update({ id: taken.id, status: "todo" });
+      yield* send("one of several", threadB, [{ ...taken, shared: draft }]);
       assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
-      yield* byOther;
-      // Also once one that was at it still says that it has finished.
-      yield* completes(reworded, threadA, runOf("late"), { shared: draft });
-      assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), finished);
-    }
+      yield* completes(reworded, threadB, runOf("one of several"));
+      assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), asSent);
+      const finished = ["taken, reworded finished", "own"];
+      assert.deepStrictEqual(yield* delivers(shell(null)), finished);
+      // The first to finish it ends it, also while the one that has it is at work.
+      yield* todos.update({ id: taken.id, status: "todo" });
+      const extra = yield* todos.add({ projectId: app, text: "extra" });
+      yield* send("with another", threadB, [extra, { ...taken, shared: draft }]);
+      yield* completes(reworded, threadA, runOf("delivered"), { shared: draft });
+      assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
+      // Another message leaves it to them for as long as one of them is at work.
+      yield* todos.update({ id: taken.id, status: "todo" });
+      yield* send("one of two", threadB, [{ ...taken, shared: draft }]);
+      yield* send("two of two", threadC, [{ ...taken, shared: draft }]);
+      assert.deepStrictEqual(yield* delivers(shell(null), { second: shell("running") }), left);
+      assert.deepStrictEqual(yield* delivers(shell(null)), asSent);
+      // Once the user or a thread that is not of them has finished it, none of them does it.
+      for (const byOther of [
+        todos.update({ id: taken.id, status: "done" }),
+        completes(reworded, threadC, runOf("another"), { idle: [threadB, threadA] }),
+      ]) {
+        yield* todos.update({ id: taken.id, status: "todo" });
+        yield* send("several again", threadB, [{ ...taken, shared: draft }]);
+        assert.deepStrictEqual(yield* delivers(shell("running"), { shared: draft }), asSent);
+        yield* byOther;
+        // Also once one that was at it still says that it has finished.
+        yield* completes(reworded, threadA, runOf("late"), { shared: draft });
+        assert.deepStrictEqual(yield* delivers(shell(null), { shared: draft }), finished);
+      }
+    }).pipe(Effect.provide(layer())),
+);
+
+it.effect("leaves an item where it is when its message's agent was told to skip it", () =>
+  Effect.gen(function* () {
+    const { todos, taken, has, delivers } = yield* makeDelivery;
     // An agent that was told to leave it out does not get it, also if the other stops before it
     // says it read the message. Delivered again after that, it does.
-    yield* todos.update({ id: taken!.id, status: "todo" });
-    yield* send("other again", threadB, [taken!]);
+    yield* todos.update({ id: taken.id, status: "todo" });
+    yield* send("other again", threadB, [taken]);
     for (const [activity, holder] of [
       ["running", threadB],
       [null, threadA],
     ] as const) {
       yield* delivers(shell(activity));
-      yield* send("delivered", threadA, [taken!]);
+      yield* send("delivered", threadA, [taken]);
       // Resume sends that message again in a run with an empty one of its own.
-      const again = { ...message("delivered", [taken!]), id: MessageId.make("delivered") };
+      const again = { ...message("delivered", [taken]), id: MessageId.make("delivered") };
       const asked = { ...threads, resent: () => Effect.succeed(again as never) };
       yield* send("resumes", threadA, [], { text: "" }, asked);
-      assert.strictEqual((yield* todos.find(app, taken!.id))?.threadId, holder);
-    }
-    const settled = {
-      ...threads,
-      placeOf: () => Effect.succeed({ projectId: app, over: true }),
-    };
-    // The other thread stopped after this one's message was received, and before its turn began: it
-    // is this thread's then, with that run. While what the other is at is unknown, it stays there.
-    yield* todos.update({ id: taken!.id, status: "todo" });
-    yield* send("other once more", threadB, [taken!]);
-    for (const [other, holder] of [
-      [busy, threadB],
-      [shell("running"), threadB],
-      [shell(null), threadA],
-    ] as const) {
-      yield* tick;
-      yield* delivers(other, { runId: runOf("begun") });
-      assert.strictEqual((yield* todos.find(app, taken!.id))?.threadId, holder);
-    }
-    yield* runIs(runOf("begun"), threadA, "rolled_back");
-    assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
-    // One that the other gave back in that time is this thread's too, also if the other was deleted
-    // or rewound. One that the user moved stays in To do, and so does one in a message that was
-    // edited into a command, which links none.
-    const deleted = { ...threads, placeOf: () => Effect.succeed(null) };
-    const settles = handle({ type: "thread.settled", threadId: threadB }, settled);
-    for (const [index, [freed, status, text]] of (
-      [
-        [settles, "doing"],
-        [handle({ type: "thread.deleted", threadId: threadB }, deleted), "doing"],
-        [runIs(runOf("other at last, 2"), threadB, "rolled_back"), "doing"],
-        [todos.update({ id: taken!.id, status: "todo" }), "todo"],
-        [settles, "todo", "/compact"],
-      ] as const
-    ).entries()) {
-      yield* todos.update({ id: taken!.id, status: "todo" });
-      yield* send(`other at last, ${index}`, threadB, [taken!]);
-      assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "doing");
-      yield* freed;
-      assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
-      yield* tick;
-      yield* delivers(shell(null), {
-        runId: runOf(`begun later, ${index}`),
-        ...(text === undefined ? {} : { text }),
-      });
-      assert.strictEqual((yield* todos.find(app, taken!.id))?.status, status);
+      yield* has("doing", holder);
     }
     // Two messages that wait are each told to leave it out. Free again, it goes to neither.
-    yield* todos.update({ id: taken!.id, status: "todo" });
+    yield* todos.update({ id: taken.id, status: "todo" });
     const [one, two] = [MessageId.make("one"), MessageId.make("two")];
-    yield* todos.leaveOut(one, [taken!.id], [taken!.id]);
-    yield* todos.leaveOut(two, [taken!.id], [taken!.id]);
-    yield* send("one", threadA, [taken!]);
-    yield* send("two", threadC, [taken!]);
-    assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
-    yield* todos.leaveOut(one, [taken!.id], []);
-    yield* send("two", threadC, [taken!]);
-    assert.strictEqual((yield* todos.find(app, taken!.id))?.status, "todo");
-    yield* send("one", threadA, [taken!]);
-    assert.strictEqual((yield* todos.find(app, taken!.id))?.threadId, threadA);
+    yield* todos.leaveOut(one, [taken.id], [taken.id]);
+    yield* todos.leaveOut(two, [taken.id], [taken.id]);
+    yield* send("one", threadA, [taken]);
+    yield* send("two", threadC, [taken]);
+    assert.strictEqual((yield* todos.find(app, taken.id))?.status, "todo");
+    yield* todos.leaveOut(one, [taken.id], []);
+    yield* send("two", threadC, [taken]);
+    assert.strictEqual((yield* todos.find(app, taken.id))?.status, "todo");
+    yield* send("one", threadA, [taken]);
+    yield* has("doing", threadA);
   }).pipe(Effect.provide(layer())),
 );
 
-it.effect("keeps an item in Doing for as long as one model of its send has it", () =>
-  Effect.gen(function* () {
-    const todos = yield* ProjectTodos.ProjectTodos;
-    const added = yield* todos.add({ projectId: app, text: "a" });
-    const todo = { ...added, shared: "send" };
-    const has = Effect.fnUntraced(function* (status: string, ...wanted: ReadonlyArray<ThreadId>) {
-      const { status: now, threadId, otherThreadIds = [] } = (yield* todos.find(app, todo.id))!;
-      const threadIds = threadId === undefined ? [] : [threadId];
-      assert.deepStrictEqual([now, ...threadIds, ...otherThreadIds], [status, ...wanted]);
-    });
-    const settles = Effect.fnUntraced(function* (threadId: ThreadId) {
-      over.add(threadId);
-      yield* handle({ type: "thread.settled", threadId });
-      over.delete(threadId);
-    });
-    let sends = 0;
-    const toB = () => `to b, ${sends}`;
-    const toC = () => `to c, ${sends}`;
-    const both = Effect.gen(function* () {
-      sends++;
-      yield* todos.update({ id: todo.id, status: "todo" });
-      yield* send(toB(), threadB, [todo]);
-      // Also if the first one has stopped by then, and once however often its message is read.
-      yield* send(toC(), threadC, [todo]);
-      yield* send(toC(), threadC, [todo]);
-      yield* has("doing", threadB, threadC);
-    });
+it.effect(
+  "gives a turn that begins what another thread stopped doing since its message was sent",
+  () =>
+    Effect.gen(function* () {
+      const { todos, taken, has, delivers } = yield* makeDelivery;
+      const settled = {
+        ...threads,
+        placeOf: () => Effect.succeed({ projectId: app, over: true }),
+      };
+      // The other thread stopped after this one's message was received, and before its turn began: it
+      // is this thread's then, with that run. While what the other is at is unknown, it stays there.
+      yield* todos.update({ id: taken.id, status: "todo" });
+      yield* send("other once more", threadB, [taken]);
+      for (const [other, holder] of [
+        [busy, threadB],
+        [shell("running"), threadB],
+        [shell(null), threadA],
+      ] as const) {
+        yield* tick;
+        yield* delivers(other, { runId: runOf("begun") });
+        yield* has("doing", holder);
+      }
+      yield* runIs(runOf("begun"), threadA, "rolled_back");
+      assert.strictEqual((yield* todos.find(app, taken.id))?.status, "todo");
+      // One that the other gave back in that time is this thread's too, also if the other was deleted
+      // or rewound. One that the user moved stays in To do, and so does one in a message that was
+      // edited into a command, which links none.
+      const deleted = { ...threads, placeOf: () => Effect.succeed(null) };
+      const settles = handle({ type: "thread.settled", threadId: threadB }, settled);
+      for (const [index, [freed, status, text]] of (
+        [
+          [settles, "doing"],
+          [handle({ type: "thread.deleted", threadId: threadB }, deleted), "doing"],
+          [runIs(runOf("other at last, 2"), threadB, "rolled_back"), "doing"],
+          [todos.update({ id: taken.id, status: "todo" }), "todo"],
+          [settles, "todo", "/compact"],
+        ] as const
+      ).entries()) {
+        yield* todos.update({ id: taken.id, status: "todo" });
+        yield* send(`other at last, ${index}`, threadB, [taken]);
+        assert.strictEqual((yield* todos.find(app, taken.id))?.status, "doing");
+        yield* freed;
+        assert.strictEqual((yield* todos.find(app, taken.id))?.status, "todo");
+        yield* tick;
+        yield* delivers(shell(null), {
+          runId: runOf(`begun later, ${index}`),
+          ...(text === undefined ? {} : { text }),
+        });
+        assert.strictEqual((yield* todos.find(app, taken.id))?.status, status);
+      }
+    }).pipe(Effect.provide(layer())),
+);
 
-    // Another message does not take it while one of them is at work, whichever that is.
+/** An item that two threads got from one send to several models. */
+const makeSend = Effect.gen(function* () {
+  const todos = yield* ProjectTodos.ProjectTodos;
+  const added = yield* todos.add({ projectId: app, text: "a" });
+  const todo = { ...added, shared: "send" };
+  const has = Effect.fnUntraced(function* (status: string, ...wanted: ReadonlyArray<ThreadId>) {
+    const { status: now, threadId, otherThreadIds = [] } = (yield* todos.find(app, todo.id))!;
+    const threadIds = threadId === undefined ? [] : [threadId];
+    assert.deepStrictEqual([now, ...threadIds, ...otherThreadIds], [status, ...wanted]);
+  });
+  let sends = 0;
+  const to = (threadId: ThreadId) => `to ${threadId}, ${sends}`;
+  const rewinds = (threadId: ThreadId) => runIs(runOf(to(threadId)), threadId, "rolled_back");
+  const both = Effect.gen(function* () {
+    sends++;
+    over.clear();
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* send(to(threadB), threadB, [todo]);
+    // Also if the first one has stopped by then, and once however often its message is read.
+    yield* send(to(threadC), threadC, [todo]);
+    yield* send(to(threadC), threadC, [todo]);
+    yield* has("doing", threadB, threadC);
+  });
+  return { todos, added, todo, has, to, rewinds, both };
+});
+const settles = Effect.fnUntraced(function* (threadId: ThreadId) {
+  over.add(threadId);
+  yield* tick;
+  yield* handle({ type: "thread.settled", threadId });
+});
+const reopens = Effect.fnUntraced(function* (threadId: ThreadId) {
+  over.delete(threadId);
+  yield* tick;
+  yield* handle({ type: "thread.unsettled", threadId });
+});
+const eachFirst = [
+  [threadB, threadC],
+  [threadC, threadB],
+] as const;
+
+it.effect("leaves an item to a send for as long as one of its models is at work", () =>
+  Effect.gen(function* () {
+    const { todos, added, todo, has, both } = yield* makeSend;
     for (const busy of [threadB, threadC]) {
       yield* both;
       working.add(busy);
@@ -1052,114 +1125,160 @@ it.effect("keeps an item in Doing for as long as one model of its send has it", 
     yield* send("late", threadA, [added]);
     yield* has("doing", threadA);
 
-    // One that is gone, or whose turn is rewound, leaves it to the other; the last one gives it back.
-    for (const [first, last] of [
-      [threadB, threadC],
-      [threadC, threadB],
-    ] as const) {
-      yield* both;
-      yield* settles(first);
-      yield* has("doing", last);
-      // Open again for other work, its message is read once more after a restart. What its agent
-      // was sent there does not let it complete what the other has now.
-      const sent = first === threadB ? toB() : toC();
-      yield* send(sent, first, [todo]);
-      yield* has("doing", last);
-      const late = completes(todo, first, runOf("other work"), { shared: "send", sent });
-      assert.include((yield* Effect.flip(late)).message, "Another thread");
-      yield* settles(last);
-      yield* has("todo", last);
-      // The last one has it again when it goes on, and the first does not.
-      yield* handle({ type: "thread.unsettled", threadId: first });
-      yield* has("todo", last);
-      yield* handle({ type: "thread.unsettled", threadId: last });
-      yield* has("doing", last);
-      yield* settles(last);
-      // Nor does either take it from there, or join one that got it after both had given it up.
-      const again = Effect.gen(function* () {
-        yield* send(toB(), threadB, [todo]);
-        yield* send(toC(), threadC, [todo]);
-      });
-      yield* again;
-      yield* has("todo", last);
-      yield* send(`next after ${last}`, threadA, [todo]);
-      yield* again;
-      yield* has("doing", threadA);
-      yield* settles(threadA);
-      yield* has("todo", threadA);
-      // One that is over takes nothing, whatever message of it is read then.
-      over.add(first);
-      yield* send("when over", first, [todo]);
-      yield* has("todo", threadA);
-      over.clear();
-    }
-    yield* both;
-    yield* runIs(runOf(toB()), threadB, "rolled_back");
-    yield* has("doing", threadC);
-    yield* runIs(runOf(toC()), threadC, "rolled_back");
-    yield* has("todo");
-    yield* both;
-    yield* runIs(runOf(toC()), threadC, "rolled_back");
-    yield* has("doing", threadB);
-
     // One whose agent was told to leave it out does not join the one that has it.
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* send("one of two", threadB, [todo]);
     yield* todos.leaveOut(MessageId.make("told"), [todo.id], [todo.id]);
     yield* send("told", threadC, [todo]);
     yield* has("doing", threadB);
+    // Nor does it complete the item, though its message is of the same send.
+    const told = { shared: "send", sent: "told" };
+    const refused = yield* completes(todo, threadC, runOf("told"), told).pipe(Effect.flip);
+    assert.include(refused.message, "Another thread");
+  }).pipe(Effect.provide(layer())),
+);
 
-    // At start, each of them is asked about.
-    yield* both;
-    projects.delete(threadC);
-    yield* TodoThreadLinks.catchUp(threads);
-    yield* has("doing", threadB);
-    projects.set(threadC, app);
-
-    // Whoever finishes it, or the user who moves it, ends it for all of them. Each may, also once it
-    // was sent the item again alone, and the others still hear that it is done.
-    for (const [finisher, late] of [
-      [threadB, threadC],
-      [threadC, threadB],
-    ] as const) {
+it.effect("keeps an item in Doing while one model of its send has it, which each has again", () =>
+  Effect.gen(function* () {
+    const { added, todo, has, to, rewinds, both } = yield* makeSend;
+    for (const [first, last] of eachFirst) {
       yield* both;
-      yield* send("once more", finisher, [added]);
-      working.add(threadB).add(threadC);
-      yield* completes(added, finisher, runOf("once more"));
-      yield* has("done", finisher);
-      assert.strictEqual((yield* todos.find(app, todo.id))?.shared, "send");
-      yield* completes(added, late, runOf("late"), { shared: "send" });
-      yield* settles(late);
-      yield* has("done", finisher);
+      yield* settles(first);
+      yield* has("doing", last);
+      // One that is over takes nothing, whatever message of it is read again.
+      yield* send(to(first), first, [todo]);
+      yield* send("when over", first, [todo]);
+      yield* has("doing", last);
+      yield* reopens(first);
+      yield* has("doing", last, first);
+
+      yield* settles(last);
+      yield* has("doing", first);
+      yield* settles(first);
+      yield* has("todo", first);
+      yield* reopens(last);
+      yield* has("doing", last);
+      yield* reopens(first);
+      yield* has("doing", last, first);
+
+      // A thread that got it after both had stopped keeps it from them, also from their messages.
+      working.add(threadA);
+      yield* settles(first);
+      yield* settles(last);
+      yield* send(`next after ${last}`, threadA, [added]);
+      for (const threadId of [first, last]) {
+        yield* reopens(threadId);
+        yield* send(to(threadId), threadId, [todo]);
+      }
+      yield* has("doing", threadA);
       working.clear();
     }
+
+    // One whose turn is rewound has no part in it any more, over or not.
+    for (const [first, last] of eachFirst) {
+      const before = yield* tick;
+      yield* both;
+      yield* rewinds(first);
+      yield* has("doing", last);
+      yield* rewinds(last);
+      yield* send(to(first), first, [todo], { completedAt: before });
+      yield* has("todo");
+      yield* both;
+      yield* settles(first);
+      yield* rewinds(first);
+      yield* reopens(first);
+      yield* has("doing", last);
+    }
+    // Nor does one in another project, also once it is back.
+    yield* both;
+    for (const projectId of [game, app]) {
+      projects.set(threadB, projectId);
+      yield* handle({ type: "thread.metadata-updated", threadId: threadB });
+      yield* has("doing", threadC);
+    }
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("ends an item for its whole send once one of the models has finished it", () =>
+  Effect.gen(function* () {
+    const { todos, added, todo, has, both } = yield* makeSend;
+    // Each may, also once it was sent the item again alone, and the others still hear that it is
+    // done. One that had given it up may as well, since it has the same message.
+    for (const over of [false, true]) {
+      for (const [finisher, late] of eachFirst) {
+        yield* both;
+        if (over) yield* settles(finisher);
+        else yield* send("once more", finisher, [added]);
+        working.add(threadB).add(threadC);
+        yield* completes(added, finisher, runOf("once more"), over ? { shared: "send" } : {});
+        yield* has("done", finisher);
+        assert.strictEqual((yield* todos.find(app, todo.id))?.shared, "send");
+        yield* completes(added, late, runOf("late"), { shared: "send" });
+        yield* settles(late);
+        yield* reopens(late);
+        yield* has("done", finisher);
+        working.clear();
+      }
+    }
+    // So does the user who moves it.
+    yield* both;
+    yield* todos.update({ id: todo.id, status: "todo" });
+    yield* settles(threadC);
+    yield* reopens(threadC);
+    yield* has("todo", threadB);
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("asks at start about the threads and turns that may have changed since", () =>
+  Effect.gen(function* () {
+    const { todos, todo, has, to, both } = yield* makeSend;
+    const sql = yield* SqlClient.SqlClient;
+    const asks = Effect.fnUntraced(function* (...threadIds: ReadonlyArray<ThreadId>) {
+      assert.deepStrictEqual(yield* todos.stale, { threadIds, runIds: [] });
+    });
+    // Each model of a send, and a turn that was rewound: another of them has the item then.
+    for (const lead of [threadB, threadC]) {
+      yield* both;
+      projects.delete(lead);
+      yield* TodoThreadLinks.catchUp(threads);
+      yield* has("doing", lead === threadB ? threadC : threadB);
+      projects.set(lead, app);
+      yield* both;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs
+          (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES (${runOf(to(lead))}, ${lead}, 1, 'codex', 'rolled_back', '', '{}')`;
+      yield* TodoThreadLinks.catchUp(threads);
+      yield* has("doing", lead === threadB ? threadC : threadB);
+    }
+    yield* both;
+    yield* completes(todo, threadC, runOf("done"));
 
     // What a thread finished or gave back stays in the project it leaves, without a link to it.
     const other = yield* todos.add({ projectId: app, text: "other" });
     yield* send("other", threadC, [other]);
-    over.add(threadC);
-    const updated = handle({ type: "thread.metadata-updated", threadId: threadC });
-    yield* updated;
+    yield* settles(threadC);
     yield* shows("a:done thread-c", "other:todo thread-c");
     projects.set(threadC, game);
-    // At start, a thread is asked about for such a link as well, if it may have gone or moved.
     yield* TodoThreadLinks.catchUp(threads);
     yield* shows("a:done", "other:todo");
-    const sql = yield* SqlClient.SqlClient;
+
+    // A thread with an open item may have gone on. One with a finished item may have left.
     yield* sql`
       INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title,
         default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
       VALUES (${threadB}, ${app}, 'B', 'codex', 'full-access', 'default', '', '', '{}')`;
     yield* send("still there", threadB, [other]);
-    // So is one that gave an open item back: it may have gone on since.
     yield* settles(threadB);
-    assert.deepStrictEqual(yield* todos.holders, [threadB]);
+    yield* asks(threadB);
     yield* completes(other, threadB, runOf("still there"));
-    assert.deepStrictEqual(yield* todos.holders, []);
+    yield* asks();
     for (const change of [
       sql`UPDATE orchestration_v2_projection_threads SET project_id = ${game}`,
       sql`UPDATE orchestration_v2_projection_threads SET project_id = ${app}, deleted_at = ''`,
     ]) {
       yield* change;
-      assert.deepStrictEqual(yield* todos.holders, [threadB]);
+      yield* asks(threadB);
     }
   }).pipe(Effect.provide(layer())),
 );
@@ -1168,16 +1287,17 @@ it.effect("gives a thread that goes on what it gave back, unless it was moved si
   Effect.gen(function* () {
     const todos = yield* ProjectTodos.ProjectTodos;
     const todo = yield* todos.add({ projectId: app, text: "a" });
-    const becomes = Effect.fnUntraced(function* (type: "settled" | "unsettled") {
-      if (type === "settled") over.add(threadA);
-      else over.delete(threadA);
-      yield* tick;
-      yield* handle({ type: `thread.${type}`, threadId: threadA });
-    });
     yield* send("m1", threadA, [todo]);
-    yield* becomes("settled");
+    yield* settles(threadA);
     yield* shows("a:todo thread-a");
-    yield* becomes("unsettled");
+    // Meanwhile any other thread may complete it, as one that nobody has.
+    yield* completes(todo, threadB, runOf("unasked"));
+    yield* runIs(runOf("unasked"), threadB, "rolled_back");
+    yield* shows("a:todo");
+    yield* reopens(threadA);
+    yield* send("m1 once more", threadA, [todo]);
+    yield* settles(threadA);
+    yield* reopens(threadA);
     yield* shows("a:doing thread-a");
     // It is at work again, so the next agent that gets the item leaves it there.
     working.add(threadA);
@@ -1195,20 +1315,20 @@ it.effect("gives a thread that goes on what it gave back, unless it was moved si
       yield* shows(outcome);
     }
 
-    const reopens = todos.update({ id: todo.id, status: "todo" });
+    const takesBack = todos.update({ id: todo.id, status: "todo" });
     const ticks = todos.update({ id: todo.id, status: "done" });
     for (const [who, move, outcome] of [
-      ["user", Effect.andThen(ticks, reopens), "todo thread-a"],
+      ["user", Effect.andThen(ticks, takesBack), "todo thread-a"],
       ["other", send("other", threadB, [todo]), "doing thread-b"],
       ["rewound", runIs(runOf("before rewound"), threadA, "rolled_back"), "todo"],
     ] as const) {
-      yield* reopens;
+      yield* takesBack;
       yield* send(`before ${who}`, threadA, [todo]);
-      yield* becomes("settled");
+      yield* settles(threadA);
       yield* shows("a:todo thread-a");
       yield* move;
       yield* shows(`a:${outcome}`);
-      yield* becomes("unsettled");
+      yield* reopens(threadA);
       yield* shows(`a:${outcome}`);
     }
     // Read again after a restart, the rewind does not move it up in the list.

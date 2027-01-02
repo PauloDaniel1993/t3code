@@ -263,8 +263,8 @@ function TodoThreadLink(props: {
   current: boolean;
   /** Unset when the task is not in Doing. */
   state: TodoActivity["state"] | undefined;
-  /** It began the task and did not finish it: what it did so far is there. */
-  started: boolean;
+  /** The task is not its own any more: what it did for it is there. */
+  worked: boolean;
   /** One of several models that are doing the task: named by its model, as they share their title. */
   several: boolean;
 }) {
@@ -299,7 +299,7 @@ function TodoThreadLink(props: {
     return (
       <span className={className}>
         {icon}
-        {props.started ? gt`Started in this thread` : gt`In this thread`}
+        {props.worked ? gt`Worked on in this thread` : gt`In this thread`}
         {note}
       </span>
     );
@@ -343,9 +343,9 @@ function TodoThreadLink(props: {
       <span
         aria-hidden={byModel}
         className="min-w-0 truncate"
-        dir={title && !byModel && !props.started ? textDirection(title) : undefined}
+        dir={title && !byModel && !props.worked ? textDirection(title) : undefined}
       >
-        {byModel ? modelName : props.started ? gt`Started in ${{ title: name }}` : name}
+        {byModel ? modelName : props.worked ? gt`Worked on in ${{ title: name }}` : name}
       </span>
       {note}
     </SharedTooltipTrigger>
@@ -630,7 +630,7 @@ function TodoRow(props: {
                 listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
                 current={threadId === props.threadId}
                 state={state}
-                started={todo.status === "todo" || (done && !todo.byThread)}
+                worked={todo.status === "todo" || (done && !todo.byThread)}
                 several={threads.length > 1}
               />
             ))}
@@ -972,7 +972,11 @@ export function ThreadDetailsTodos(props: {
                     count={count}
                     empty={count === 0 && sections[status].rows.length === 0}
                     expanded={open[status]}
-                    onToggle={() => toggle(status)}
+                    onToggle={() => {
+                      toggle(status);
+                      // A long section is short again when it opens, and less is sent for it.
+                      if (open[status]) setLimit(status, TODO_FIRST_PAGE);
+                    }}
                   />
                   {rows.length > 0 ? (
                     <ul

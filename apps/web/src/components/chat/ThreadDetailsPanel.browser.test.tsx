@@ -985,6 +985,13 @@ it("keeps the project's tasks reachable on a short card", async () => {
   // An edit that came back with the card does not take the keyboard from the chat.
   expect(document.activeElement).toBe(document.body);
 
+  // Closing that section makes it short again, so a long one is not sent with every change.
+  const section = page.getByRole("button", { name: /^Complete/ });
+  await section.click();
+  await section.click();
+  await expect.element(page.getByRole("button", { name: "Show 100 more" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Show less" })).not.toBeInTheDocument();
+
   // Cancelling ends an edit and drops its words; focus stays in the list.
   await second.click();
   await userEvent.keyboard("{Escape}");
@@ -1220,9 +1227,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const old = { threadTitle: "Fix the old build" };
   appAtomRegistry.set(held, { ...doing, ...old });
   await expect.element(link("Fix the old build · Idle")).toBeVisible();
-  // One that gave the task back is where it was started.
+  // One that gave the task back is where it was worked on.
   appAtomRegistry.set(held, { ...doing, ...old, status: "todo" });
-  await expect.element(link("Started in Fix the old build")).toBeVisible();
+  await expect.element(link("Worked on in Fix the old build")).toBeVisible();
   // One that finished the task is named too, and one that was deleted is not with the task.
   appAtomRegistry.set(held, { ...doing, ...old, status: "done", byThread: true });
   await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();
@@ -1232,9 +1239,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   await expect
     .element(page.getByRole("link", { name: old.threadTitle, exact: true }))
     .toBeVisible();
-  // The user ticked it: that thread only began it.
+  // The user ticked it: that thread only worked on it.
   appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
-  await expect.element(link("Started in Fix the old build")).toBeVisible();
+  await expect.element(link("Worked on in Fix the old build")).toBeVisible();
   appAtomRegistry.set(held, { status: "done" });
   await expect.element(page.getByRole("link")).not.toBeInTheDocument();
   await expect.element(page.getByText("Fix the sidebar")).toBeVisible();

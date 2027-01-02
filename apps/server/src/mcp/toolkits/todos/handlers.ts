@@ -55,13 +55,13 @@ export const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId:
     if (item.type !== "user_message" || rewound.has(item.runId)) continue;
     // A pending one is a steer that its agent is yet to read. One that never reached it is
     // cancelled, and stays so when Resume, a message without text, sends it again.
-    const { status, messageId, runId } = item;
+    const { status, messageId } = item;
     const reached: boolean = status !== "pending" && (status !== "cancelled" || resumed);
     resumed = item.text === "" && reached;
     const sent = reached
       ? sentTodoContexts(item.text, item.context?.records ?? []).find((to) => to.todoId === todoId)
       : undefined;
-    if (sent !== undefined) return { ...sent, messageId, runId };
+    if (sent !== undefined) return { ...sent, messageId };
   }
   return undefined;
 });

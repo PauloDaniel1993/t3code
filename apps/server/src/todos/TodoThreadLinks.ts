@@ -13,6 +13,7 @@ import {
   todoThreads,
 } from "@t3tools/shared/composerContextReferences";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
@@ -48,6 +49,9 @@ const follows = (event: FollowedEvent): boolean => {
     case "thread.unarchived":
     case "thread.settled":
     case "thread.unsettled":
+    // These two reopen a settled thread.
+    case "thread.pinned":
+    case "thread.guest-share-updated":
     // Moving a thread to another project is one of these.
     case "thread.metadata-updated":
       return true;
@@ -97,22 +101,26 @@ const reconcile = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId:
 });
 
 /**
- * Run at start: a thread may have been deleted, archived or moved while the server was down, or an
- * event may have failed every retry.
+ * Run at start: a thread may have been deleted, archived, moved or rewound while the server was
+ * down, or an event may have failed every retry.
  */
 export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  for (const threadId of yield* todos.holders) yield* reconcile(threads, threadId);
+  const { threadIds, runIds } = yield* todos.stale;
+  const now = yield* DateTime.now;
+  for (const runId of runIds) yield* todos.undo(runId, now);
+  for (const threadId of threadIds) yield* reconcile(threads, threadId);
 });
 
 /** Follows threads for the to-do items sent to them. */
 export const handle = Effect.fnUntraced(
   function* <E>(event: FollowedEvent, threads: Threads<E>) {
+    if (!follows(event) || !("threadId" in event)) return;
     const todos = yield* ProjectTodos.ProjectTodos;
     switch (event.type) {
       case "turn-item.updated": {
         const { payload: item } = event;
-        if (item.type !== "user_message" || item.status !== "completed" || !item.runId) return;
+        if (item.type !== "user_message" || !item.runId) return;
         const place = yield* threads.placeOf(item.threadId);
         if (place === null || place.over) return;
         const message =
@@ -129,17 +137,11 @@ export const handle = Effect.fnUntraced(
         return yield* todos.take({ ...claimed, messageId: message.id, runId: item.runId, at });
       }
       case "run.updated":
-        if (event.payload.status !== "rolled_back") return;
         return yield* todos.undo(event.payload.id, event.occurredAt);
       // Its agent can no longer complete what it was doing in the project it left, or anything once
       // the thread continues on another machine and only reads here. One that is settled is over:
-      // what it left undone is to do again, until a message, which may name no task, reopens it.
-      case "thread.deleted":
-      case "thread.archived":
-      case "thread.unarchived":
-      case "thread.settled":
-      case "thread.unsettled":
-      case "thread.metadata-updated":
+      // what it left undone is to do again, until it is open once more.
+      default:
         return yield* reconcile(threads, event.threadId);
     }
   },

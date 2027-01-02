@@ -320,11 +320,6 @@ it.layer(layerServices)("the to-do tools", (it) => {
         [{ runId: earlier, status: "cancelled" }, { code: "invalid_request" }],
         // The message was rewound, and with it the thread's part in the send.
         [{ runId: earlier, status: "completed", rewound: true }, { code: "invalid_request" }],
-        // It had the item and gave it up: that is the other's alone then.
-        [
-          { runId: RunId.make("run:gave up"), status: "completed", gaveUp: true },
-          { code: "invalid_request" },
-        ],
       ] as const) {
         yield* todos.update({ id: both.id, status: "todo" });
         yield* todos.take({
@@ -335,17 +330,6 @@ it.layer(layerServices)("the to-do tools", (it) => {
           todos: [{ todoId: both.id, shared: "send" }],
           at: yield* DateTime.now,
         });
-        if ("gaveUp" in sent) {
-          yield* todos.take({
-            threadId,
-            projectId: own,
-            messageId: MessageId.make("sent to both"),
-            runId: sent.runId,
-            todos: [{ todoId: both.id, shared: "send" }],
-            at: yield* DateTime.now,
-          });
-          yield* todos.reconcile(threadId, { projectId: own, over: true });
-        }
         asked.messages = [
           {
             type: "user_message",
