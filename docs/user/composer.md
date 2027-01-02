@@ -26,7 +26,7 @@ narrow the search. Files outside the primary folder are inserted with their full
 On web and desktop, each project has its own list on each machine, under **Project tasks** in the thread's details card. Type a task or dictate it with the microphone.
 
 - Drag a task into the composer, or choose **Add to message** in its menu. Once an agent receives it, the task moves to **Doing** and links to that thread. The agent marks it complete when the work is done. Sent to several models, the first to finish completes it. One without T3 Code's tools says so in its reply instead, and you tick the task.
-- A task in **Doing** links to its thread, or to each model it was sent to, and shows **Idle** beside one that stopped without finishing it. Send it to any thread to continue, or choose **Move to To do**. Settling its threads does that too, also when T3 Code settles it after a merge. Replying in one of them, or unsettling it, puts the task back in **Doing**. A task that went back to **To do** says where it was worked on.
+- A task in **Doing** links to its thread, or to each model it was sent to, and shows **Idle**, **Failed** or **Limited** beside one that stopped without finishing it. Send it to any thread to continue, or choose **Move to To do**. Settling its threads does that too, also when T3 Code settles it after a merge. Replying in one of them, or unsettling it, puts the task back in **Doing**. A task that went back to **To do** says where it was worked on.
 - Tick a task to complete it yourself. Tick a completed one to reopen it, or send it to have it done again. Its chip then says **Redo**.
 - A crossed-out chip means the agent will be told to skip that task. Point at it or tap it to see why.
 

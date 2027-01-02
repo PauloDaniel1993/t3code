@@ -13,7 +13,7 @@ import {
   todoThreads,
 } from "@t3tools/shared/composerContextReferences";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
-import * as DateTime from "effect/DateTime";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
@@ -95,9 +95,13 @@ const claim = Effect.fnUntraced(function* <E>(
   return { threadId, projectId, todos: records, idle };
 });
 
-const reconcile = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: ThreadId) {
+const reconcile = Effect.fnUntraced(function* <E>(
+  threads: Threads<E>,
+  threadId: ThreadId,
+  at?: DateTime.Utc,
+) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  yield* todos.reconcile(threadId, yield* threads.placeOf(threadId));
+  yield* todos.reconcile(threadId, yield* threads.placeOf(threadId), at);
 });
 
 /**
@@ -107,8 +111,7 @@ const reconcile = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId:
 export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
   const { threadIds, runIds } = yield* todos.stale;
-  const now = yield* DateTime.now;
-  for (const runId of runIds) yield* todos.undo(runId, now);
+  for (const runId of runIds) yield* todos.undo(runId);
   for (const threadId of threadIds) yield* reconcile(threads, threadId);
 });
 
@@ -142,7 +145,7 @@ export const handle = Effect.fnUntraced(
       // the thread continues on another machine and only reads here. One that is settled is over:
       // what it left undone is to do again, until it is open once more.
       default:
-        return yield* reconcile(threads, event.threadId);
+        return yield* reconcile(threads, event.threadId, event.occurredAt);
     }
   },
   (effect, event) =>

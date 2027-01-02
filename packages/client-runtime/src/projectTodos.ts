@@ -15,7 +15,7 @@ import {
 import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
-import { resolveThreadRequest } from "./state/threadStatus.ts";
+import { resolveThreadListStatus, type ThreadListStatus } from "./state/threadStatus.ts";
 
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
@@ -27,7 +27,13 @@ export type TodoRefusal = "other-project" | "other-thread" | "question";
 export const keepsTodos = (shell: Pick<EnvironmentThreadShell, "source"> | null, live: boolean) =>
   shell === null ? !live : holdsTodos(shell.source);
 
-export type TodoThreadState = "approval" | "input" | "action" | "working" | "idle";
+/** What a task's thread is at, in the order in which one of several speaks for them all. */
+const STATES = ["approval", "input", "action", "working", "failed", "limited", "idle"] as const;
+export type TodoThreadState = (typeof STATES)[number];
+export const todoAsksUser = (
+  state: TodoThreadState | ThreadListStatus | undefined,
+): state is "approval" | "input" | "action" =>
+  state === "approval" || state === "input" || state === "action";
 
 export interface TodoActivity {
   /** What each thread that is doing the task is at. */
@@ -35,7 +41,7 @@ export interface TodoActivity {
     readonly threadId: ThreadId;
     readonly state: TodoThreadState;
   }>;
-  /** For them all: that one waits for the user, or else that one is at work. */
+  /** For them all: that one waits for the user, or else that one is at work, or else that one failed. */
   readonly state: TodoThreadState;
   /** One of them keeps the task from other threads. */
   readonly kept: boolean;
@@ -53,20 +59,22 @@ export function todoActivity(
   const all = todoThreads(todo).map((threadId) => {
     const shell = shellOf(threadId);
     const kept = keepsTodos(shell, live);
-    const request = shell === null ? null : resolveThreadRequest(shell);
+    const status = shell === null ? undefined : resolveThreadListStatus(shell);
     // An agent of its own may be at work on another machine.
     const atWork = kept || shell?.remoteWorking === true;
-    const state: TodoThreadState =
-      request !== null && request !== "request" ? request : atWork ? "working" : "idle";
+    const state: TodoThreadState = todoAsksUser(status)
+      ? status
+      : atWork
+        ? "working"
+        : status === "failed" || status === "limited"
+          ? status
+          : "idle";
     return { threadId, state, kept };
   });
   if (all.length === 0) return null;
-  const states = all.map(({ state }) => state);
   return {
     threads: all.map(({ threadId, state }) => ({ threadId, state })),
-    state:
-      states.find((state) => state !== "working" && state !== "idle") ??
-      (states.includes("working") ? "working" : "idle"),
+    state: STATES.find((state) => all.some((one) => one.state === state)) ?? "idle",
     kept: all.some(({ kept }) => kept),
   };
 }

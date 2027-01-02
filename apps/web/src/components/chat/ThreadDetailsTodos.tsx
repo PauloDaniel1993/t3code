@@ -4,6 +4,7 @@ import {
   TODO_FIRST_PAGE,
   TODO_PAGE,
   type TodoActivity,
+  todoAsksUser,
   todoEditingRowsAtom,
   todoFieldAtom,
   todoLimitsAtom,
@@ -281,19 +282,33 @@ function TodoThreadLink(props: {
   const className =
     "flex min-w-0 items-center gap-1 text-2xs text-muted-foreground pointer-coarse:-mb-2 pointer-coarse:min-h-9";
   const icon = <MessageSquareIcon aria-hidden className="size-3 shrink-0" />;
+  const asking = "text-foreground";
   // In the sidebar's words.
-  const waitsForUser = {
-    approval: gt({ context: "thread status: needs approval" })`Approval`,
-    input: gt({ context: "thread status: needs user input" })`Input`,
-    action: gt({
-      context: "thread status: the agent waits until the user does something outside the thread",
-    })`Needs you`,
+  const notes = {
+    approval: {
+      label: gt({ context: "thread status: needs approval" })`Approval`,
+      className: asking,
+    },
+    input: { label: gt({ context: "thread status: needs user input" })`Input`, className: asking },
+    action: {
+      label: gt({
+        context: "thread status: the agent waits until the user does something outside the thread",
+      })`Needs you`,
+      className: asking,
+    },
+    failed: {
+      label: gt({ context: "thread status" })`Failed`,
+      className: "text-error-foreground",
+    },
+    limited: {
+      label: gt({ context: "thread status: usage limited" })`Limited`,
+      className: "text-warning-foreground",
+    },
+    idle: { label: gt`Idle`, className: undefined },
   };
   const note =
-    state === undefined || state === "working" ? null : state === "idle" ? (
-      <span className="shrink-0">· {gt`Idle`}</span>
-    ) : (
-      <span className="shrink-0 text-foreground">· {waitsForUser[state]}</span>
+    state === undefined || state === "working" ? null : (
+      <span className={cn("shrink-0", notes[state].className)}>· {notes[state].label}</span>
     );
   if (props.current) {
     return (
@@ -586,7 +601,7 @@ function TodoRow(props: {
       </SharedTooltipTrigger>
       <TodoStatusMark
         status={todo.status}
-        idle={activity?.state === "idle"}
+        idle={activity !== null && activity.state !== "working" && !todoAsksUser(activity.state)}
         textId={textId}
         disabled={!props.canEdit}
         onToggle={() => void leave(() => commands.move(todo, done ? "todo" : "done"))}
@@ -698,7 +713,7 @@ function TodoRow(props: {
 function TodoSectionHeader(props: {
   id: string;
   label: string;
-  /** What a closed section would hide: how many wait for the user, and how many have stopped. */
+  /** What a closed section would hide: how many wait for the user, failed or have stopped. */
   notes?: ReadonlyArray<string>;
   count: number;
   /** Nothing to open: no task, and no row kept on screen for its edit. */
@@ -801,7 +816,12 @@ export function ThreadDetailsTodos(props: {
     serverEnvironment.todosLive({
       environmentId,
       // Completed tasks are only sent while they are on screen; their count always is.
-      input: { projectId, completedLimit: shown && open.done ? limits.done : 0 },
+      // One more than is shown, so the next is known to be there while a deleted one is edited.
+      input: {
+        projectId,
+        completedLimit:
+          shown && open.done ? Math.min(limits.done + 1, TODO_COMPLETED_LIMIT_MAX) : 0,
+      },
     }),
   );
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
@@ -809,10 +829,10 @@ export function ThreadDetailsTodos(props: {
   if (live && live !== list) setList(live);
   const activities = useTodoActivities(environmentId, (list ?? NO_TODOS).todos);
   const states = [...activities].map(([id, activity]) => ({ id, state: activity?.state }));
-  const idle = states.filter(({ state }) => state === "idle").length;
-  const waiting = states.flatMap(({ id, state }) =>
-    state === undefined || state === "idle" || state === "working" ? [] : [id],
-  );
+  const [failed, limited, idle] = (["failed", "limited", "idle"] as const).map(
+    (wanted) => states.filter(({ state }) => state === wanted).length,
+  ) as [number, number, number];
+  const waiting = states.flatMap(({ id, state }) => (todoAsksUser(state) ? [id] : []));
   const doingNotes = [
     ...(waiting.length > 0
       ? [
@@ -821,6 +841,25 @@ export function ThreadDetailsTodos(props: {
             {
               one: part`${{ count: waiting.length }} waiting on you`,
               other: part`${{ count: waiting.length }} waiting on you`,
+            },
+          )}`,
+        ]
+      : []),
+    ...(failed > 0
+      ? [
+          gt`${plural(
+            { count: failed },
+            { one: part`${{ count: failed }} failed`, other: part`${{ count: failed }} failed` },
+          )}`,
+        ]
+      : []),
+    ...(limited > 0
+      ? [
+          gt`${plural(
+            { count: limited },
+            {
+              one: part`${{ count: limited }} limited`,
+              other: part`${{ count: limited }} limited`,
             },
           )}`,
         ]
@@ -939,9 +978,9 @@ export function ThreadDetailsTodos(props: {
               environmentId={environmentId}
               projectId={projectId}
               ownerKey={JSON.stringify(["project-todo", environmentId, projectId])}
-              label={gt`Add a task`}
+              label={gt`Add a project task`}
               action={<PlusIcon />}
-              actionLabel={gt`Add task`}
+              actionLabel={gt`Add project task`}
               onSubmit={(text) => commands.add(projectId, text)}
             />
           </div>

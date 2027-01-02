@@ -1834,7 +1834,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.todosSubscribe,
       // Long enough to move between a project's threads; each page of Complete is its own
       // subscription, so a longer wait would keep every page a user clicked through alive.
-      idleTtlMs: 30_000,
+      idleTtlMs: 5_000,
     }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads

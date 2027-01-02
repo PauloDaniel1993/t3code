@@ -123,9 +123,10 @@ export class ProjectTodos extends Context.Service<
     ) => Effect.Effect<void, TodoError>;
     /**
      * Puts what a rewound run took or completed back in To do, unless another thread of its send is
-     * doing it too. What a later run or the user did with it since stays.
+     * doing it too. What a later run or the user did with it since stays. `at` is when that was, as
+     * below: a message that was received later takes the item. Unknown at start, it is left out.
      */
-    readonly undo: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
+    readonly undo: (runId: RunId, at?: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
      * Puts a thread's items where it is now. One that is over has none in Doing until it goes on
      * again. One that is deleted, or in another project, loses its links.
@@ -133,6 +134,7 @@ export class ProjectTodos extends Context.Service<
     readonly reconcile: (
       threadId: ThreadId,
       place: ThreadPlace | null,
+      at?: DateTime.Utc,
     ) => Effect.Effect<void, TodoError>;
     /**
      * What to ask about at start: the threads of an open item and those of a finished one that are
@@ -203,7 +205,7 @@ const partsOf = ({ status, threadId, runId, others }: Row): ReadonlyArray<Part> 
  * An item with these threads: in Doing while one of them is at it, or else in To do, still with a
  * link to one that was. Without any it keeps its run, which tells it from one that the user moved.
  */
-const withParts = (row: Row, parts: ReadonlyArray<Part>, at: string): Row => {
+const withParts = (row: Row, parts: ReadonlyArray<Part>, at: DateTime.Utc | undefined): Row => {
   const first = parts.find(({ away }) => !away) ?? parts[0];
   const others = parts.filter((part) => part !== first);
   const status = first === undefined || first.away ? "todo" : "doing";
@@ -213,7 +215,7 @@ const withParts = (row: Row, parts: ReadonlyArray<Part>, at: string): Row => {
     threadId: first?.threadId ?? null,
     runId: first?.runId ?? row.runId,
     others: others.length === 0 ? null : others,
-    statusAt: status === row.status ? row.statusAt : at,
+    statusAt: status === row.status || !at ? row.statusAt : DateTime.formatIso(at),
   };
 };
 
@@ -607,11 +609,11 @@ const make = Effect.gen(function* () {
         if (parts.some((part) => part.threadId === threadId)) return undefined;
         const shared = sent.shared ?? null;
         if (parts.length > 0 && shared !== null && shared === row.shared)
-          return withParts(row, [...parts, { threadId, runId }], at);
+          return withParts(row, [...parts, { threadId, runId }], input.at);
         const held = parts.some((part) => !part.away && !input.idle?.includes(part.threadId));
         // One that was moved since the message was received stays there.
         if (held || row.statusAt > at) return undefined;
-        return { ...withParts(row, [{ threadId, runId }], at), shared, statusAt: at };
+        return { ...withParts(row, [{ threadId, runId }], input.at), shared, statusAt: at };
       },
     );
   });
@@ -640,7 +642,7 @@ const make = Effect.gen(function* () {
           const parts = partsOf(row);
           const left = parts.filter((part) => part.runId !== runId);
           return row.status === "done" || left.length < parts.length
-            ? withParts(row, left, DateTime.formatIso(at))
+            ? withParts(row, left, at)
             : undefined;
         },
       );
@@ -648,8 +650,7 @@ const make = Effect.gen(function* () {
   );
 
   const reconcile: ProjectTodos["Service"]["reconcile"] = Effect.fn("ProjectTodos.reconcile")(
-    function* (threadId, place) {
-      const now = yield* nowIso;
+    function* (threadId, place, at) {
       const linked = involves(sql`thread_id`, "threadId", threadId);
       // Asked at each change of any thread, nearly all of which have nothing: those only read.
       const has = yield* sql`SELECT 1 FROM project_todos WHERE ${linked} LIMIT 1`.pipe(
@@ -660,7 +661,7 @@ const make = Effect.gen(function* () {
         const parts = partsOf(row);
         if (place?.projectId !== row.projectId) {
           const left = parts.filter((part) => part.threadId !== threadId);
-          return parts.length === 0 ? { ...row, threadId: null } : withParts(row, left, now);
+          return parts.length === 0 ? { ...row, threadId: null } : withParts(row, left, at);
         }
         const moves = (part: Part) =>
           part.threadId === threadId && (part.away === true) !== place.over;
@@ -668,7 +669,7 @@ const make = Effect.gen(function* () {
           ? withParts(
               row,
               parts.map((part) => (moves(part) ? { ...part, away: place.over } : part)),
-              now,
+              at,
             )
           : undefined;
       });

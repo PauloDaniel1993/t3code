@@ -70,9 +70,10 @@ it("lets a thread keep its tasks while it is at work, or may be", () => {
 it("says of a task sent to several models what the busiest of its threads is at", () => {
   const [a, b, c] = ["thread-a", "thread-b", "thread-c"].map((id) => ThreadId.make(id));
   const shared = { ...task("a", "doing", a), otherThreadIds: [b!, c!] };
-  const stopped = { source: { status: "completed" } };
-  const running = { source: { status: "running", activityRunStatus: "running" } };
+  const stopped = { runtime: null, source: { status: "completed" } };
+  const running = { runtime: null, source: { status: "running", activityRunStatus: "running" } };
   const asks = {
+    runtime: null,
     hasPendingUserInput: true,
     source: { ...running.source, pendingRuntimeRequest: { kind: "user_input" } },
   };
@@ -97,6 +98,16 @@ it("says of a task sent to several models what the busiest of its threads is at"
     kept: true,
   });
   expect(at({ ...stopped, remoteWorking: true })).toMatchObject({ state: "working" });
+  // One that failed or ran out of its limit is not one that just stopped, and nobody is at work.
+  const failed = { ...stopped, runtime: { status: "failed" } };
+  const limited = { ...stopped, runtime: { status: "failed", lastErrorClass: "usage_limit" } };
+  expect(at(stopped, limited, failed)).toEqual({
+    threads: threads("idle", "limited", "failed"),
+    state: "failed",
+    kept: false,
+  });
+  expect(at(stopped, limited)).toMatchObject({ state: "limited" });
+  expect(at(failed, running)).toMatchObject({ state: "working" });
   expect(todoActivity({ ...shared, status: "done" }, () => null, true)).toBeNull();
   // It is refused to other threads while one of them is at work, and never to one of them.
   const target = { projectId: app, threadId: here, answeringQuestion: false };
@@ -224,14 +235,20 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   expect(pushed.todo.rows.at(-1)).toEqual(last);
   expect(pushed.todo.held).toEqual(new Set([last.id]));
   // One that is on screen for its edit is not promised once more, whether the list sends it or not.
-  const edits = (status: "todo" | "done", listed: number, edited = 5, was = status) => {
+  const edits = (
+    status: "todo" | "done",
+    listed: number,
+    edited = 5,
+    was = status,
+    at = "2026-12-07",
+  ) => {
     const all = Array.from({ length: 6 }, (_, index) => ({
       ...task(`${status}-${index}`, status),
       ...(status === "done" ? { completedAt: `2026-12-0${6 - index}` } : {}),
     }));
     const completedCount = status === "done" ? 6 : 0;
     const list = { todos: all.slice(0, listed), completedCount };
-    const row = all[edited] ?? { ...task("deleted", was), completedAt: "2026-12-07" };
+    const row = all[edited] ?? { ...task("deleted", was), completedAt: at };
     return todoSections(list, { todo: 5, doing: 5, done: 5 }, [row], [])[status];
   };
   for (const section of [edits("todo", 6), edits("done", 6), edits("done", 5)]) {
@@ -240,4 +257,7 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   }
   // One that was deleted while it was being edited is none of those that are yet to be sent.
   for (const was of ["todo", "done"] as const) expect(edits("done", 5, -1, was).more).toBe(1);
+  // If it was older than all that are here, only one sent past the page tells it from those.
+  const older = "2026-11-30";
+  expect([5, 6].map((sent) => edits("done", sent, -1, "done", older).more)).toEqual([0, 1]);
 });

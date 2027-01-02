@@ -872,8 +872,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
               task(`old:${index}`, `Old ${index}`, "done"),
             ),
           ].filter((_, index) =>
-            input.completedLimit === 5
-              ? index < 4 || index === 11
+            input.completedLimit === 6
+              ? index < 4 || index > 9
               : index < (input.completedLimit ?? 0),
           ),
         ],
@@ -935,7 +935,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await page.getByRole("button", { name: "Show 100 more" }).click();
   await expect.element(completed).toHaveLength(12);
   appAtomRegistry.set(canEdit, true);
-  expect([...new Set(requested)]).toEqual([0, 5, 105]);
+  expect([...new Set(requested)]).toEqual([0, 6, 106]);
 
   // A row drags as a whole, so its words are copied from its menu.
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -944,10 +944,10 @@ it("keeps the project's tasks reachable on a short card", async () => {
   expect(write).toHaveBeenCalledWith("Write the notes");
 
   // What is being typed survives the card growing back to full size.
-  await page.getByRole("textbox", { name: "Add a task" }).fill("Half a thought");
+  await page.getByRole("textbox", { name: "Add a project task" }).fill("Half a thought");
   await screen.rerender(todos(false));
   await expect
-    .element(page.getByRole("textbox", { name: "Add a task" }))
+    .element(page.getByRole("textbox", { name: "Add a project task" }))
     .toHaveValue("Half a thought");
 
   // So does a rewording, when the agent completes the task while the user is typing it.
@@ -976,7 +976,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await screen.unmount();
   await using _reopened = await render(todos(false));
   await expect
-    .element(page.getByRole("textbox", { name: "Add a task" }))
+    .element(page.getByRole("textbox", { name: "Add a project task" }))
     .toHaveValue("Half a thought");
   await expect.element(edit).toHaveValue("Fix the sidebar today");
   await expect.element(second).toHaveValue("Write the release notes");
@@ -1006,7 +1006,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await userEvent.keyboard("{Escape}");
   await expect.element(edit).not.toBeInTheDocument();
   expect(document.activeElement).not.toBe(document.body);
-  await page.getByRole("textbox", { name: "Add a task" }).fill("");
+  await page.getByRole("textbox", { name: "Add a project task" }).fill("");
 });
 
 it("shows the task block and its add field while the list loads", async () => {
@@ -1030,18 +1030,18 @@ it("shows the task block and its add field while the list loads", async () => {
     </RegistryContext.Provider>,
   );
   // Nothing below the block jumps when the list arrives, and no count is claimed before it does.
-  await expect.element(page.getByRole("textbox", { name: "Add a task" })).toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: "Add a project task" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Project tasks" })).toHaveTextContent("");
   await expect.element(page.getByText(/^To do/)).not.toBeInTheDocument();
 
   // A paste past the limit stays whole in the field and is refused in words, not saved cut.
   using toast = vi.spyOn(toastManager, "add");
-  const field = page.getByRole("textbox", { name: "Add a task" });
+  const field = page.getByRole("textbox", { name: "Add a project task" });
   const long = "x".repeat(TODO_TEXT_MAX_CHARS + 1);
   await field.click();
   document.execCommand("insertText", false, long);
   await expect.element(field).toHaveValue(long);
-  await page.getByRole("button", { name: "Add task" }).click();
+  await page.getByRole("button", { name: "Add project task" }).click();
   await vi.waitFor(() =>
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "This task is too long" })),
   );
@@ -1198,6 +1198,18 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   expect(mark()).not.toBe(working);
   // The section says how many have stopped, also while it is closed.
   await expect.element(page.getByRole("button", { name: "Doing · 1 idle 1" })).toBeVisible();
+  // One that needs another try is not one that just stopped.
+  for (const [lastErrorClass, word] of [
+    [null, "Failed"],
+    ["usage_limit", "Limited"],
+  ] as const) {
+    appAtomRegistry.set(asking, { runtime: { status: "failed", lastErrorClass } });
+    await expect.element(page.getByText(`· ${word}`)).toBeVisible();
+    const heading = `Doing · 1 ${word.toLowerCase()} 1`;
+    await expect.element(page.getByRole("button", { name: heading })).toBeVisible();
+    expect(mark()).not.toBe(working);
+  }
+  appAtomRegistry.set(asking, {});
   // Another of the models it was sent to is at work with it still: each has its own link and state.
   appAtomRegistry.set(held, { ...doing, otherThreadIds: [secondModel] });
   const second = (note = "") =>
@@ -1458,7 +1470,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
   await editing.fill("Tidy the tests today");
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => saves.length).toBe(3);
-  const adding = page.getByRole("textbox", { name: "Add a task" });
+  const adding = page.getByRole("textbox", { name: "Add a project task" });
   await adding.fill("Check the logs");
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => saves.length).toBe(4);

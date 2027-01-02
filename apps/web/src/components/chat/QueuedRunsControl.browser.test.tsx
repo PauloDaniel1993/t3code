@@ -386,8 +386,8 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     ],
   };
   const shells: Record<string, Atom.Atom<object | null>> = {
-    "thread:at-work": Atom.make({ source: { activityRunStatus: "running" } }),
-    "thread:stopped": Atom.make({ source: { status: "completed" } }),
+    "thread:at-work": Atom.make({ runtime: null, source: { activityRunStatus: "running" } }),
+    "thread:stopped": Atom.make({ runtime: null, source: { status: "completed" } }),
     "thread:not-loaded": Atom.make(null),
     "thread:not-loaded-yet": Atom.make(null),
   };

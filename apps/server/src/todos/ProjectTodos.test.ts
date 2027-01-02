@@ -73,10 +73,12 @@ const threads = {
   keeps: (threadId: ThreadId) => Effect.succeed(working.has(threadId)),
   resent: () => Effect.undefined,
 } as TodoThreadLinks.Threads<string>;
-const handle = (event: unknown, asked = threads) =>
-  TodoThreadLinks.handle(event as TodoThreadLinks.FollowedEvent, asked);
-
 const tick = TestClock.adjust("1 second").pipe(Effect.andThen(DateTime.now));
+/** An event is followed as it happens, unless it says when it did. */
+const handle = Effect.fnUntraced(function* (event: object, asked = threads) {
+  const occurredAt = yield* DateTime.now;
+  yield* TodoThreadLinks.handle({ occurredAt, ...event } as TodoThreadLinks.FollowedEvent, asked);
+});
 const chips = (todos: ReadonlyArray<Todo>) =>
   todos.map((todo) => formatComposerContextReference(todoContextRecord(todo))).join(" ");
 const runOf = (messageId: string) => RunId.make(`run of ${messageId}`);
@@ -424,6 +426,32 @@ it.effect(
       yield* TodoThreadLinks.catchUp(threads);
       yield* shows("a:todo");
 
+      // Followed late: a message received after the other one stopped takes the item all the same,
+      // and one received before that does not. At start, when it stopped is not known.
+      projects.set(threadB, app);
+      const settled = (occurredAt: DateTime.Utc) =>
+        handle({ type: "thread.settled", threadId: threadB, occurredAt });
+      for (const [id, follow, early] of [
+        ["event", settled, "a:todo thread-b"],
+        ["start", () => TodoThreadLinks.catchUp(threads), "a:doing thread-a"],
+      ] as const) {
+        over.clear();
+        yield* todos.update({ id: todo.id, status: "todo" });
+        yield* tick;
+        yield* send(`to b, ${id}`, threadB, [todo]);
+        const before = yield* tick;
+        const occurredAt = yield* tick;
+        over.add(threadB);
+        const after = yield* tick;
+        yield* tick;
+        yield* follow(occurredAt);
+        yield* send(`before, ${id}`, threadA, [todo], { completedAt: before });
+        yield* shows(early);
+        yield* send(`after, ${id}`, threadA, [todo], { completedAt: after });
+        yield* shows("a:doing thread-a");
+      }
+      over.clear();
+
       // An event is tried again when reading fails, and given up on without stopping the next.
       let reads = 0;
       const busy = (fails: number) => ({
@@ -462,11 +490,23 @@ it.effect("follows the stored events, and comes back after the last one it handl
     const resumed = yield* todos.add({ projectId: app, text: "resumed" });
     const kept = yield* todos.add({ projectId: app, text: "kept" });
     yield* send("before", threadC, [kept, late]);
-    // Left in Doing by a thread that went away while the server was down.
+    // Left in Doing by a thread that went away while the server was down, and by one that continues
+    // on another machine.
     yield* send("before the restart", threadB, [orphan]);
+    const threadD = ThreadId.make("thread-d");
+    projects.set(threadD, app);
+    const moved = yield* todos.add({ projectId: app, text: "moved" });
+    yield* send("before it moved", threadD, [moved]);
     const c = "kept:doing thread-c";
     const lateC = "late:doing thread-c";
-    yield* shows(c, lateC, "orphan:doing thread-b", "resumed:todo", "sent:todo");
+    yield* shows(
+      c,
+      lateC,
+      "moved:doing thread-d",
+      "orphan:doing thread-b",
+      "resumed:todo",
+      "sent:todo",
+    );
 
     const at = yield* tick;
     const event = (type: string, payload: object) => ({
@@ -510,6 +550,7 @@ it.effect("follows the stored events, and comes back after the last one it handl
                 projectId: app,
                 archivedAt: threadId === threadA ? archivedAt : null,
                 deletedAt: null,
+                handoff: threadId === threadD ? { state: "departed" } : null,
               },
         ),
       getThreadRecords: () =>
@@ -564,97 +605,147 @@ it.effect("follows the stored events, and comes back after the last one it handl
     );
 
     yield* Deferred.await(broke);
-    yield* until(c, lateC, "orphan:todo", "resumed:todo", "sent:doing thread-a");
+    const movedD = "moved:todo thread-d";
+    yield* until(c, lateC, movedD, "orphan:todo", "resumed:todo", "sent:doing thread-a");
     // Twice, in case the follower starts its wait after the first.
     yield* TestClock.adjust("5 seconds");
     yield* TestClock.adjust("5 seconds");
     yield* until(
       c,
       "late:doing thread-a",
+      movedD,
       "orphan:todo",
       "resumed:doing thread-a",
       "sent:todo",
     ).pipe(Effect.timeout("10 seconds"));
     archivedAt = DateTime.formatIso(at);
     yield* Deferred.succeed(archive, undefined);
-    yield* until(c, "late:todo thread-a", "orphan:todo", "resumed:todo thread-a", "sent:todo").pipe(
-      Effect.timeout("10 seconds"),
-    );
+    yield* until(
+      c,
+      "late:todo thread-a",
+      movedD,
+      "orphan:todo",
+      "resumed:todo thread-a",
+      "sent:todo",
+    ).pipe(Effect.timeout("10 seconds"));
     // The second connection starts after the last event the first one handled.
     assert.deepStrictEqual(asked, [0, 6]);
   }).pipe(Effect.provide(layer())),
 );
 
-// The other tests write the events by hand; this one takes them from the orchestrator.
-it.live("follows a thread's own turns, queue and steers", () =>
-  Effect.gen(function* () {
-    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
-    const started = yield* Queue.unbounded<void>();
-    const turnEnds = yield* Queue.unbounded<void>();
-    const steers = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterSteerInput>();
-    const receipts = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
-    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-    const codex = makeCapturingCodexAdapter(turns, {
-      response: "Done.",
+/**
+ * The other tests write the events by hand; these take them from the orchestrator, with thread A in
+ * it. Its agent ends a turn when it is told to, and says later whether it read a steer.
+ */
+const makeEngine = Effect.gen(function* () {
+  const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+  const started = yield* Queue.unbounded<void>();
+  const turnEnds = yield* Queue.unbounded<void>();
+  const steers = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterSteerInput>();
+  const receipts = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+  const codex = makeCapturingCodexAdapter(turns, {
+    response: "Done.",
+    modelSelection,
+    holdTurn: Queue.offer(started, undefined).pipe(Effect.andThen(Queue.take(turnEnds))),
+  });
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
+    ...codex,
+    openSession: (input) =>
+      Effect.map(codex.openSession(input), (session) => ({
+        ...session,
+        reportsSteerAcceptance: true,
+        events: Stream.merge(session.events, Stream.fromQueue(receipts)),
+        steerTurn: (steer) => Effect.asVoid(Queue.offer(steers, steer)),
+      })),
+  };
+  const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+    { name: "project-todos" },
+    ProviderAdapterRegistry.layerSingle(adapter),
+    { databaseLayer: Sqlite.layerMemory },
+  );
+  const layerStores = Layer.merge(
+    layer(),
+    OrchestrationEventStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
+  );
+  const live = TodoThreadLinks.layer.pipe(
+    Layer.provideMerge(layerOrchestrator.pipe(Layer.provideMerge(layerStores))),
+  );
+  const begin = Effect.gen(function* () {
+    const todos = yield* ProjectTodos.ProjectTodos;
+    const engine = yield* Orchestrator.OrchestratorV2;
+    const origin = { createdBy: "user", creationSource: "web" } as const;
+    yield* engine.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create"),
+      threadId: threadA,
+      projectId: app,
+      title: "A",
       modelSelection,
-      holdTurn: Queue.offer(started, undefined).pipe(Effect.andThen(Queue.take(turnEnds))),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      ...origin,
     });
-    // As the real one, it says later whether its agent read a steer.
-    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
-      ...codex,
-      openSession: (input) =>
-        Effect.map(codex.openSession(input), (session) => ({
-          ...session,
-          reportsSteerAcceptance: true,
-          events: Stream.merge(session.events, Stream.fromQueue(receipts)),
-          steerTurn: (steer) => Effect.asVoid(Queue.offer(steers, steer)),
-        })),
-    };
-    const scenario = Effect.gen(function* () {
-      const todos = yield* ProjectTodos.ProjectTodos;
-      const engine = yield* Orchestrator.OrchestratorV2;
-      const origin = { createdBy: "user", creationSource: "web" } as const;
+    const until = (...wanted: ReadonlyArray<string>) =>
+      todos.subscribeList({ projectId: app }).pipe(
+        Stream.map((list) => list.todos.map(described).sort()),
+        Stream.takeUntil((seen) => seen.join() === wanted.join()),
+        Stream.runDrain,
+        Effect.timeoutOption("25 seconds"),
+        Effect.andThen(shows(...wanted)),
+      );
+    const dispatch = Effect.fnUntraced(function* (
+      todo: Todo,
+      type: "start_immediately" | "queue_after_active",
+      id = todo.text,
+    ) {
+      const { messageId, text, context } = message(id, [todo]);
       yield* engine.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("create"),
+        type: "message.dispatch",
+        commandId: CommandId.make(`send ${id}`),
         threadId: threadA,
-        projectId: app,
-        title: "A",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
+        messageId,
+        text,
+        context: context as never,
+        attachments: [],
+        dispatchMode: { type },
         ...origin,
       });
-      const until = (...wanted: ReadonlyArray<string>) =>
-        todos.subscribeList({ projectId: app }).pipe(
-          Stream.map((list) => list.todos.map(described).sort()),
-          Stream.takeUntil((seen) => seen.join() === wanted.join()),
-          Stream.runDrain,
-          Effect.timeoutOption("25 seconds"),
-          Effect.andThen(shows(...wanted)),
-        );
-      const dispatch = Effect.fnUntraced(function* (
-        todo: Todo,
-        type: "start_immediately" | "queue_after_active",
-        id = todo.text,
-      ) {
-        const { messageId, text, context } = message(id, [todo]);
-        yield* engine.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`send ${id}`),
-          threadId: threadA,
-          messageId,
-          text,
-          context: context as never,
-          attachments: [],
-          dispatchMode: { type },
-          ...origin,
-        });
-        const { runs } = yield* engine.getThreadRecords(threadA, ["runs"]);
-        return runs.at(-1)!.id;
-      });
+      const { runs } = yield* engine.getThreadRecords(threadA, ["runs"]);
+      return runs.at(-1)!.id;
+    });
+    const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const happened = (is: (event: TodoThreadLinks.FollowedEvent) => boolean) =>
+      events
+        .streamProjectedApplicationEvents({
+          afterSequence: 0,
+          filter: (stored) => "event" in stored && is(stored.event),
+          project: ({ sequence }) => ({ sequence }),
+        })
+        .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("25 seconds"));
+    /** Lets the agent end its turn, which is the last one of the thread. */
+    const ends = Effect.gen(function* () {
+      const { runs } = yield* engine.getThreadRecords(threadA, ["runs"]);
+      yield* Queue.offer(turnEnds, undefined);
+      yield* happened(
+        ({ type, payload }) =>
+          type === "run.updated" &&
+          payload.id === runs.at(-1)!.id &&
+          payload.status === "completed",
+      );
+    });
+    return { todos, engine, origin, until, dispatch, happened, ends };
+  });
+  return { driver: codex.driver, started, turnEnds, steers, receipts, turns, live, begin };
+});
+
+it.live("follows a thread's own turns, queue and steers", () =>
+  Effect.gen(function* () {
+    const { driver, started, turnEnds, steers, receipts, turns, live, begin } = yield* makeEngine;
+    yield* Effect.gen(function* () {
+      const { todos, engine, until, dispatch, happened } = yield* begin;
       const [a, b, c, d, e] = yield* Effect.forEach(["a", "b", "c", "d", "e"], (text) =>
         todos.add({ projectId: app, text }),
       );
@@ -675,7 +766,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
         return (status: "completed" | "cancelled") =>
           Queue.offer(receipts, {
             type: "steer.updated",
-            driver: codex.driver,
+            driver,
             threadId: sent.threadId,
             runId: sent.runId,
             messageId: sent.message.messageId,
@@ -686,15 +777,6 @@ it.live("follows a thread's own turns, queue and steers", () =>
       const running = yield* dispatch(a!, "start_immediately");
       yield* until("a:doing thread-a", "b:todo", "c:todo", "d:todo", "e:todo");
       // A message sent before the provider has the turn joins it instead of steering it.
-      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
-      const happened = (is: (event: TodoThreadLinks.FollowedEvent) => boolean) =>
-        events
-          .streamProjectedApplicationEvents({
-            afterSequence: 0,
-            filter: (stored) => "event" in stored && is(stored.event),
-            project: ({ sequence }) => ({ sequence }),
-          })
-          .pipe(Stream.take(1), Stream.runDrain, Effect.timeout("25 seconds"));
       yield* happened(
         ({ type, payload }) => type === "provider-turn.updated" && payload.status === "running",
       );
@@ -745,7 +827,7 @@ it.live("follows a thread's own turns, queue and steers", () =>
       // left is not asked for.
       const { completedAt } = (yield* todos.find(app, e!.id))!;
       yield* dispatch({ ...e!, completedAt }, "queue_after_active", "e again");
-      const last = yield* dispatch(dragon, "queue_after_active", "dragon again");
+      yield* dispatch(dragon, "queue_after_active", "dragon again");
       yield* Queue.offer(turnEnds, undefined);
       yield* Queue.takeN(started, 2).pipe(Effect.timeout("25 seconds"));
       const starts = yield* Ref.get(turns);
@@ -759,34 +841,43 @@ it.live("follows a thread's own turns, queue and steers", () =>
       for (const text of [delivered[1], told[5]])
         assert.include(text, "for another project, which this thread was in");
       assert.deepStrictEqual((yield* todos.find(game, dragon.id))?.status, "todo");
-      // The list names the thread of a task, for a client that has not loaded it, until it is gone.
-      // A list that is on screen hears of that, also when all the thread has is finished.
-      assert.strictEqual((yield* todos.find(app, b!.id))?.threadTitle, "A");
-      for (const todo of [b, d, e]) yield* todos.update({ id: todo!.id, status: "done" });
+    }).pipe(Effect.provide(live));
+  }),
+);
+
+it.live("follows a thread that is settled, pinned, answered and deleted", () =>
+  Effect.gen(function* () {
+    const { live, begin } = yield* makeEngine;
+    yield* Effect.gen(function* () {
+      const { todos, engine, origin, until, dispatch, ends } = yield* begin;
+      const a = yield* todos.add({ projectId: app, text: "a" });
+      const b = yield* todos.add({ projectId: app, text: "b" });
+      yield* dispatch(b, "start_immediately");
+      yield* until("a:todo", "b:doing thread-a");
+      yield* todos.update({ id: b.id, status: "done" });
+      yield* ends;
+      yield* dispatch(a, "start_immediately");
+      yield* until("a:doing thread-a", "b:done thread-a");
+      yield* ends;
       // Settled, the thread is over: what it did not finish is to do again.
-      yield* Queue.offer(turnEnds, undefined);
-      yield* happened(
-        ({ type, payload }) =>
-          type === "run.updated" && payload.id === last && payload.status === "completed",
-      );
       yield* engine.dispatch({
         type: "thread.settle",
         commandId: CommandId.make("settle thread-a"),
         threadId: threadA,
       });
       // The link stays, for what it did so far.
-      const finished = ["b, reworded:done thread-a", "d:done thread-a", "e:done thread-a"];
-      yield* until("a:todo thread-a", ...finished);
+      const finished = "b:done thread-a";
+      yield* until("a:todo thread-a", finished);
       // A pin reopens it, and it has that one again. So does a reply that names no task.
       const pinned = { type: "thread.pin", commandId: CommandId.make("pin thread-a") } as const;
       yield* engine.dispatch({ ...pinned, threadId: threadA });
-      yield* until("a:doing thread-a", ...finished);
+      yield* until("a:doing thread-a", finished);
       yield* engine.dispatch({
         type: "thread.settle",
         commandId: CommandId.make("settle thread-a again"),
         threadId: threadA,
       });
-      yield* until("a:todo thread-a", ...finished);
+      yield* until("a:todo thread-a", finished);
       yield* engine.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("go on"),
@@ -797,15 +888,11 @@ it.live("follows a thread's own turns, queue and steers", () =>
         dispatchMode: { type: "start_immediately" },
         ...origin,
       });
-      yield* until("a:doing thread-a", ...finished);
-      const { runs } = yield* engine.getThreadRecords(threadA, ["runs"]);
-      yield* Queue.offer(turnEnds, undefined);
-      yield* happened(
-        ({ type, payload }) =>
-          type === "run.updated" &&
-          payload.id === runs.at(-1)!.id &&
-          payload.status === "completed",
-      );
+      yield* until("a:doing thread-a", finished);
+      yield* ends;
+      // The list names the thread of a task, for a client that has not loaded it, until it is gone.
+      // A list that is on screen hears of that.
+      assert.strictEqual((yield* todos.find(app, b.id))?.threadTitle, "A");
       const unlinked = yield* todos.subscribeList({ projectId: app }).pipe(
         Stream.filter((list) => list.todos.every((todo) => todo.threadId === undefined)),
         Stream.take(1),
@@ -819,24 +906,8 @@ it.live("follows a thread's own turns, queue and steers", () =>
         threadId: threadA,
       });
       yield* Fiber.join(unlinked);
-      assert.notProperty(yield* todos.find(app, b!.id), "threadTitle");
-    });
-    const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-      { name: "project-todos" },
-      ProviderAdapterRegistry.layerSingle(adapter),
-      { databaseLayer: Sqlite.layerMemory },
-    );
-    const layerStores = Layer.merge(
-      layer(),
-      OrchestrationEventStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
-    );
-    yield* scenario.pipe(
-      Effect.provide(
-        TodoThreadLinks.layer.pipe(
-          Layer.provideMerge(layerOrchestrator.pipe(Layer.provideMerge(layerStores))),
-        ),
-      ),
-    );
+      assert.notProperty(yield* todos.find(app, b.id), "threadTitle");
+    }).pipe(Effect.provide(live));
   }),
 );
 
