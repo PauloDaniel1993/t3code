@@ -10978,6 +10978,10 @@
   "acceecbca182eb36": "Checkouts durchsuchen",
   "5e169fb3b957638c": "Projektbereich",
   "3a062e698b951ddc": "Projekt nicht verfügbar",
+  "578a0859d641472f": [
+    { "t": "span", "i": 1, "c": "Einstellungen gelten auf" },
+    { "i": 2, "v": "v" }
+  ],
   "4621c679ba854397": [
     {
       "t": "span",

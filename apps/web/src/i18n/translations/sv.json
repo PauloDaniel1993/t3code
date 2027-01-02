@@ -10478,6 +10478,10 @@
   "acceecbca182eb36": "Sök utcheckningar",
   "5e169fb3b957638c": "Projektomfång",
   "3a062e698b951ddc": "Projektet är inte tillgängligt",
+  "578a0859d641472f": [
+    { "t": "span", "i": 1, "c": "Tillämpar inställningar på" },
+    { "i": 2, "v": "v" }
+  ],
   "4621c679ba854397": [
     {
       "t": "span",
