@@ -9868,8 +9868,8 @@
   "1036c60e1725f266": "Google hat die Benachrichtigung abgelehnt. Prüfe den Schlüssel und seine Berechtigungen.",
   "803d1e63fd762f5d": "Der Benachrichtigungsdienst von Google hat nicht geantwortet.",
   "03ffd16903a2e6e7": "Dieser Rechner konnte seine Benachrichtigungseinstellungen nicht lesen oder speichern.",
+  "292be2298b96f6a0": "Verbinde einen Rechner, um seine Handy-Benachrichtigungen einzurichten.",
   "1b0da9f967f9e0ec": "Handy-Benachrichtigungen",
-  "dd275d07ee1b23f2": "Wähle einen Rechner, um seine Handy-Benachrichtigungen einzurichten.",
   "beb7df2ede5e9165": ["Verbinde dich mit ", ["environment"], " und aktualisiere ihn, um Handy-Benachrichtigungen zu nutzen."],
   "2141cf27a409d1c4": "Handy-Benachrichtigungen konnten nicht geladen werden",
   "ac96ba82e0ed5df7": "Google hat sie angenommen. Sie sollte in wenigen Sekunden auf deinem Handy ankommen.",
@@ -10978,6 +10978,10 @@
   "acceecbca182eb36": "Checkouts durchsuchen",
   "5e169fb3b957638c": "Projektbereich",
   "3a062e698b951ddc": "Projekt nicht verfügbar",
+  "578a0859d641472f": [
+    { "t": "span", "i": 1, "c": "Einstellungen gelten auf" },
+    { "i": 2, "v": "v" }
+  ],
   "4621c679ba854397": [
     {
       "t": "span",

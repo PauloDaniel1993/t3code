@@ -15,11 +15,10 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsScopeNotice } from "./SettingsScopeNotice";
 
-const SECTION_ID = "phone-notifications";
 const MAX_KEY_FILE_BYTES = 20_000;
 
 const isPhoneNotificationError = Schema.is(PhoneNotificationError);
@@ -35,33 +34,31 @@ const FAILURES: Record<PhoneNotificationErrorReason, string | Msg> = {
 };
 
 /** Notifications one machine sends to the user's own phone, without T3 Connect. */
-export function PhoneNotificationSettings() {
+export function PhoneNotificationSettingsPanel() {
   const gt = useGT();
-  const { environment, scope } = useSettingsScope();
-  const title = gt`Phone notifications`;
-  if (scope.kind !== "environment" || !environment) {
-    return (
-      <SettingsSection title={title} id={SECTION_ID} variant="plain">
-        <SettingsScopeNotice target="environment" targetId={SECTION_ID} inline>
-          {gt`Choose one machine to set up its phone notifications.`}
-        </SettingsScopeNotice>
-      </SettingsSection>
-    );
-  }
+  const setting = useSearchableSetting();
+  const { environment } = useSettingsScope();
   return (
-    <SettingsSection title={title} id={SECTION_ID}>
-      {environment.serverConfig?.environment.capabilities.phoneNotifications === true ? (
-        <PhoneNotificationRows
-          key={environment.environmentId}
-          environmentId={environment.environmentId}
-        />
-      ) : (
-        <SettingsRow
-          title={gt`Unavailable`}
-          description={gt`Connect to ${{ environment: environment.label }} and update it to use phone notifications.`}
-        />
-      )}
-    </SettingsSection>
+    <SettingsPageContainer>
+      <SettingsSection {...setting("phone-notifications")} hideTitle>
+        {environment === null ? (
+          <SettingsRow
+            title={gt`Unavailable`}
+            description={gt`Connect a machine to set up its phone notifications.`}
+          />
+        ) : environment.serverConfig?.environment.capabilities.phoneNotifications === true ? (
+          <PhoneNotificationRows
+            key={environment.environmentId}
+            environmentId={environment.environmentId}
+          />
+        ) : (
+          <SettingsRow
+            title={gt`Unavailable`}
+            description={gt`Connect to ${{ environment: environment.label }} and update it to use phone notifications.`}
+          />
+        )}
+      </SettingsSection>
+    </SettingsPageContainer>
   );
 }
 

@@ -9627,8 +9627,8 @@
   "1036c60e1725f266": "Google rechazó la notificación. Comprueba la clave y sus permisos.",
   "803d1e63fd762f5d": "El servicio de notificaciones de Google no respondió.",
   "03ffd16903a2e6e7": "Esta máquina no pudo leer o guardar sus ajustes de notificaciones.",
+  "292be2298b96f6a0": "Conecta una máquina para configurar sus notificaciones en el teléfono.",
   "1b0da9f967f9e0ec": "Notificaciones en el teléfono",
-  "dd275d07ee1b23f2": "Elige una máquina para configurar sus notificaciones en el teléfono.",
   "beb7df2ede5e9165": ["Conéctate a ", ["environment"], " y actualízala para usar las notificaciones en el teléfono."],
   "2141cf27a409d1c4": "No se pudieron cargar las notificaciones en el teléfono",
   "ac96ba82e0ed5df7": "Google la aceptó. Debería llegar a tu teléfono en unos segundos.",
@@ -10731,6 +10731,10 @@
   "acceecbca182eb36": "Buscar checkouts",
   "5e169fb3b957638c": "Ámbito de proyectos",
   "3a062e698b951ddc": "Proyecto no disponible",
+  "578a0859d641472f": [
+    { "t": "span", "i": 1, "c": "Aplicando ajustes en" },
+    { "i": 2, "v": "v" }
+  ],
   "4621c679ba854397": [
     {
       "t": "span",

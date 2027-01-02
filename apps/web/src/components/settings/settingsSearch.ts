@@ -41,6 +41,7 @@ export type SettingsPath =
   | "/settings/worktrees"
   | "/settings/connections"
   | "/settings/access"
+  | "/settings/phone-notifications"
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
@@ -127,6 +128,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
+  "/settings/phone-notifications": msg("Phone notifications"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -162,6 +164,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
+      "/settings/phone-notifications",
       "/settings/snap-shot",
     ],
   },
@@ -945,7 +948,7 @@ const SETTINGS_ROWS = [
   {
     id: "phone-notifications",
     title: msg("Phone notifications"),
-    to: "/settings/general",
+    to: "/settings/phone-notifications",
     searchTerms: [msg("push notification smartphone mobile Android Firebase key")],
   },
   {
@@ -2100,6 +2103,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  "/settings/phone-notifications": null,
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,

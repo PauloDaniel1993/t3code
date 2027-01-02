@@ -9102,8 +9102,8 @@
   "1036c60e1725f266": "Google refused the notification. Check the key and its permissions.",
   "803d1e63fd762f5d": "Google's notification service did not answer.",
   "03ffd16903a2e6e7": "This machine could not read or save its notification settings.",
+  "292be2298b96f6a0": "Connect a machine to set up its phone notifications.",
   "1b0da9f967f9e0ec": "Phone notifications",
-  "dd275d07ee1b23f2": "Choose one machine to set up its phone notifications.",
   "beb7df2ede5e9165": ["Connect to ", ["environment"], " and update it to use phone notifications."],
   "2141cf27a409d1c4": "Could not load phone notifications",
   "ac96ba82e0ed5df7": "Google accepted it. It should reach your phone in a few seconds.",
@@ -10206,6 +10206,10 @@
   "acceecbca182eb36": "Search checkouts",
   "5e169fb3b957638c": "Project scope",
   "3a062e698b951ddc": "Unavailable project",
+  "578a0859d641472f": [
+    { "t": "span", "i": 1, "c": "Applying settings on" },
+    { "i": 2, "v": "v" }
+  ],
   "4621c679ba854397": [
     {
       "t": "span",
