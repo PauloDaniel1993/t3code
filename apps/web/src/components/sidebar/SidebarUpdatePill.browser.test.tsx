@@ -168,6 +168,27 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   });
 
+  it("shows the button and names the machine when another machine needs a manual update", async () => {
+    setup(null, {
+      rows: [
+        {
+          environmentId: null,
+          label: "MacBook",
+          app: null,
+          skipped: "needs a manual update",
+          manual: true,
+          providers: [],
+        },
+      ],
+    });
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Needs a manual update: MacBook" }));
+
+    await expect.element(page.getByRole("heading", { name: "Manual update needed" })).toBeVisible();
+    await expect.element(page.getByText("needs a manual update", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
+  });
+
   it("still surfaces the update button for remote or provider updates when desktop updates are disabled", async () => {
     const disabled: DesktopUpdateState = {
       ...nightlyUpdate([]),

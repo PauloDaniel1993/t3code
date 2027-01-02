@@ -2,8 +2,8 @@
 
 Every push to `dev`, including a force-push after a rebase, runs
 `.github/workflows/fork-desktop-release.yml`. It builds `T3 v2.local` for Windows and for x64 Linux
-(AppImage and `.deb`) and publishes them as one prerelease on the fork, so a failed build on either
-system holds back both. Installed copies find it within about five minutes,
+(AppImage and `.deb`), plus the [server packages](#servers), and publishes them as one prerelease on
+the fork, so one failed build holds back all of them. Installed copies find it within about five minutes,
 download it unless the network is metered, and show the usual update button. Nothing installs until
 you press it.
 
@@ -32,6 +32,31 @@ builds it in the background, usually for one to two minutes, and then restarts t
     its Keychain access on every update.
 - An installed copy always uses `~/.t3.v2`. An update replaces the install folder, and with it any
   `.t3code-install.json` that named another home.
+
+## Servers
+
+A machine that runs T3 without the app, such as a worker, installs the server package from the same
+release: x64 Linux, x64 Windows or Apple Silicon Mac. It then shows the usual update button in every
+app. The update backs up the database, waits for running agents, and goes back to the old version if
+the new one does not start. To set one up on Linux or a Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/PauloDaniel1993/t3code/dev/scripts/install.sh |
+  T3CODE_CHANNEL=nightly sh
+~/.local/bin/t3 service install
+```
+
+On Windows, run `$env:T3CODE_CHANNEL = 'nightly'`, pipe `scripts/install.ps1` to `iex` the same way,
+then `t3 service install`.
+
+- Settings go in `service.env` in the T3 home, such as `T3CODE_LAN=true` and `T3CODE_PORT=3773`. A new
+  service listens only on its own machine until you change that.
+- A server that runs from source keeps saying it needs a manual update. Stop that service first, then
+  install this one with the same T3 home.
+- On a Mac, allow `t3` under Privacy & Security > Local Network once. Until then its agents cannot
+  reach other machines at home. Updates keep the permission because the service's own program stays
+  in place.
+- Linux builds the Mac package and signs it with `rcodesign`. Nothing in the release can run it, so a Mac is its first test.
 
 ## Things that break it
 

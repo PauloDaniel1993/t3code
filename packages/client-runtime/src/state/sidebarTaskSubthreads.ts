@@ -3,10 +3,18 @@ import {
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, msg, mSource } from "gt-i18n";
 
-import type { EnvironmentThreadShell } from "./models.ts";
-import { arrayElementsEqual } from "./entities.ts";
+import {
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  threadRuntimeIsActive,
+} from "./models.ts";
+import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
+import type { createThreadFamilyAtoms } from "./threadFamilies.ts";
+import { THREAD_STATUS_TEXT } from "./threadActivityAnnouncement.ts";
+import { subagentRequest } from "./threadShell.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 
 type Thread = EnvironmentThreadShell;
@@ -30,7 +38,30 @@ export function isSidebarTaskThread(thread: Pick<Thread, "lineage" | "source">):
   );
 }
 
-/** Filter first, then join within one environment. Reuse unchanged child arrays on shell updates. */
+/** The new thread starts from the task's latest response, so that run must have finished. */
+export function canContinueTaskAsThread(
+  thread: Pick<Thread, "lineage" | "source" | "latestRun">,
+): boolean {
+  return isSidebarTaskThread(thread) && thread.latestRun?.status === "completed";
+}
+
+/** What the task itself waits on the user for. Its parent's row shows the same request. */
+export function sidebarTaskRequest(thread: Pick<Thread, "source">): PendingSubagentRequest | null {
+  return subagentRequest(thread.source);
+}
+
+/** The words for a task's request, as its parent thread's status says them. */
+export function sidebarTaskRequestWord(
+  request: PendingSubagentRequest,
+  resolve: M = mSource,
+): string {
+  return resolve(request === "approval" ? THREAD_STATUS_TEXT.approval : THREAD_STATUS_TEXT.input);
+}
+
+/**
+ * Join within one environment, then filter: a task follows its thread's project.
+ * Reuse unchanged child arrays on shell updates.
+ */
 export function createSidebarTaskGrouper() {
   let previous = new Map<string, ReadonlyArray<Thread>>();
   let previousNative = new Map<string, ReadonlyArray<Thread>>();
@@ -59,7 +90,7 @@ export function createSidebarTaskGrouper() {
       }
       return parents.get(environmentId)?.get(parentId);
     };
-    // Flatten to the nearest displayed ancestor, as V2 can delegate below a task.
+    // Flatten to the nearest displayed ancestor, as V2 can delegate below a task or a side chat.
     const displayedAncestor = (thread: Thread, start: Thread | undefined) => {
       let parent = start;
       const seen = new Set([
@@ -70,7 +101,10 @@ export function createSidebarTaskGrouper() {
         if (seen.has(key)) return undefined;
         seen.add(key);
         const ancestorId = parent.lineage.parentThreadId;
-        if (ancestorId !== null && isSidebarTaskThread(parent)) {
+        if (
+          ancestorId !== null &&
+          (isSidebarTaskThread(parent) || parent.lineage.sideChat === true)
+        ) {
           parent = findParent(parent.environmentId, ancestorId);
           continue;
         }
@@ -82,6 +116,9 @@ export function createSidebarTaskGrouper() {
       }
       return parent;
     };
+    const inProjectFilter = (thread: Thread) =>
+      input.scopedProjectKeys === null ||
+      input.scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`);
     const addTask = (parent: Thread, thread: Thread) => {
       const key = scopedThreadKey({ environmentId: parent.environmentId, threadId: parent.id });
       const group = grouped.get(key);
@@ -102,21 +139,31 @@ export function createSidebarTaskGrouper() {
                 findParent(delegatedFrom.environmentId, delegatedFrom.threadId),
               );
         if (parent !== undefined && input.supportsTasks(parent)) {
-          if (
-            input.scopedProjectKeys === null ||
-            input.scopedProjectKeys.has(`${parent.environmentId}:${parent.projectId}`)
-          )
-            addTask(parent, thread);
+          if (inProjectFilter(parent)) addTask(parent, thread);
           continue;
         }
       }
-      if (
-        thread.lineage.sideChat === true ||
-        (input.scopedProjectKeys !== null &&
-          !input.scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`))
-      )
-        continue;
+      if (thread.lineage.sideChat === true) continue;
       const parentId = thread.lineage.parentThreadId;
+      if (
+        input.enabled !== false &&
+        parentId !== null &&
+        isSidebarTaskThread(thread) &&
+        input.supportsTasks(thread)
+      ) {
+        const parent = displayedAncestor(thread, findParent(thread.environmentId, parentId));
+        // Older servers may retain children after parent removal. Only their
+        // surviving work belongs at top level, within the project filter.
+        if (parent === undefined) {
+          if (
+            inProjectFilter(thread) &&
+            (sidebarTaskIsLive(thread) || thread.latestRun?.status === "queued")
+          )
+            topLevel.push(thread);
+        } else if (inProjectFilter(parent)) addTask(parent, thread);
+        continue;
+      }
+      if (!inProjectFilter(thread)) continue;
       if (thread.lineage.relationshipToParent !== "subagent" && parentId === null) {
         topLevel.push(thread);
         continue;
@@ -138,17 +185,7 @@ export function createSidebarTaskGrouper() {
         }
         continue;
       }
-      if (isSidebarTaskThread(thread) && input.supportsTasks(thread) && parentId !== null) {
-        const parent = displayedAncestor(thread, findParent(thread.environmentId, parentId));
-        // Older servers may retain children after parent removal. Only their
-        // surviving work belongs at top level, within the project filter.
-        if (parent === undefined) {
-          if (sidebarTaskIsLive(thread) || thread.latestRun?.status === "queued")
-            topLevel.push(thread);
-          continue;
-        }
-        addTask(parent, thread);
-      } else topLevel.push(thread);
+      topLevel.push(thread);
     }
     const tasksByParent = new Map<string, ReadonlyArray<Thread>>();
     for (const [key, tasks] of grouped) {
@@ -212,11 +249,15 @@ function sidebarTaskDisplayEqual(left: Thread, right: Thread) {
     left.createdAt === right.createdAt &&
     left.runtime?.activeRunId === right.runtime?.activeRunId &&
     left.runtime?.status === right.runtime?.status &&
+    left.runtime?.providerInstanceId === right.runtime?.providerInstanceId &&
+    left.modelSelection.instanceId === right.modelSelection.instanceId &&
+    arrayElementsEqual(left.providerInstanceHistory, right.providerInstanceHistory) &&
     left.latestRun?.status === right.latestRun?.status &&
     left.latestRun?.runId === right.latestRun?.runId &&
     left.latestRun?.requestedAt === right.latestRun?.requestedAt &&
     left.latestRun?.startedAt === right.latestRun?.startedAt &&
-    left.latestRun?.completedAt === right.latestRun?.completedAt
+    left.latestRun?.completedAt === right.latestRun?.completedAt &&
+    sidebarTaskRequest(left) === sidebarTaskRequest(right)
   );
 }
 
@@ -324,13 +365,18 @@ export function formatSidebarTaskStatus(
 ): string {
   const state = resolveSidebarTaskState(thread, task);
   const elapsed = formatSidebarTaskElapsed(thread, task, nowMs);
+  const request = sidebarTaskRequest(thread);
   const label =
-    state === "queued"
-      ? resolve(msg("Queued"))
-      : state === "running"
-        ? resolve(msg("Working"))
-        : sidebarTaskStatusWord(state, resolve);
-  if (elapsed === "") return label;
+    request !== null
+      ? sidebarTaskRequestWord(request, resolve)
+      : state === "queued"
+        ? resolve(msg("Queued"))
+        : state === "running"
+          ? resolve(msg("Working"))
+          : sidebarTaskStatusWord(state, resolve);
+  // A request can outlive its run, and then the run's ending is not the news.
+  if (elapsed === "" || (request !== null && state !== "queued" && state !== "running"))
+    return label;
   if (state === "finished") return resolve(msg`Done in ${{ elapsed }}`);
   if (state === "failed") return resolve(msg`Failed after ${{ elapsed }}`);
   if (state === "cancelled") return resolve(msg`Cancelled after ${{ elapsed }}`);
@@ -358,6 +404,175 @@ export function sidebarHasUnreadTaskResults(
     );
     return Number.isFinite(delivered) && (!Number.isFinite(visited) || delivered > visited);
   });
+}
+
+const timestamp = (value: string | null | undefined) => {
+  const at = Date.parse(value ?? "");
+  return Number.isFinite(at) ? at : -Infinity;
+};
+
+/**
+ * When the user last saw a thread's task results: the server's visit mark, or this client's own
+ * when it is newer. History imported before shells existed starts seen. -Infinity when never.
+ */
+export function sidebarTaskSeenAt(
+  parent: Pick<Thread, "lastVisitedAt" | "source">,
+  localVisitedAt?: string,
+): number {
+  return Math.max(
+    timestamp(localVisitedAt),
+    timestamp(parent.lastVisitedAt),
+    timestamp(
+      parent.source.historyOrigin === "v1_import" ? parent.source.legacyImportedAt : undefined,
+    ),
+  );
+}
+
+export interface SidebarTaskOutcomes {
+  readonly finished: number;
+  readonly failed: number;
+}
+
+const NO_TASK_OUTCOMES: SidebarTaskOutcomes = { finished: 0, failed: 0 };
+const NO_OUTCOMES_BY_THREAD: ReadonlyMap<string, SidebarTaskOutcomes> = new Map();
+
+/**
+ * The tasks that finished or failed since their thread was last opened, which its row and its
+ * group's heading count. A task that still asks shows its request instead.
+ */
+export function sidebarTaskOutcomes(
+  tasks: ReadonlyArray<Thread>,
+  seenAt: number,
+): SidebarTaskOutcomes {
+  let finished = 0;
+  let failed = 0;
+  for (const task of tasks) {
+    if (timestamp(task.latestRun?.completedAt) <= seenAt || sidebarTaskRequest(task) !== null) {
+      continue;
+    }
+    const state = resolveSidebarTaskState(task);
+    if (state === "finished") finished += 1;
+    else if (state === "failed") failed += 1;
+  }
+  return finished === 0 && failed === 0 ? NO_TASK_OUTCOMES : { finished, failed };
+}
+
+/** Each thread's task outcomes, from every loaded shell. Joined on first use: most lists have no group. */
+export function sidebarTaskOutcomesByParent(
+  threads: ReadonlyArray<Thread>,
+): (parent: Thread) => SidebarTaskOutcomes {
+  let byParent: Map<string, Thread[]> | undefined;
+  return (parent) => {
+    if (byParent === undefined) {
+      byParent = new Map();
+      for (const thread of threads) {
+        const parentId = thread.lineage.parentThreadId;
+        if (
+          parentId === null ||
+          thread.archivedAt !== null ||
+          thread.deletedAt !== null ||
+          !isSidebarTaskThread(thread)
+        ) {
+          continue;
+        }
+        const key = `${thread.environmentId}:${parentId}`;
+        const tasks = byParent.get(key);
+        if (tasks === undefined) byParent.set(key, [thread]);
+        else tasks.push(thread);
+      }
+    }
+    const tasks = byParent.get(`${parent.environmentId}:${parent.id}`);
+    return tasks === undefined
+      ? NO_TASK_OUTCOMES
+      : sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent));
+  };
+}
+
+/** Whether tasks of the thread may have ended since it was last opened. Its run follows theirs. */
+function mayHaveUnseenTaskOutcomes(thread: Thread): boolean {
+  return (
+    (thread.runningSubagentCount ?? 0) > 0 ||
+    threadRuntimeIsActive(thread.runtime) ||
+    Math.max(
+      timestamp(thread.latestRun?.completedAt),
+      timestamp(thread.source.latestTaskDeliveredAt),
+    ) > sidebarTaskSeenAt(thread)
+  );
+}
+
+/**
+ * Loads the ended tasks that group headings count while mounted. The shell leaves ended tasks
+ * out, and a collapsed group or a phone list has no row that loads them.
+ */
+export function createGroupedTaskFamiliesAtom(input: {
+  readonly navigationThreadShellsAtom: Atom.Atom<ReadonlyArray<Thread>>;
+  readonly threadFamilies: Pick<ReturnType<typeof createThreadFamilyAtoms>, "mountAtom">;
+}) {
+  const rootKeysAtom = Atom.make((get) => {
+    const keys = new Set<string>();
+    for (const thread of get(input.navigationThreadShellsAtom)) {
+      if (
+        thread.group != null &&
+        thread.settledOverride !== "settled" &&
+        mayHaveUnseenTaskOutcomes(thread)
+      ) {
+        keys.add(
+          threadKey({
+            environmentId: thread.environmentId,
+            threadId: thread.lineage.rootThreadId,
+          }),
+        );
+      }
+    }
+    return [...keys];
+  }).pipe(Atom.withEquality(arrayElementsEqual<string>));
+  return Atom.make((get) => {
+    for (const key of get(rootKeysAtom)) {
+      const { environmentId, threadId } = parseThreadKey(key);
+      get(input.threadFamilies.mountAtom(environmentId, threadId, "group-heading"));
+    }
+    return null;
+  }).pipe(Atom.withLabel("environment-grouped-task-families"));
+}
+
+/**
+ * Task outcomes of the listed threads that are in a group, by thread key, for its heading. Lists
+ * that arrange threads leave the tasks out, so they read this beside their rows.
+ */
+export function createGroupedTaskOutcomesAtom(input: {
+  readonly navigationThreadShellsAtom: Atom.Atom<ReadonlyArray<Thread>>;
+  readonly quietThreadShellsAtom: Atom.Atom<ReadonlyArray<Thread>>;
+  readonly groupedTaskFamiliesAtom: Atom.Atom<null>;
+}) {
+  return Atom.make((get): ReadonlyMap<string, SidebarTaskOutcomes> => {
+    get(input.groupedTaskFamiliesAtom);
+    const grouped = get(input.navigationThreadShellsAtom).filter((thread) => thread.group != null);
+    if (grouped.length === 0) return NO_OUTCOMES_BY_THREAD;
+    const outcomesOf = sidebarTaskOutcomesByParent(get(input.quietThreadShellsAtom));
+    const next = new Map<string, SidebarTaskOutcomes>();
+    for (const thread of grouped) {
+      const outcomes = outcomesOf(thread);
+      if (outcomes === NO_TASK_OUTCOMES) continue;
+      next.set(
+        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+        outcomes,
+      );
+    }
+    return next.size === 0 ? NO_OUTCOMES_BY_THREAD : next;
+  }).pipe(
+    Atom.withEquality(
+      (
+        left: ReadonlyMap<string, SidebarTaskOutcomes>,
+        right: ReadonlyMap<string, SidebarTaskOutcomes>,
+      ) =>
+        left.size === right.size &&
+        [...right].every(([key, outcomes]) => {
+          const held = left.get(key);
+          return held?.finished === outcomes.finished && held.failed === outcomes.failed;
+        }),
+    ),
+    Atom.withLabel("environment-grouped-task-outcomes"),
+  );
 }
 
 /** Acknowledgement/disposal cannot undo a delivery that actually happened. */

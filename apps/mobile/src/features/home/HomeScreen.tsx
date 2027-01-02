@@ -158,6 +158,7 @@ interface HomeScreenProps {
   readonly onOpenThread: OpenThread;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly taskOutcomes: Parameters<typeof useThreadList>[0]["taskOutcomes"];
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly environments: ReadonlyArray<
@@ -555,6 +556,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledFailed,
   } = useThreadList({
     threads: props.threads,
+    taskOutcomes: props.taskOutcomes,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,

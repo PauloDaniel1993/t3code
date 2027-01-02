@@ -120,10 +120,11 @@ function ForkButtonAction(props: {
   );
 }
 
+/** Without a run, the fork starts from the thread's latest finished response. */
 export function useForkFromRun(threadRef: ScopedThreadRef) {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const [busy, setBusy] = useState(false);
-  const fork = async ({ sourceThreadId, runId }: { sourceThreadId: ThreadId; runId: RunId }) => {
+  const fork = async ({ sourceThreadId, runId }: { sourceThreadId: ThreadId; runId?: RunId }) => {
     if (busy) return;
     const { environmentId } = threadRef;
     const targetThreadId = ThreadId.make(randomUUID());
@@ -138,7 +139,7 @@ export function useForkFromRun(threadRef: ScopedThreadRef) {
       input: {
         sourceThreadId,
         targetThreadId,
-        runId,
+        ...(runId === undefined ? {} : { runId }),
         title,
         creationSource: "mobile",
       },

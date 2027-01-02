@@ -11,6 +11,7 @@ import {
 } from "../threadPullRequests.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { ThreadListSection } from "./threadList.ts";
+import { threadWaitsOnUser, type ThreadListStatusInput } from "./threadStatus.ts";
 
 type Grouped = { readonly group?: ThreadGroup | null | undefined };
 
@@ -259,6 +260,44 @@ export function threadGroupPullRequestCount(members: readonly GroupMember[]) {
     }
   }
   return keys.size;
+}
+
+// Most urgent first, as a collapsed heading ranks its status.
+const WAITING_ORDER = ["input", "approval", "request"] as const;
+
+/** What a group heading counts beside its name. */
+export function threadGroupActivity<
+  T extends ThreadListStatusInput & Pick<EnvironmentThreadShell, "runningSubagentCount">,
+>(
+  members: ReadonlyArray<T>,
+  /** A member's tasks that finished or failed since it was last opened. */
+  taskOutcomes?: (thread: T) => { readonly finished: number; readonly failed: number } | undefined,
+) {
+  let runningSubagents = 0;
+  let finishedTasks = 0;
+  let failedTasks = 0;
+  let waiting = 0;
+  let rank: number = WAITING_ORDER.length;
+  for (const thread of members) {
+    runningSubagents += thread.runningSubagentCount ?? 0;
+    const outcomes = taskOutcomes?.(thread);
+    finishedTasks += outcomes?.finished ?? 0;
+    failedTasks += outcomes?.failed ?? 0;
+    const request = threadWaitsOnUser(thread);
+    if (request === null) continue;
+    waiting += 1;
+    rank = Math.min(rank, WAITING_ORDER.indexOf(request));
+  }
+  return {
+    /** The sum of what each member's row shows. */
+    runningSubagents,
+    finishedTasks,
+    failedTasks,
+    /** Members that wait on the user, which a collapsed group keeps listed. */
+    waiting,
+    /** The most urgent request among them. */
+    waitingFor: WAITING_ORDER[rank] ?? null,
+  };
 }
 
 // Snoozed and Settled hold threads set aside, so their groups start collapsed.

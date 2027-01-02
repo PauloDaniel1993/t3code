@@ -5,6 +5,7 @@ import { Linking, Platform } from "react-native";
 interface AndroidAgentNotifications {
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
   clear(): void;
+  configureDirect?(enabled: boolean, scheme: string, environmentIds: ReadonlyArray<string>): void;
   setThreadOnScreen?(path: string | null): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
@@ -30,6 +31,18 @@ export function configureAndroidAgentNotifications(
   ongoingEnabled: boolean,
 ): void {
   native?.configure?.(deviceId, userId, appScheme(), ongoingEnabled);
+}
+
+export function supportsAndroidDirectNotifications(): boolean {
+  return typeof native?.configureDirect === "function";
+}
+
+/** Messages from machines outside `environmentIds` are dropped, so a removed one goes quiet. */
+export function configureAndroidDirectNotifications(
+  enabled: boolean,
+  environmentIds: ReadonlyArray<string>,
+): void {
+  native?.configureDirect?.(enabled, appScheme(), environmentIds);
 }
 
 export function showAndroidShowcaseAgentActivity(data: Record<string, string>): boolean {

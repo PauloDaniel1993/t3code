@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  NodeId,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
@@ -16,6 +23,10 @@ import {
   sidebarTaskCountLabel,
   sidebarHasUnreadTaskResults,
   sidebarRowKeyForThread,
+  sidebarTaskOutcomes,
+  sidebarTaskOutcomesByParent,
+  sidebarTaskRequest,
+  sidebarTaskSeenAt,
 } from "./sidebarTaskSubthreads.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(time);
@@ -45,6 +56,18 @@ function child(id: string, overrides: Partial<EnvironmentThreadShell> = {}) {
     },
     ...overrides,
   });
+}
+/** The task with a request its own run raised, as the server's shell carries it. */
+function asking(row: EnvironmentThreadShell, kind: "command" | "user_input" = "command") {
+  return {
+    ...row,
+    source: {
+      ...row.source,
+      lineage: row.lineage,
+      activityRunStatus: "running" as const,
+      pendingRuntimeRequest: { id: RuntimeRequestId.make("request"), kind, createdAt: at(epoch) },
+    },
+  };
 }
 function agent(overrides: Partial<OrchestrationV2Subagent> = {}): OrchestrationV2Subagent {
   return {
@@ -182,7 +205,7 @@ describe("sidebar delegated task grouping", () => {
     expect(result.topLevel).toEqual(rows);
     expect(result.tasksByParent.size).toBe(0);
   });
-  it("hides tasks when disabled, including surviving orphans, but keeps ordinary forks and never lists side chats", () => {
+  it("hides tasks when disabled, including surviving orphans, keeps ordinary forks, and lists a side chat's task but never the side chat", () => {
     const parent = thread("parent");
     const fork = child("fork", {
       lineage: { ...child("fork").lineage, relationshipToParent: "fork" },
@@ -193,7 +216,10 @@ describe("sidebar delegated task grouping", () => {
     const orphan = child("orphan", {
       lineage: { ...child("orphan").lineage, parentThreadId: ThreadId.make("deleted") },
     });
-    const rows = [parent, child("task"), orphan, fork, sideChat];
+    const sideChatTask = child("side-chat-task", {
+      lineage: { ...child("side-chat-task").lineage, parentThreadId: sideChat.id },
+    });
+    const rows = [parent, child("task"), orphan, fork, sideChat, sideChatTask];
     const group = createSidebarTaskGrouper();
     const disabled = group({
       threads: rows,
@@ -209,10 +235,14 @@ describe("sidebar delegated task grouping", () => {
       supportsTasks: () => true,
       enabled: true,
     });
-    expect(restored.tasksByParent.get("local:parent")?.map((task) => task.id)).toEqual(["task"]);
+    expect(restored.tasksByParent.get("local:parent")?.map((task) => task.id)).toEqual([
+      "task",
+      "side-chat-task",
+    ]);
+    expect(restored.tasksByParent.size).toBe(1);
     expect(restored.topLevel).toEqual([parent, fork]);
   });
-  it("scopes joins by environment, filters projects before joining, and leaves orphans hidden", () => {
+  it("scopes joins by environment, filters tasks by their thread's project, and leaves orphans hidden", () => {
     const local = child("child");
     const remote = child("remote-child", { environmentId: EnvironmentId.make("remote") });
     const crossProject = child("cross", { projectId: ProjectId.make("other") });
@@ -246,7 +276,14 @@ describe("sidebar delegated task grouping", () => {
       scopedProjectKeys: new Set([`local:${local.projectId}`]),
       supportsTasks: () => true,
     });
-    expect(scoped.tasksByParent.get("local:parent")).toEqual([local]);
+    expect(scoped.tasksByParent.get("local:parent")).toEqual([local, crossProject]);
+    const otherProject = group({
+      threads: [thread("parent"), local, remote, crossProject],
+      scopedProjectKeys: new Set([`local:${crossProject.projectId}`]),
+      supportsTasks: () => true,
+    });
+    expect(otherProject.topLevel).toEqual([]);
+    expect(otherProject.tasksByParent.size).toBe(0);
   });
   it("groups a task a linked environment runs under the delegating thread, scoped by its project", () => {
     const parent = thread("parent");
@@ -318,6 +355,19 @@ describe("sidebar delegated task grouping", () => {
       supportsTasks: () => true,
     });
     expect(second.tasksByParent.get("local:parent")).toBe(first.tasksByParent.get("local:parent"));
+    // A request changes nothing else the row draws, and the kept row must still show it.
+    const requested = group({
+      threads: [thread("parent"), ...rows.map((row, index) => (index === 44 ? asking(row) : row))],
+      scopedProjectKeys: null,
+      supportsTasks: () => true,
+    });
+    expect(sidebarTaskRequest(requested.tasksByParent.get("local:parent")![0]!)).toBe("approval");
+    const answered = group({
+      threads: [thread("parent"), ...rows],
+      scopedProjectKeys: null,
+      supportsTasks: () => true,
+    });
+    expect(sidebarTaskRequest(answered.tasksByParent.get("local:parent")![0]!)).toBeNull();
     const removed = group({
       threads: [
         thread("parent"),
@@ -367,6 +417,44 @@ describe("sidebarRowKeyForThread", () => {
 });
 
 describe("task status and run duration", () => {
+  it("counts the tasks that finished or failed since their thread was last opened", () => {
+    const ended = (id: string, status: "completed" | "failed" | "cancelled", minute: number) =>
+      child(id, {
+        latestRun: {
+          runId: RunId.make(id),
+          status,
+          requestedAt: epoch,
+          startedAt: epoch,
+          completedAt: `2026-09-29T00:0${minute}:00.000Z`,
+          assistantMessageId: null,
+        },
+      });
+    const tasks = [
+      ended("seen", "completed", 1),
+      ended("done", "completed", 5),
+      ended("broke", "failed", 6),
+      ended("stopped", "cancelled", 7),
+      // Its request is the news, and the row shows that.
+      asking(ended("asks", "completed", 8)),
+    ];
+    const parent = thread("parent", { lastVisitedAt: "2026-09-29T00:02:00.000Z" });
+    expect(sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent))).toEqual({
+      finished: 1,
+      failed: 1,
+    });
+    // This client's own visit can be ahead of the server's.
+    expect(
+      sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent, "2026-09-29T00:09:00.000Z")),
+    ).toEqual({ finished: 0, failed: 0 });
+    expect(sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(thread("parent")))).toEqual({
+      finished: 2,
+      failed: 1,
+    });
+    const outcomes = sidebarTaskOutcomesByParent([parent, thread("other"), ...tasks]);
+    expect(outcomes(parent)).toEqual({ finished: 1, failed: 1 });
+    expect(outcomes(thread("other"))).toEqual({ finished: 0, failed: 0 });
+  });
+
   it("uses actual delivery time rather than later activity and keeps visits scoped to the parent", () => {
     const delivered = agent({
       completionDelivery: {
@@ -434,6 +522,16 @@ describe("task status and run duration", () => {
     expect(formatSidebarTaskStatus(live, agent(), Date.parse("2026-09-29T01:01:59Z"))).toBe(
       "Working · 1m",
     );
+    expect(formatSidebarTaskStatus(asking(live), agent(), Date.parse("2026-09-29T01:01:59Z"))).toBe(
+      "Needs approval · 1m",
+    );
+    expect(
+      formatSidebarTaskStatus(
+        asking(live, "user_input"),
+        agent(),
+        Date.parse("2026-09-29T01:01:59Z"),
+      ),
+    ).toBe("Needs your input · 1m");
   });
   it.each([
     [59, "59s"],

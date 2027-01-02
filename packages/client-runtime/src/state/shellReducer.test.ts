@@ -66,6 +66,31 @@ const linkedProject: OrchestrationProjectShell = {
 };
 
 describe("workspace folder enrichment", () => {
+  it("keeps tracked repositories until the folders change or a refresh replaces them", () => {
+    const tracked: OrchestrationProjectShell = {
+      ...v2Project,
+      trackedFolders: [{ path: "/workspace/api", name: "api" }],
+      trackedRepositories: [repositoryIdentity],
+    };
+    const { trackedRepositories: _repositories, ...unresolved } = tracked;
+    const previous = { ...v2ShellSnapshot, projects: [tracked] };
+    const merged = (
+      project: OrchestrationProjectShell,
+      options?: Parameters<typeof mergeShellSnapshotProjects>[2],
+    ) =>
+      mergeShellSnapshotProjects(previous, { ...previous, projects: [project] }, options)
+        .projects[0];
+    const refresh = { resolvedRepositoryIdentityRoots: [], enrichedProjectIds: [tracked.id] };
+
+    expect(merged(unresolved)).toBe(tracked);
+    expect(merged({ ...unresolved, trackedFolders: [] })?.trackedRepositories).toBeUndefined();
+    expect(merged(unresolved, refresh)).toBe(tracked);
+    expect(
+      merged({ ...tracked, trackedRepositories: [otherIdentity] }, refresh)?.trackedRepositories,
+    ).toEqual([otherIdentity]);
+    expect(merged({ ...tracked, trackedRepositories: [] })?.trackedRepositories).toEqual([]);
+  });
+
   it("reuses unchanged projects and folders across equivalent enrichment refreshes", () => {
     const project: OrchestrationProjectShell = {
       ...linkedProject,

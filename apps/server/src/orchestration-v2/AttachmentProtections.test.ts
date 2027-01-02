@@ -58,6 +58,11 @@ import {
   startAttachmentReferenceIndex,
   awaitAttachmentReferenceIndex,
 } from "./AttachmentReferenceIndex.ts";
+import {
+  createAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
 import { referencedAttachmentPaths } from "./AttachmentReferences.ts";
 import {
   OrchestrationEffectExecutorV2,
@@ -512,6 +517,51 @@ describe("signed attachment ownership", () => {
       expect(yield* resolveAsset(tokenOf(issued.relativeUrl), "page.html")).toBeNull();
       expect((yield* pageIssue().pipe(Effect.flip))._tag).toBe("AssetAttachmentNotFoundError");
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  const longPrefix = `thread:delegated-task:command%3Amcp%3A${"a".repeat(60)}`;
+  it.effect.each([
+    { kind: "agent-created", publisher: "mcp:launch:page", other: "mcp-launch-page" },
+    { kind: "delegated", publisher: `${longPrefix}:one`, other: `${longPrefix}:two` },
+  ])(
+    "serves a page of the $kind thread that published it, not one with the same id segment",
+    (ids) =>
+      Effect.gen(function* () {
+        const publisher = ThreadId.make(ids.publisher);
+        const other = ThreadId.make(ids.other);
+        const thread = yield* createThread(publisher);
+        yield* createThread(other);
+        const attachmentId = createAttachmentId(publisher, "html")!;
+        expect(parseThreadSegmentFromAttachmentId(attachmentId)).toBe(
+          toSafeThreadAttachmentSegment(other),
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig;
+        const file = path.join(config.attachmentsDir, `${attachmentId}.html`);
+        yield* fs.writeFileString(file, "<p>page</p>");
+        const sql = yield* SqlClient.SqlClient;
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const payload = encodeJson({
+          toolName: "mcp__t3-code__html_render",
+          input: {},
+          output: { htmlRender: { attachmentId, title: "Page", height: 200 } },
+        });
+        yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('tool:page', ${publisher}, 1, 'dynamic_tool', 'completed', ${now}, ${payload})`;
+        const pageIssue = issueAssetUrl({ resource: { _tag: "attachment", attachmentId } });
+        const issued = yield* pageIssue;
+        const claims = decodeTestClaims(
+          Buffer.from(tokenOf(issued.relativeUrl).split(".")[0]!, "base64url").toString(),
+        );
+        expect(claims.threadId).toBe(publisher);
+        expect(yield* resolveAsset(tokenOf(issued.relativeUrl), "page.html")).toMatchObject({
+          kind: "file",
+          path: file,
+        });
+        yield* deleteThread(thread);
+        expect((yield* pageIssue.pipe(Effect.flip))._tag).toBe("AssetAttachmentNotFoundError");
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("does not confuse thread ids whose normalized filename segments collide", () =>

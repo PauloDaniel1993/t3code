@@ -34,6 +34,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
+  [WS_METHODS.phoneNotificationsConfigure]: AuthSettingsWriteScope,
+  // A registered phone receives thread titles, so view-only access can't register one.
+  [WS_METHODS.phoneNotificationsRegisterDevice]: AuthOrchestrationOperateScope,
+  [WS_METHODS.phoneNotificationsRemoveDevice]: AuthOrchestrationOperateScope,
+  [WS_METHODS.phoneNotificationsSendTest]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.

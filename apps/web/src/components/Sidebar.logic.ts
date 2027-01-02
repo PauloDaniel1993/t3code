@@ -32,6 +32,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   effectiveSnoozed,
   hasUnseenPermissionDenial,
+  hasUnseenRunFailure,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -1189,7 +1190,7 @@ export function isSidebarThreadWoke(input: {
 
 /**
  * Rows a closed Pinned or Active section keeps showing: ones that need an answer, and ones that
- * finished or woke since the user last opened them.
+ * finished, failed, hit a usage limit or woke since the user last opened them.
  */
 export function isSidebarThreadCalling(
   thread: ThreadListRowStatusInput & Pick<SidebarThreadSummary, "settledOverride">,
@@ -1198,6 +1199,8 @@ export function isSidebarThreadCalling(
   const status = resolveThreadListRowStatus(thread);
   if (status === "input" || status === "approval" || status === "request") return true;
   if (status === "ready" && hasUnseenCompletion(thread)) return true;
+  // A failure no run dates would keep its row here for good.
+  if ((status === "failed" || status === "limited") && hasUnseenRunFailure(thread)) return true;
   return isSidebarThreadWoke({
     wokeAt,
     lastVisitedAt: thread.lastVisitedAt,

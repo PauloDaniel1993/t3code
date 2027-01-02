@@ -1172,6 +1172,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "notify-user": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Sent ${{ count }} phone notification`,
+                other: part`Sent ${{ count }} phone notifications`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to send ${{ count }} phone notification`,
+                other: part`Tried to send ${{ count }} phone notifications`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "send-to-user": {
       const count = selected.length;
       label = done

@@ -455,7 +455,20 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     )
     .map((entry) => path.join(input.contentDir, entry));
 
+  // Only macOS has codesign; rcodesign signs ad hoc on any host, which Apple Silicon accepts.
+  const crossSigned = (yield* HostProcess.Platform) !== "darwin";
   for (const target of [...libraries, input.executablePath]) {
+    if (crossSigned) {
+      yield* runCommand(
+        ChildProcess.make("rcodesign", [
+          "sign",
+          ...(target === input.executablePath ? ["--entitlements-xml-path", entitlements] : []),
+          target,
+        ]),
+        `rcodesign ${path.relative(input.contentDir, target)}`,
+      );
+      continue;
+    }
     yield* runCommand(
       ChildProcess.make("codesign", [
         "--force",

@@ -25,6 +25,7 @@ import {
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { threadWaitsOnUser, type ThreadListStatusInput } from "./threadStatus.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
@@ -411,7 +412,7 @@ export interface DerivedThreadListShelves<T> {
 }
 
 export function deriveThreadListShelves<
-  T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "group">,
+  T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "group"> & ThreadListStatusInput,
 >(input: DeriveThreadListShelvesInput<T>): DerivedThreadListShelves<T> {
   const listedSettledThreads =
     input.isListedSettled === undefined
@@ -442,9 +443,20 @@ export function deriveThreadListShelves<
   const visibleSettledThreads = adjacentGroupMembers(
     pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled,
   );
+  // A settled thread stays settled while one of its tasks asks, so a closed Settled keeps it
+  // listed next to the open thread, also from a page the shelf has not reached.
+  const closedSettled = input.settledShelfExpanded
+    ? EMPTY_THREADS
+    : input.settledThreads.filter(
+        (thread) =>
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
+            input.parkedRouteThreadKey || threadWaitsOnUser(thread) !== null,
+      );
   const renderedSettledThreads = input.settledShelfExpanded
     ? visibleSettledThreads
-    : routeThreadOnly(visibleSettledThreads, input.parkedRouteThreadKey);
+    : closedSettled.length === 0
+      ? EMPTY_THREADS
+      : closedSettled;
   const visibleSnoozedThreads = input.snoozedShelfExpanded
     ? input.snoozedThreads
     : routeThreadOnly(input.snoozedThreads, input.parkedRouteThreadKey);

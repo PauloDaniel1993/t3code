@@ -2,6 +2,7 @@ import {
   machineUnavailableReason,
   managedMachineUpdateDenial,
   serverUpdateSkipReason,
+  supportsServerUpdate,
   UPDATE_ON_THAT_MACHINE,
   type UpdatableMachine,
 } from "@t3tools/client-runtime/update-servers";
@@ -72,6 +73,8 @@ export interface SkippedMachine {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly reason: string;
+  /** Connected and behind, but only someone on that machine can update it. */
+  readonly manual?: boolean;
 }
 
 /** The registry can know a release this app's own check has not found yet. Only a newer release on
@@ -112,12 +115,23 @@ export function collectServerUpdateTargets(
     ) {
       continue;
     }
-    const skip = (reason: string) =>
-      skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
+    const skip = (reason: string, manual = false) =>
+      skipped.push({
+        environmentId: machine.environmentId,
+        label: machine.label,
+        reason,
+        ...(manual ? { manual } : {}),
+      });
     const reason = serverUpdateSkipReason(machine, targetVersion, resolve);
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     if (config === null || selfUpdate === null || reason !== null) {
-      skip(reason ?? resolve(msg("not connected")));
+      skip(
+        reason ?? resolve(msg("not connected")),
+        config !== null &&
+          !supportsServerUpdate(config.environment.capabilities) &&
+          machineUnavailableReason(machine, resolve) === null &&
+          managedMachineUpdateDenial(config, targetVersion, resolve) === undefined,
+      );
       continue;
     }
     const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
@@ -835,6 +849,8 @@ export interface UpdateEverythingRow {
   readonly label: string;
   readonly app: "this-app" | "server" | "desktop-app" | null;
   readonly skipped: string | null;
+  /** The skipped server needs someone on its machine to update it. */
+  readonly manual?: boolean;
   readonly providers: ReadonlyArray<string>;
 }
 
@@ -1070,7 +1086,10 @@ export function describeUpdateEverything(
     update(machine.environmentId, machine.label, { providers });
   }
   for (const machine of plan.skipped) {
-    update(machine.environmentId, machine.label, { skipped: machine.reason });
+    update(machine.environmentId, machine.label, {
+      skipped: machine.reason,
+      ...(machine.manual ? { manual: true } : {}),
+    });
   }
 
   const providerCount = drivers.size;

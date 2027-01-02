@@ -1,6 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
+  threadGroupActivity,
   threadGroupPinnable,
   threadGroupPullRequestCount,
   threadGroups,
@@ -14,8 +15,13 @@ import {
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
+  threadWaitsOnUser,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
+import {
+  sidebarTaskOutcomes,
+  sidebarTaskSeenAt,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -29,9 +35,10 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Si
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part, n } from "gt-react";
 import {
   AlarmClockOffIcon,
+  BotIcon,
   ClockIcon,
   ChevronDownIcon,
   CircleCheckIcon,
@@ -62,6 +69,8 @@ import {
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { EMPTY_SIDEBAR_TASKS } from "../SidebarTaskGroup";
+import { SidebarTaskOutcomeCounts } from "../SidebarTaskMark";
 import {
   Menu,
   MenuItem,
@@ -84,8 +93,16 @@ interface Outline {
   readonly section: SidebarSection;
   readonly active: boolean;
   readonly collapsed: boolean;
+  /** While collapsed: the open thread and the members that wait on the user keep their rows. */
+  readonly keptKeys: ReadonlySet<string> | null;
+  /** The last row under the heading, where the group's connector line ends. */
+  readonly lastKey: string | undefined;
   readonly sharedWakeAt: string | null;
 }
+
+/** Whether the group's collapsed heading hides the thread's row. */
+export const outlineHidesRow = (outline: Outline | undefined, threadKey: string) =>
+  outline?.keptKeys != null && !outline.keptKeys.has(threadKey);
 
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
 const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
@@ -163,6 +180,14 @@ function sidebarOutlines(
       const id = `group:${section}:${groupId}`;
       const group = members[0]!.group!;
       const icon = groupIcons.get(groupId);
+      const collapsed = toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section);
+      const keptKeys = collapsed
+        ? new Set(
+            keys.filter(
+              (key, index) => key === activeKey || threadWaitsOnUser(members[index]!) !== null,
+            ),
+          )
+        : null;
       const outline = {
         id,
         group: icon ? { ...group, icon } : group,
@@ -171,7 +196,9 @@ function sidebarOutlines(
         partial:
           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
         active: activeKey !== null && keys.includes(activeKey),
-        collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
+        collapsed,
+        keptKeys,
+        lastKey: keptKeys ? [...keptKeys].at(-1) : keys.at(-1),
         sharedWakeAt:
           section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
             ? (members[0]!.snoozedUntil ?? null)
@@ -236,14 +263,14 @@ export function useSidebarOutlines(input: {
     ),
     toggleGroup,
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
-    orderedThreadKeys: threadKeys.filter(
-      (key) => key === routeKey || !outlines.get(key)?.collapsed,
-    ),
+    orderedThreadKeys: threadKeys.filter((key) => !outlineHidesRow(outlines.get(key), key)),
   };
 }
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  /** Each member's task threads, by scoped thread key. */
+  tasksByParent: ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>>;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -310,15 +337,39 @@ export function SidebarThreadGroup(props: {
     if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
   };
   const sharedWake = props.outline.sharedWakeAt;
-  const localLastVisitedAtById = useUiStateStore((state) =>
-    collapsed ? state.threadLastVisitedAtById : null,
-  );
-  const headingStatus = localLastVisitedAtById
-    ? resolveHeadingStatus(members, localLastVisitedAtById)
-    : null;
+  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const headingStatus = resolveHeadingStatus(members, localLastVisitedAtById);
   const status = headingStatus
     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
     : null;
+  const activity = threadGroupActivity(members, (thread) => {
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    return sidebarTaskOutcomes(
+      props.tasksByParent.get(key) ?? EMPTY_SIDEBAR_TASKS,
+      sidebarTaskSeenAt(thread, localLastVisitedAtById[key]),
+    );
+  });
+  const waitingStatus = activity.waitingFor
+    ? resolveThreadStatusPresentation(gt, {
+        status: activity.waitingFor,
+        goal: false,
+        woke: false,
+        unread: false,
+      })
+    : null;
+  // The count takes the heading status's place: what waits on the user is that status.
+  const waitingCount = waitingStatus ? (
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-0.5 text-xs font-normal tabular-nums",
+        waitingStatus.className,
+      )}
+    >
+      <TopStatusIcon icon={waitingStatus.icon} />
+      <span aria-hidden>{activity.waiting}</span>
+      <span className="sr-only">{gt`Waiting on you: ${{ count: activity.waiting }}`}</span>
+    </span>
+  ) : null;
   const pullRequestCount = threadGroupPullRequestCount(members);
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -424,26 +475,37 @@ export function SidebarThreadGroup(props: {
             <span className="sr-only">{gt`Pull requests: ${{ count: pullRequestLabel }}`}</span>
           </span>
         ) : null}
+        {activity.runningSubagents > 0 ? (
+          <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
+            <BotIcon aria-hidden className="size-3 text-icon-muted" />
+            <span aria-hidden>{activity.runningSubagents}</span>
+            <span className="sr-only">
+              {gt`${plural(
+                { count: activity.runningSubagents },
+                { one: part`${n} subagent running`, other: part`${n} subagents running` },
+              )}`}
+            </span>
+          </span>
+        ) : null}
+        <SidebarTaskOutcomeCounts finished={activity.finishedTasks} failed={activity.failedTasks} />
+        {waitingCount ??
+          (status ? (
+            <span className="flex shrink-0 items-center">
+              <TopStatusIcon
+                icon={status.icon}
+                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+              />
+              <span className="sr-only">{status.label}</span>
+            </span>
+          ) : null)}
         <span
           className={cn(
             "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
             menuOpen && "not-any-pointer-coarse:opacity-0",
           )}
         >
-          {status ? (
-            <>
-              <TopStatusIcon
-                icon={status.icon}
-                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
-              />
-              <span className="sr-only">{status.label}</span>
-            </>
-          ) : (
-            <>
-              {members.length}
-              {props.outline.partial ? "+" : null}
-            </>
-          )}
+          {members.length}
+          {props.outline.partial ? "+" : null}
         </span>
       </button>
       <Menu

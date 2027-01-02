@@ -15,7 +15,10 @@ import {
 } from "../components/settings/SettingsScopeContext";
 import { useEnvironments } from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
-import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
+import {
+  SETTINGS_DEVICE_ONLY_PATHS,
+  SETTINGS_MACHINE_ONLY_PATHS,
+} from "../components/settings/SettingsScopeSentence";
 import {
   SettingsLoadingNotice,
   SettingsPageContainer,
@@ -160,6 +163,7 @@ function SettingsContentLayout() {
   const { search, environment } = useSettingsScope();
   const contentScopeKey =
     pathname === "/settings/diagnostics" ||
+    pathname === "/settings/phone-notifications" ||
     pathname === "/settings/providers" ||
     pathname === "/settings/tools"
       ? environment?.environmentId
@@ -200,8 +204,11 @@ function SettingsRouteLayout() {
   const pathname = useRenderedSettingsPathname();
   return (
     <SettingsScopeProvider
-      search={rawSearch}
+      search={
+        SETTINGS_MACHINE_ONLY_PATHS.has(pathname) ? { machine: rawSearch.machine } : rawSearch
+      }
       singleEnvironment={
+        SETTINGS_MACHINE_ONLY_PATHS.has(pathname) ||
         pathname === "/settings/providers" ||
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools"

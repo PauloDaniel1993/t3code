@@ -826,6 +826,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   );
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
+  const { runningSubagents, finishedTasks, failedTasks, waiting } = heading.activity;
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
@@ -952,6 +953,20 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     )}`,
     ...(props.sharedWakeLabelText ? [props.sharedWakeLabelText] : []),
     ...(heading.pullRequestCount > 0 ? [gt`Pull requests: ${{ count: pullRequestLabel }}`] : []),
+    ...(runningSubagents > 0
+      ? [
+          gt`${plural(
+            { count: runningSubagents },
+            {
+              one: part`${{ count: runningSubagents }} subagent running`,
+              other: part`${{ count: runningSubagents }} subagents running`,
+            },
+          )}`,
+        ]
+      : []),
+    ...(failedTasks > 0 ? [gt`Tasks failed: ${{ count: failedTasks }}`] : []),
+    ...(finishedTasks > 0 ? [gt`Tasks finished: ${{ count: finishedTasks }}`] : []),
+    ...(waiting > 0 ? [gt`Waiting on you: ${{ count: waiting }}`] : []),
   ].join(", ");
   return (
     <View
@@ -1003,7 +1018,8 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           >
             {heading.group.name}
           </Text>
-          {heading.dot ? (
+          {/* The waiting count below carries the attention dot. */}
+          {heading.dot && !(heading.dot === "attention" && waiting > 0) ? (
             <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[heading.dot])} />
           ) : null}
           {props.sharedWakeLabelText ? (
@@ -1027,6 +1043,36 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
                 tintColorClassName={mutedTint}
               />
               <Text className={cn("text-xs tabular-nums", mutedText)}>{pullRequestLabel}</Text>
+            </View>
+          ) : null}
+          {runningSubagents > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              <SymbolView name="robot" size={11} tintColorClassName={mutedTint} />
+              <Text className={cn("text-xs tabular-nums", mutedText)}>{runningSubagents}</Text>
+            </View>
+          ) : null}
+          {failedTasks > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              <SymbolView name="xmark" size={10} tintColorClassName="accent-danger-foreground" />
+              <Text className="text-xs tabular-nums text-danger-foreground">{failedTasks}</Text>
+            </View>
+          ) : null}
+          {finishedTasks > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              <SymbolView
+                name="checkmark"
+                size={10}
+                tintColorClassName="accent-adaptive-emerald-600-400"
+              />
+              <Text className="text-xs tabular-nums text-adaptive-emerald-600-400">
+                {finishedTasks}
+              </Text>
+            </View>
+          ) : null}
+          {waiting > 0 ? (
+            <View className="shrink-0 flex-row items-center gap-1">
+              <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME.attention)} />
+              <Text className="text-xs tabular-nums text-warning-foreground">{waiting}</Text>
             </View>
           ) : null}
           <Text className={cn("min-w-3 text-center text-xs tabular-nums", mutedText)}>
@@ -1642,6 +1688,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const status = resolveThreadListRowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const showsWoke = status === "ready" && props.wokeAt !== null;
+  // A settled thread stays settled while one of its tasks asks; its row then reads as a live one.
+  const slimAsks =
+    variant === "slim" &&
+    !snoozedRow &&
+    (status === "input" || status === "approval" || status === "request");
   const liveSyncing = useAtomValue(staleThreadRowEnvironmentIdsAtom, (ids) =>
     ids.has(thread.environmentId),
   );
@@ -2798,7 +2849,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               {!inFolder &&
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
-                <View className={selected && snoozedRow ? undefined : "opacity-40"}>
+                <View className={(selected && snoozedRow) || slimAsks ? undefined : "opacity-40"}>
                   <ProjectFavicon
                     environmentId={thread.environmentId}
                     faviconPath={props.project.faviconPath}
@@ -2816,7 +2867,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             <Text
               className={cn(
                 "text-base",
-                inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
+                inFolder || selected || slimAsks
+                  ? titleColor
+                  : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}
               numberOfLines={1}
@@ -2875,7 +2928,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           <WorkspaceFoldersChip thread={thread} />
-          {inFolder && statusNode ? (
+          {(inFolder || slimAsks) && statusNode ? (
             fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
             ) : (

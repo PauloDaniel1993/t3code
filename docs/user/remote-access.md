@@ -102,3 +102,13 @@ Enable **Settings → Labs → Guest links** and T3 Connect on the online host. 
 Sign in to Connect on the phone and each host. Direct pairing alone doesn't deliver push alerts. Enable **Settings → Sharing & access → Publish agent activity** on each host (shares titles, models and status with the relay) and **Settings → Notifications → Device Notifications** on the phone.
 
 Ordinary alerts are muted in the foreground. Android needs Google Play services. Reopen after a force-stop and check system **Agent alerts**. Enable **Live Activity Updates** on iOS, **Agent Live Updates** on Android 16+ or **Ongoing Agent Activity** on older Android.
+
+### Notifications from your own Firebase project
+
+An Android app you build with your own Firebase project can receive notifications straight from your machines, without Connect. Ask an agent to "notify my phone when done", or get an alert when a thread waits for an answer or approval. A thread you have open alerts you only after you hide T3 Code or stop using it for a few minutes.
+
+1. Open **Settings → Phone notifications**, pick a machine at the top and choose the Firebase service account key file. Repeat for each machine.
+2. On the phone, connect to that machine and turn on **Settings → Notifications → From your machines**.
+3. Choose **Send test** on the machine. Turn off **Questions and approvals** there if you only want the notifications you ask for.
+
+The thread title and the agent's text pass through Google. Removing a phone from the list stops its notifications until it connects again; turn the switch off on the phone to stop them for good.

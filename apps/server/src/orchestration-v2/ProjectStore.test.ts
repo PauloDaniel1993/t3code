@@ -138,12 +138,17 @@ it.layer(
       const byId = ProjectId.make("project-lookup-explicit");
       yield* projects.apply({ sequence: 3, ...created(byId) });
       yield* projects.apply({ sequence: 4, ...created(ProjectId.make("project-lookup-ignored")) });
+      const tracking = ProjectId.make("project-lookup-tracking");
+      yield* projects.apply({
+        sequence: 5,
+        ...created(tracking, { trackedFolders: [{ path: root, name: "app" }] }),
+      });
       const affected = yield* projects.listShells({
         affectedBy: { workspaceRoots: [root], projectIds: [byId] },
       });
       assert.sameMembers(
         affected.map((project) => project.id),
-        [plain, linked, byId],
+        [plain, linked, byId, tracking],
       );
       const memberOnly = yield* projects.listShells({
         affectedBy: { workspaceRoots: [], projectIds: [] },

@@ -16,7 +16,7 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
@@ -177,7 +177,7 @@ import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
-import { threadEnvironment } from "../state/threads";
+import { groupedTaskFamiliesAtom, threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -274,6 +274,7 @@ import {
 } from "./ThreadGroupDialog";
 import {
   outlineGroupId,
+  outlineHidesRow,
   outlineSection,
   SidebarThreadGroup,
   useSidebarOutlines,
@@ -299,11 +300,8 @@ import {
   SidebarRecentSearches,
   SidebarThreadSearchResults,
 } from "./sidebar/SidebarSearchResults";
-import {
-  SortableThreadRow,
-  type SidebarProviderEntry,
-  type SidebarSweepAction,
-} from "./sidebar/SidebarThreadRow";
+import { SortableThreadRow, type SidebarSweepAction } from "./sidebar/SidebarThreadRow";
+import type { SidebarProviderEntry } from "./sidebar/SidebarProviderStack";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -320,6 +318,7 @@ import { EMPTY_SIDEBAR_TASKS } from "./SidebarTaskGroup";
 import { closeSidebarTaskPeek, SidebarTaskPeek } from "./SidebarTaskPeek";
 import { SidebarTaskVisits } from "./SidebarTaskVisits";
 import {
+  canContinueTaskAsThread,
   createSidebarTaskGrouper,
   isSidebarTaskThread,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
@@ -589,6 +588,8 @@ function openOrCallingThreads(
   return shown.length === 0 ? EMPTY_THREADS : shown;
 }
 
+const NO_TASK_FAMILIES_ATOM = Atom.make(null);
+
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
@@ -625,6 +626,7 @@ function useSidebarThreads(input: {
   const sidebarTaskSubthreadsEnabled = useClientSettings(
     (settings) => settings.sidebarTaskSubthreadsEnabled,
   );
+  useAtomMount(sidebarTaskSubthreadsEnabled ? groupedTaskFamiliesAtom : NO_TASK_FAMILIES_ATOM);
   const [taskGrouper] = useState(() => createSidebarTaskGrouper());
   const { topLevel, tasksByParent, nativeThreadsByParent } = taskGrouper({
     threads,
@@ -1167,6 +1169,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     requestThreadGroupUnpinConfirmation,
     requestThreadsUnpinConfirmation,
     turnThreadIntoProject,
+    continueTaskAsThread,
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
@@ -2728,8 +2731,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             key,
             section,
             group,
-            // A collapsed group keeps the open thread's row, so the user can see where they are.
-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
+            ...(outlineHidesRow(outline, key) ? { hidden: true } : {}),
           },
         ];
       });
@@ -3675,6 +3677,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                canContinueAsThread: canContinueTaskAsThread(thread),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -3746,6 +3749,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "unpin":
             attemptUnpin(threadRef);
+            return;
+          case "continue-as-thread":
+            if (isMobile) setOpenMobile(false);
+            await continueTaskAsThread(threadRef);
             return;
           case "turn-into-project": {
             const result = await turnThreadIntoProject(threadRef);
@@ -4334,9 +4341,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             nativeThreadsByParent.get(threadKey) ?? EMPTY_SIDEBAR_TASKS
                           }
                           variant={rowVariant}
-                          lastInGroup={
-                            outline?.collapsed === true || outline?.members.at(-1) === thread
-                          }
+                          lastInGroup={outline?.lastKey === threadKey}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
                             dragState?.activeKey === threadKey && !rowsAtRest
@@ -4345,6 +4350,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
+                          inCollapsedGroup={outline?.collapsed === true}
                           layout={rowLayout}
                           section={section}
                           navigationParent={outline?.id ?? folderRow ?? `shelf:${section}`}
@@ -4461,6 +4467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
+                            tasksByParent={tasksByParent}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
                             canPin={

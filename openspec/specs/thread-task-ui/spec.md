@@ -23,12 +23,37 @@ SHALL be unchanged by owning tasks.
 - **WHEN** the sidebar renders the thread list
 - **THEN** a task thread appears only inside its parent's group and not as a top-level row
 
+#### Scenario: Task of a side chat
+
+- **WHEN** a side chat starts a task
+- **THEN** the task row renders under the thread the side chat belongs to, since a side chat has no
+  sidebar row of its own
+
+#### Scenario: Task in another project under a project filter
+
+- **WHEN** the sidebar is filtered to a project and a listed thread owns a task that runs in another
+  project
+- **THEN** the task stays in that thread's group, and a task whose thread the filter hides is not
+  listed
+
 #### Scenario: Task row anatomy
 
 - **WHEN** a task row renders
 - **THEN** it shows a status icon, the task title, and an elapsed-time label, where the icon is a
   blue spinner while running, a green check when finished, and carries a return marker when the task
   returned results to the parent
+
+#### Scenario: Task row shows its providers
+
+- **WHEN** a task row renders
+- **THEN** it shows the same provider icon stack as a thread row beside the elapsed-time label: the
+  providers the task ran on, with the current one last and in front
+
+#### Scenario: Task waiting on the user
+
+- **WHEN** a task waits on the user for an approval or an answer
+- **THEN** its row shows the icon the parent row shows for that request in place of the run state,
+  lists above the other task rows, and stays in view while the list scrolls
 
 #### Scenario: Task rows stay in the group
 
@@ -44,14 +69,20 @@ SHALL be unchanged by owning tasks.
 #### Scenario: Collapsing a group
 
 - **WHEN** the user clicks the disclosure chevron
-- **THEN** the task rows hide, the count chip remains, and the collapse state persists per parent
-  thread across reloads
+- **THEN** the task rows hide except the open task and tasks that wait on the user, the count chip
+  remains, and the collapse state persists per parent thread across reloads
 
 #### Scenario: Default expansion
 
 - **WHEN** a parent's group has no persisted collapse state
 - **THEN** it renders expanded while any task is running or has undelivered results, and collapsed
   otherwise
+
+#### Scenario: Parent kept under a collapsed thread group
+
+- **WHEN** a collapsed thread group keeps a parent's row and the parent's group has no persisted
+  collapse state
+- **THEN** it renders collapsed, showing only the open task and tasks that wait on the user
 
 ### Requirement: Mark parents with unread task results
 
@@ -78,6 +109,38 @@ and done indicators.
 
 - **WHEN** a task's result delivery was skipped
 - **THEN** the parent row does not show the unread-results dot for that task
+
+### Requirement: Count finished and failed tasks on the parent row and the group heading
+
+The sidebar SHALL count, beside a parent row's task count, the tasks that finished and the tasks
+that failed since the user last visited the parent, each with its own mark. These counts SHALL take
+the place of the blue unread-results dot, which remains for results they leave out. A thread group's
+heading SHALL show the sum of both counts over its threads, on web and on both mobile clients.
+
+#### Scenario: Task finishes while the user is elsewhere
+
+- **WHEN** a task finishes after the user last visited its parent
+- **THEN** the parent row and its group's heading count it as finished
+
+#### Scenario: Task fails while the user is elsewhere
+
+- **WHEN** a task fails after the user last visited its parent
+- **THEN** the parent row and its group's heading count it as failed
+
+#### Scenario: Collapsing the group
+
+- **WHEN** the user collapses or expands a thread group
+- **THEN** its heading keeps the same counts, status and number of threads
+
+#### Scenario: Visiting the parent clears the counts
+
+- **WHEN** the user opens the parent thread
+- **THEN** the tasks that ended before the visit leave both counts
+
+#### Scenario: Task that still asks
+
+- **WHEN** a finished task still waits on the user
+- **THEN** it shows its request and is left out of the counts
 
 ### Requirement: Offer manual task creation from the sidebar and the active thread
 
@@ -227,6 +290,23 @@ thread without navigating away from the current thread.
 
 - **WHEN** the task has already finished and the user activates the return-again action
 - **THEN** a fresh delivery is requested for the current result and the parent is woken again
+
+### Requirement: Continue a finished task as a thread
+
+The task menu SHALL offer `Continue as thread`, enabled once the task's latest run completed. It
+SHALL fork the task's latest response into a listed thread and open it, leaving the task under its
+parent. With thread groups enabled, the new thread SHALL join the group of the thread the task is
+listed under, and an ungrouped one SHALL join a new group with it.
+
+#### Scenario: Continuing a finished task
+
+- **WHEN** the user chooses `Continue as thread` on a finished task whose parent is in a group
+- **THEN** a new thread opens in that group and the task row stays under its parent
+
+#### Scenario: Task not finished
+
+- **WHEN** the task's latest run has not completed
+- **THEN** `Continue as thread` is disabled
 
 ### Requirement: Render task lifecycle rows in the parent timeline
 

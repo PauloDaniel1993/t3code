@@ -3,6 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { withAsyncCleanup } from "../lib/withAsyncCleanup";
 import {
   formatSidebarTaskStatus,
+  sidebarTaskRequest,
   resolveSidebarTaskState,
   sidebarTaskWasReturned,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
@@ -373,7 +374,7 @@ function TaskPeek({
       className="fixed z-50 w-[22rem] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
     >
       <div className="flex items-center gap-2">
-        <SidebarTaskMark state={state} />
+        <SidebarTaskMark state={state} request={sidebarTaskRequest(shell)} />
         <span className="flex-1 text-sm">
           {formatSidebarTaskStatus(shell, task, now, resolveMessage)}
         </span>

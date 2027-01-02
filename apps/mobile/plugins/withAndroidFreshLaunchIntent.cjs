@@ -17,6 +17,15 @@ const LAUNCH_INTENT_METHOD = `
     outState.putBoolean("com.t3tools.t3code.STATE_LAUNCH_INTENT_CONSUMED", consumed)
   }
 
+  // Expo drops new intents until it has loaded the app, which loses a notification tap that
+  // recreates this activity. Keep it as the launch intent, which JS reads when it starts.
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (findViewById<android.view.ViewGroup>(android.R.id.content).childCount > 0) return
+    launchIntentConsumed = false
+    setIntent(intent)
+  }
+
   private fun dropReplayedLaunchIntent(savedInstanceState: Bundle?) {
     val currentIntent = intent ?: return
     val launchedFromHistory =

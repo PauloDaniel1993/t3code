@@ -1,4 +1,5 @@
 import { todoActivity } from "@t3tools/client-runtime/project-todos";
+import { createGroupedTaskFamiliesAtom } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -115,6 +116,10 @@ export function useTodoActivities(todos: ReadonlyArray<Todo>) {
   );
   return useAtomValue(todoActivitiesAtom(JSON.stringify(doing)));
 }
+export const groupedTaskFamiliesAtom = createGroupedTaskFamiliesAtom({
+  ...environmentThreadShells,
+  threadFamilies,
+});
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

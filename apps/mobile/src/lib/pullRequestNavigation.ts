@@ -9,7 +9,12 @@ import type { IssueRef } from "@t3tools/contracts/issue";
 export function nativePullRequestDestination(
   url: string,
   context: { environmentId: string; projectId: string } | null,
-  projects: ReadonlyArray<Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">>,
+  projects: ReadonlyArray<
+    Pick<
+      EnvironmentProject,
+      "id" | "environmentId" | "repositoryIdentity" | "trackedRepositories" | "folders"
+    >
+  >,
   configLoaded: (environmentId: EnvironmentId) => boolean,
 ) {
   if (!context) return null;

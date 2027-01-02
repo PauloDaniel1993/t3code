@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -25,7 +25,11 @@ import { presentThreadShell } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
-import { filterVisibleThreadListThreads } from "./threadList.ts";
+import {
+  createGroupedTaskFamiliesAtom,
+  createGroupedTaskOutcomesAtom,
+} from "./sidebarTaskSubthreads.ts";
+import { buildThreadListItems, filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
 import {
   childThreadInputsTitle,
@@ -329,6 +333,78 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it("loads and counts ended tasks for a group heading, which navigation lists leave out", async () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const at = (hour: number) => DateTime.makeUnsafe(`2026-06-01T${hour}:00:00.000Z`);
+    const root = {
+      ...v2ThreadShell,
+      group: { id: "launch", name: "Launch week" },
+      lastVisitedAt: at(12),
+      status: "completed" as const,
+      latestRunId: RunId.make("root-run"),
+      latestRunCompletedAt: at(14),
+    };
+    const task = (id: string, status: "completed" | "failed", hour: number) => ({
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      creationSource: "mcp" as const,
+      status,
+      latestRunId: RunId.make(id),
+      latestRunCompletedAt: at(hour),
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+    });
+    const tasks = [task("seen", "completed", 11), task("done", "completed", 13)];
+    const loaded = new Set<string>();
+    const mountAtom = Atom.family((threadId: ThreadId) =>
+      Atom.make((get) => {
+        loaded.add(threadId);
+        get.addFinalizer(() => loaded.delete(threadId));
+        return null;
+      }).pipe(Atom.setIdleTTL(0)),
+    );
+    const groupedTaskFamiliesAtom = createGroupedTaskFamiliesAtom({
+      ...threads,
+      threadFamilies: { mountAtom: (_environmentId, threadId) => mountAtom(threadId) },
+    });
+    const outcomes = createGroupedTaskOutcomesAtom({ ...threads, groupedTaskFamiliesAtom });
+    const dispose = registry.mount(outcomes);
+    const heading = () => {
+      const { finishedTasks, failedTasks } = buildThreadListItems({
+        threads: registry.get(threads.navigationThreadShellsAtom),
+        taskOutcomes: registry.get(outcomes),
+        environmentId: null,
+        searchQuery: "",
+        now: "2026-06-01T15:00:00.000Z",
+      }).groupHeadings![0]!.heading.activity;
+      return { finishedTasks, failedTasks };
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, ...tasks, task("failed", "failed", 14)],
+    });
+    expect(heading()).toEqual({ finishedTasks: 1, failedTasks: 1 });
+    expect([...loaded]).toEqual([root.id]);
+    const before = registry.get(outcomes);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, ...tasks, { ...task("failed", "failed", 14), title: "Renamed" }],
+    });
+    expect(registry.get(outcomes)).toBe(before);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [{ ...root, lastVisitedAt: at(15) }, ...tasks, task("failed", "failed", 14)],
+    });
+    expect(heading()).toEqual({ finishedTasks: 0, failedTasks: 0 });
+    // The registry releases what nothing reads on its next task.
+    await vi.waitFor(() => expect([...loaded]).toEqual([]));
+    dispose();
+    registry.dispose();
+  });
+
   it("flags a live subagent question once its coordinator stops without answering", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const root = {
@@ -371,6 +447,14 @@ describe("v2 thread shell lists", () => {
     expect(requestWith({ status: "completed", latestRunRequestedAt: before })).toBeNull();
     expect(requestWith({ status: "queued", latestRunRequestedAt: v2Now })).toBeNull();
     expect(requestWith({ status: "completed", latestRunRequestedAt: v2Now })).toBe("user_input");
+    // A coordinator that was still running got the question inside that run.
+    expect(
+      requestWith({
+        status: "completed",
+        latestRunRequestedAt: before,
+        latestRunCompletedAt: v2Now,
+      }),
+    ).toBe("user_input");
     expect(
       requestWith({
         status: "interrupted",

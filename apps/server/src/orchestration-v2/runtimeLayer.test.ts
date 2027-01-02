@@ -3863,18 +3863,48 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           },
         ],
       });
-      // Nor does a fork of it join that stale group.
-      const subagentForkId = ThreadId.make("lifecycle-sleeper-subagent-fork");
+      // A fork of it is a thread of its own: it joins the group its parent is in now.
+      const forkSubagent = (id: string) =>
+        orchestrator
+          .dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(id),
+            sourceThreadId: subagentId,
+            targetThreadId: ThreadId.make(id),
+            sourcePoint: { type: "run", runId: subagentRunId },
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.andThen(orchestrator.getThreadProjection(ThreadId.make(id))));
+      const subagentFork = yield* forkSubagent("lifecycle-sleeper-subagent-fork");
+      assert.deepEqual(subagentFork.thread.group, sleepers);
+      // The fork is awake; it leaves again so the group below is still asleep as a whole.
       yield* orchestrator.dispatch({
-        type: "thread.fork",
-        commandId: CommandId.make("lifecycle-sleeper-subagent-fork"),
-        sourceThreadId: subagentId,
-        targetThreadId: subagentForkId,
-        sourcePoint: { type: "run", runId: subagentRunId },
-        createdBy: "user",
-        creationSource: "web",
+        type: "thread.group.set",
+        commandId: CommandId.make("lifecycle-sleeper-subagent-fork-ungroup"),
+        threadId: subagentFork.thread.id,
+        group: null,
       });
-      assert.isNull((yield* orchestrator.getThreadProjection(subagentForkId)).thread.group ?? null);
+      // An ungrouped parent joins a new group with the fork, named after the parent.
+      yield* orchestrator.dispatch({
+        type: "thread.group.set",
+        commandId: CommandId.make("lifecycle-sleeper-parent-ungroup"),
+        threadId: sleeperParent.id,
+        group: null,
+      });
+      const madeGroup = (yield* forkSubagent("lifecycle-sleeper-subagent-fork-2")).thread.group;
+      assert.equal(madeGroup?.name, sleeperParent.title);
+      assert.notEqual(madeGroup?.id, sleepers.id);
+      assert.deepEqual(
+        (yield* orchestrator.getThreadProjection(sleeperParent.id)).thread.group,
+        madeGroup,
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.group.set",
+        commandId: CommandId.make("lifecycle-sleeper-parent-regroup"),
+        threadId: sleeperParent.id,
+        group: sleepers,
+      });
       const joinerId = ThreadId.make("lifecycle-joiner");
       yield* orchestrator.dispatch({
         ...create,

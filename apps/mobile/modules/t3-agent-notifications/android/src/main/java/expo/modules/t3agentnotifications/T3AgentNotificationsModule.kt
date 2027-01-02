@@ -26,6 +26,16 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { AgentNotifications.clear(it) }
     }
 
+    Function("configureDirect") {
+        enabled: Boolean,
+        scheme: String,
+        environmentIds: List<String>
+      ->
+      appContext.reactContext?.let {
+        DirectNotifications.configure(it, enabled, scheme, environmentIds)
+      }
+    }
+
     Function("showShowcaseActivity") { scheme: String, data: Map<String, String> ->
       appContext.reactContext?.let { AgentNotifications.showcase(it, scheme, data) }
     }

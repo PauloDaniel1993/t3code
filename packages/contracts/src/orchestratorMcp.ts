@@ -1115,7 +1115,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   workspaceStrategy: Schema.optional(
     OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
       description:
-        "Launch strategy for an unbound task only (bindToCurrentThread:false). Omitted defaults to a fresh worktree from the project's resolved base branch. Bound tasks follow their thread's workspace and reject this field.",
+        "Unbound tasks only. Default, also on unbinding: fresh worktree from the project's base branch. Other updates keep it.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

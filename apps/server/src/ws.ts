@@ -366,6 +366,7 @@ import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as PhoneNotifications from "./notifications/PhoneNotifications.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
@@ -1579,7 +1580,9 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
             .filter((entry) => entry.repositoryIdentityResolved)
             .map((entry) => entry.project.workspaceRoot),
           enrichedProjectIds: enriched
-            .filter((entry) => entry.project.workspaceFile)
+            .filter(
+              ({ project }) => project.workspaceFile || project.trackedRepositories !== undefined,
+            )
             .map((entry) => entry.project.id),
         })),
       ),
@@ -2048,11 +2051,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           const enrichedProjectIds = shells
             .filter(
               (project) =>
-                project.workspaceFile &&
-                (projectIds.has(project.id) ||
-                  project.folders?.some(
-                    (folder) => folder.path !== undefined && folderPaths.has(folder.path),
-                  )),
+                project.trackedFolders?.some((folder) => folderPaths.has(folder.path)) ||
+                (project.workspaceFile &&
+                  (projectIds.has(project.id) ||
+                    project.folders?.some(
+                      (folder) => folder.path !== undefined && folderPaths.has(folder.path),
+                    ))),
             )
             .map((project) => project.id);
           const enrichedIds = new Set(enrichedProjectIds);
@@ -3708,6 +3712,7 @@ const layerWsRpc = (
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
+        const phoneNotifications = yield* PhoneNotifications.PhoneNotifications;
         const textGenerators = yield* TextGenerators.TextGenerators;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -4629,6 +4634,13 @@ const layerWsRpc = (
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
+          [WS_METHODS.phoneNotificationsGetStatus]: () => phoneNotifications.status,
+          [WS_METHODS.phoneNotificationsConfigure]: (input) => phoneNotifications.configure(input),
+          [WS_METHODS.phoneNotificationsRegisterDevice]: (input) =>
+            phoneNotifications.registerDevice(input, currentSessionId),
+          [WS_METHODS.phoneNotificationsRemoveDevice]: (input) =>
+            phoneNotifications.removeDevice(input.deviceId),
+          [WS_METHODS.phoneNotificationsSendTest]: () => phoneNotifications.sendTest,
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),

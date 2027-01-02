@@ -1,3 +1,7 @@
+import {
+  createGroupedTaskFamiliesAtom,
+  createGroupedTaskOutcomesAtom,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount } from "@effect/atom-react";
 import {
@@ -148,6 +152,13 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
 export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+export const groupedTaskOutcomesAtom = createGroupedTaskOutcomesAtom({
+  ...steadyNavigationShells,
+  groupedTaskFamiliesAtom: createGroupedTaskFamiliesAtom({
+    ...steadyNavigationShells,
+    threadFamilies,
+  }),
+});
 /** Search lists read the live rows, so a match that arrives while searching shows. */
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({

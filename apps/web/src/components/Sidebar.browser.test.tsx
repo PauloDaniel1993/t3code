@@ -1826,7 +1826,8 @@ describe("sidebar thread group collapse", () => {
     vi.mocked(useProjects).mockReturnValue([proj]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
       thread("active-1", false),
-      thread("active-2", false),
+      // One of its two running tasks asks for approval.
+      { ...thread("active-2", false), pendingSubagentRequest: "approval", runningSubagentCount: 2 },
       thread("snoozed-1", true),
       thread("snoozed-2", true),
     ]);
@@ -1872,6 +1873,17 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
     await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
     await userEvent.keyboard("{Escape}");
+
+    // The heading counts what its threads run and what waits on the user, and a collapsed group
+    // keeps the thread that waits.
+    expect(heading("active").textContent).toContain("2 subagents running");
+    expect(heading("active").textContent).toContain("Waiting on you: 1");
+    const openText = heading("active").textContent;
+    await userEvent.click(heading("active"));
+    await expect.element(heading("active")).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText("active-2", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("active-1", { exact: true })).not.toBeInTheDocument();
+    expect(heading("active").textContent).toBe(openText);
   });
 });
 

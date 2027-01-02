@@ -370,6 +370,14 @@ import {
   TerminalWriteInput,
 } from "./terminal.ts";
 import {
+  PhoneNotificationConfigureInput,
+  PhoneNotificationError,
+  PhoneNotificationRegisterInput,
+  PhoneNotificationRemoveInput,
+  PhoneNotificationSendResult,
+  PhoneNotificationStatus,
+} from "./phoneNotifications.ts";
+import {
   DiscoveredLocalServerList,
   ConfiguredLocalServerUrls,
   HtmlPreviewTheme,
@@ -732,6 +740,11 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
+  phoneNotificationsGetStatus: "phoneNotifications.getStatus",
+  phoneNotificationsConfigure: "phoneNotifications.configure",
+  phoneNotificationsRegisterDevice: "phoneNotifications.registerDevice",
+  phoneNotificationsRemoveDevice: "phoneNotifications.removeDevice",
+  phoneNotificationsSendTest: "phoneNotifications.sendTest",
   serverSetTelemetryTier: "server.setTelemetryTier",
   serverReportClientError: "server.reportClientError",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
@@ -1373,6 +1386,44 @@ const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint
   payload: OtlpEndpointCheckInput,
   success: OtlpEndpointCheckResult,
   error: EnvironmentAuthorizationError,
+});
+
+const PhoneNotificationRpcError = Schema.Union([
+  PhoneNotificationError,
+  EnvironmentAuthorizationError,
+]);
+
+const WsPhoneNotificationsGetStatusRpc = Rpc.make(WS_METHODS.phoneNotificationsGetStatus, {
+  payload: Schema.Struct({}),
+  success: PhoneNotificationStatus,
+  error: PhoneNotificationRpcError,
+});
+
+const WsPhoneNotificationsConfigureRpc = Rpc.make(WS_METHODS.phoneNotificationsConfigure, {
+  payload: PhoneNotificationConfigureInput,
+  success: PhoneNotificationStatus,
+  error: PhoneNotificationRpcError,
+});
+
+const WsPhoneNotificationsRegisterDeviceRpc = Rpc.make(
+  WS_METHODS.phoneNotificationsRegisterDevice,
+  {
+    payload: PhoneNotificationRegisterInput,
+    success: PhoneNotificationStatus,
+    error: PhoneNotificationRpcError,
+  },
+);
+
+const WsPhoneNotificationsRemoveDeviceRpc = Rpc.make(WS_METHODS.phoneNotificationsRemoveDevice, {
+  payload: PhoneNotificationRemoveInput,
+  success: PhoneNotificationStatus,
+  error: PhoneNotificationRpcError,
+});
+
+const WsPhoneNotificationsSendTestRpc = Rpc.make(WS_METHODS.phoneNotificationsSendTest, {
+  payload: Schema.Struct({}),
+  success: PhoneNotificationSendResult,
+  error: PhoneNotificationRpcError,
 });
 
 const WsServerSetTelemetryTierRpc = Rpc.make(WS_METHODS.serverSetTelemetryTier, {
@@ -2997,6 +3048,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
+  WsPhoneNotificationsGetStatusRpc,
+  WsPhoneNotificationsConfigureRpc,
+  WsPhoneNotificationsRegisterDeviceRpc,
+  WsPhoneNotificationsRemoveDeviceRpc,
+  WsPhoneNotificationsSendTestRpc,
   WsServerSetTelemetryTierRpc,
   WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,

@@ -68,7 +68,10 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
-import { isSidebarTaskThread } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
+import {
+  canContinueTaskAsThread,
+  isSidebarTaskThread,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { threadPrimaryPath, type WorkspaceProject } from "@t3tools/shared/workspaceFolders";
 
 function failureToast(title: string, error: unknown, m: M) {
@@ -136,6 +139,7 @@ export function useThreadActionMenu(input: {
     deleteThread,
     markThreadUnread,
     turnThreadIntoProject,
+    continueTaskAsThread,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
@@ -217,6 +221,7 @@ export function useThreadActionMenu(input: {
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+        canContinueAsThread: canContinueTaskAsThread(thread),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
       m,
@@ -371,6 +376,9 @@ export function useThreadActionMenu(input: {
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);
+          return;
+        case "continue-as-thread":
+          await continueTaskAsThread(threadRef);
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);

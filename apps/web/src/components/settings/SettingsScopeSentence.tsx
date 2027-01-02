@@ -75,6 +75,11 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/open-source-licenses",
 ]);
 
+/** Pages whose settings belong to a machine, so a picked project does not apply. */
+export const SETTINGS_MACHINE_ONLY_PATHS: ReadonlySet<string> = new Set([
+  "/settings/phone-notifications",
+]);
+
 interface SettingsScopeMenuProps {
   readonly value: SettingsScopeSearch;
   readonly groups: readonly SidebarProjectSnapshot[];
@@ -96,6 +101,16 @@ export function SettingsScopeSentence() {
     environments,
     onChange: scope.selectScope,
   };
+  if (SETTINGS_MACHINE_ONLY_PATHS.has(pathname)) {
+    return (
+      <p className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
+        <T context="settings scope sentence; the variable is a menu of machines">
+          <span className="shrink-0">Applying settings on</span>
+          <Var>{<EnvironmentScopeMenu {...props} />}</Var>
+        </T>
+      </p>
+    );
+  }
   const group = scope.groups.find((candidate) => candidate.projectKey === scope.search.project);
   const hasCheckouts = group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
   const project = <ProjectScopeMenu {...props} />;

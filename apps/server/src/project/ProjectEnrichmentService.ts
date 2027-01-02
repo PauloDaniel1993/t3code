@@ -21,6 +21,7 @@ import * as WorkspaceFolderResolver from "./WorkspaceFolderResolver.ts";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
+  type ProjectTrackedFolder,
   type ProjectWorkspaceFolder,
   type WorkspaceFileStatus,
   WorkspaceFileStatus as WorkspaceFileStatusSchema,
@@ -471,13 +472,22 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
   });
 
   // A folder's own repository identity, cached by folder path like a root's.
-  const availableRepositoryIdentity = Effect.fn(
-    "ProjectEnrichmentService.availableRepositoryIdentity",
-  )(function* (path: string, request = true) {
+  const availableRepositoryIdentity = Effect.fnUntraced(function* (path: string, request = true) {
     const cached = yield* Cache.getSuccess(repositoryIdentityCache, path);
     if (isSuccessfullyResolved(cached)) return availableValue(cached);
     if (request) yield* requestLane(repositoryIdentityLane, path, "repositoryIdentity");
     return lastRepositoryIdentities.get(path);
+  });
+
+  const availableTrackedRepositories = Effect.fnUntraced(function* (
+    folders: ReadonlyArray<ProjectTrackedFolder>,
+    request: boolean,
+  ) {
+    const identities = yield* Effect.forEach(folders, ({ path }) =>
+      availableRepositoryIdentity(path, request),
+    );
+    const repositories = identities.filter((identity) => identity != null);
+    return repositories.length === 0 && identities.includes(undefined) ? undefined : repositories;
   });
 
   const getAvailableFolders: ProjectEnrichmentService["Service"]["getAvailableFolders"] = Effect.fn(
@@ -561,6 +571,9 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     const workspaceFileStatus = shell.workspaceFile
       ? yield* getWorkspaceFileStatus(shell.id)
       : undefined;
+    const trackedRepositories = shell.trackedFolders?.length
+      ? yield* availableTrackedRepositories(shell.trackedFolders, options?.request !== false)
+      : undefined;
     return {
       project: {
         ...shell,
@@ -569,6 +582,7 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
           ? { folders: yield* getAvailableFolders(shell.folders, options) }
           : {}),
         ...(workspaceFileStatus === undefined ? {} : { workspaceFileStatus }),
+        ...(trackedRepositories === undefined ? {} : { trackedRepositories }),
       },
       repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
     };

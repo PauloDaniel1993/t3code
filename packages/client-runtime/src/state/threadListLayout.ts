@@ -9,6 +9,7 @@ import {
   threadGroupCollapsed,
   threadGroups,
   threadGroupPullRequestCount,
+  threadGroupActivity,
   pinnedThreadsByGroup,
   threadGroupPinTargets,
 } from "./threadGroups.ts";
@@ -27,6 +28,8 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
+import type { SidebarTaskOutcomes } from "./sidebarTaskSubthreads.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
 import { threadLimitRecoveryOwnsSnooze } from "./threadExecution.ts";
@@ -66,6 +69,7 @@ import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
   resolveThreadListStatus,
+  threadWaitsOnUser,
   type ThreadListRowStatusInput,
   type ThreadListStatus,
 } from "./threadStatus.ts";
@@ -605,6 +609,7 @@ export interface ThreadListGroupHeading {
   /** Only while collapsed: the most urgent state among the group's threads. */
   readonly dot: ProjectFolderDot | null;
   readonly pullRequestCount: number;
+  readonly activity: ReturnType<typeof threadGroupActivity>;
   /** Every thread under a Snoozed heading wakes at this time. */
   readonly sharedWakeAt: string | null;
   /** The machines of the threads under the heading, sorted. */
@@ -724,6 +729,11 @@ export function threadGroupHeadingsEqual(a: ThreadListGroupHeading, b: ThreadLis
     a.active === b.active &&
     a.dot === b.dot &&
     a.pullRequestCount === b.pullRequestCount &&
+    a.activity.runningSubagents === b.activity.runningSubagents &&
+    a.activity.finishedTasks === b.activity.finishedTasks &&
+    a.activity.failedTasks === b.activity.failedTasks &&
+    a.activity.waiting === b.activity.waiting &&
+    a.activity.waitingFor === b.activity.waitingFor &&
     a.sharedWakeAt === b.sharedWakeAt &&
     a.environmentIds.join("\n") === b.environmentIds.join("\n") &&
     a.threadKeys.join("\n") === b.threadKeys.join("\n")
@@ -732,8 +742,8 @@ export function threadGroupHeadingsEqual(a: ThreadListGroupHeading, b: ThreadLis
 
 /**
  * Headings for the groups in one section's rows, and the rows left once collapsed groups hide
- * theirs. A collapsed group still lists the selected thread. `loaded` is every loaded thread of
- * the shelf when `threads` shows part of it.
+ * theirs. A collapsed group still lists the selected thread and the threads that wait on the
+ * user. `loaded` is every loaded thread of the shelf when `threads` shows part of it.
  */
 function layoutThreadGroupSection(input: {
   readonly groupIcons: ReturnType<typeof threadGroupIcons>;
@@ -744,6 +754,7 @@ function layoutThreadGroupSection(input: {
   readonly startIndex: number;
   readonly toggledGroupKeys: ReadonlySet<string> | undefined;
   readonly selectedThreadKey: string | null;
+  readonly taskOutcomes: ReadonlyMap<string, SidebarTaskOutcomes> | undefined;
 }) {
   const { threads, section } = input;
   const groups = threadGroups(threads);
@@ -756,8 +767,10 @@ function layoutThreadGroupSection(input: {
   const outlines = threadGroupRows(threads);
   const shown: EnvironmentThreadShell[] = [];
   const collapsedIds = new Set<string>();
+  const kept = (thread: EnvironmentThreadShell) =>
+    `${thread.environmentId}:${thread.id}` === input.selectedThreadKey ||
+    threadWaitsOnUser(thread) !== null;
   for (const thread of threads) {
-    const key = `${thread.environmentId}:${thread.id}`;
     const group = thread.group;
     if (!group) {
       shown.push(thread);
@@ -772,7 +785,7 @@ function layoutThreadGroupSection(input: {
       const selected = members.find(
         (member) => `${member.environmentId}:${member.id}` === input.selectedThreadKey,
       );
-      const last = collapsed ? selected : members.at(-1);
+      const last = collapsed ? members.findLast(kept) : members.at(-1);
       if (last) ends.add(last);
       if (selected) activeIds.add(group.id);
       const icon = input.groupIcons.get(group.id);
@@ -786,8 +799,13 @@ function layoutThreadGroupSection(input: {
           partial: (loadedGroups?.get(group.id)?.length ?? 0) > members.length,
           collapsed,
           active: selected !== undefined,
-          dot: collapsed ? resolveProjectFolderDot(members) : null,
+          dot: resolveProjectFolderDot(members),
           pullRequestCount: threadGroupPullRequestCount(members),
+          activity: threadGroupActivity(members, (thread) =>
+            input.taskOutcomes?.get(
+              scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+            ),
+          ),
           sharedWakeAt:
             section === "snoozed" && members.every((member) => member.snoozedUntil === wake)
               ? wake
@@ -797,7 +815,7 @@ function layoutThreadGroupSection(input: {
         },
       });
     }
-    if (!collapsedIds.has(group.id) || key === input.selectedThreadKey) shown.push(thread);
+    if (!collapsedIds.has(group.id) || kept(thread)) shown.push(thread);
   }
   return { threads: shown, outlines, headings, ends, activeIds };
 }
@@ -1304,6 +1322,8 @@ export function buildThreadListItems(input: {
   readonly unloadedSettledCount?: number;
   /** Groups toggled away from how their section starts (see threadGroupCollapseKey). */
   readonly toggledGroupKeys?: ReadonlySet<string>;
+  /** From createGroupedTaskOutcomesAtom: `threads` leaves the tasks out. */
+  readonly taskOutcomes?: ReadonlyMap<string, SidebarTaskOutcomes>;
 }): ThreadListLayout {
   const now = input.now;
   const pending =
@@ -1441,6 +1461,7 @@ export function buildThreadListItems(input: {
             startIndex: items.length,
             toggledGroupKeys: input.toggledGroupKeys,
             selectedThreadKey,
+            taskOutcomes: input.taskOutcomes,
           });
     groupHeadings.push(...grouped.headings);
     for (const thread of grouped.threads) {

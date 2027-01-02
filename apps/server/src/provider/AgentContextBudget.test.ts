@@ -19,6 +19,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -29,6 +30,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as ProjectTodos from "../todos/ProjectTodos.ts";
+import * as FirebaseSender from "../notifications/FirebaseSender.ts";
+import * as PhoneNotifications from "../notifications/PhoneNotifications.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
@@ -214,6 +217,10 @@ const layerIdentityAndStores = Layer.mergeAll(
   DocumentText.layer,
   EnvironmentThemeService.layer,
   HomeWidgets.layer,
+  PhoneNotifications.layer.pipe(
+    Layer.provide(Layer.mergeAll(FirebaseSender.layer, SessionStore.layer)),
+    Layer.provide(ServerEnvironment.layerIdentity),
+  ),
   HostResources.layer,
   ProjectStore.layer,
   ProjectionStoreV2.layer,

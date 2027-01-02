@@ -138,6 +138,24 @@ describe("collectServerUpdateTargets", () => {
       ["refused", "old launcher"],
     ]);
   });
+
+  it("reports a connected server that is behind and only updates on its own machine", () => {
+    const needsManualUpdate = (server: UpdateEverythingMachine) =>
+      collectServerUpdateTargets([server], "0.0.50").skipped.some((entry) => entry.manual);
+
+    expect(needsManualUpdate(machine("manual", "0.0.40", undefined))).toBe(true);
+    expect(
+      needsManualUpdate(withoutDesktopControl(machine("wsl", "0.0.40", "desktop-managed"))),
+    ).toBe(true);
+    expect(needsManualUpdate(machine("current", "0.0.50", undefined))).toBe(false);
+    expect(needsManualUpdate(machine("service", "0.0.40", "boot-service"))).toBe(false);
+    expect(needsManualUpdate(machine("offline", "0.0.40", undefined, { connected: false }))).toBe(
+      false,
+    );
+    expect(
+      needsManualUpdate(machine("no-scope", "0.0.40", undefined, { canMaintain: false })),
+    ).toBe(false);
+  });
 });
 
 describe("collectChannelSwitchTargets", () => {
