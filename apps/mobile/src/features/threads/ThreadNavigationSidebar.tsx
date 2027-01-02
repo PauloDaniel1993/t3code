@@ -48,6 +48,7 @@ import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import {
+  groupedTaskOutcomesAtom,
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
@@ -193,6 +194,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
     tabActive,
   );
+  const taskOutcomes = useAtomValueWhileVisible(groupedTaskOutcomesAtom, tabActive);
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const environmentLabelsById = useSavedEnvironmentLabels();
@@ -398,6 +400,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     olderSettledFailed,
   } = useThreadList({
     threads: launchingThreads,
+    taskOutcomes,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
     projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,

@@ -338,7 +338,7 @@ export function SidebarThreadGroup(props: {
   };
   const sharedWake = props.outline.sharedWakeAt;
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const headingStatus = collapsed ? resolveHeadingStatus(members, localLastVisitedAtById) : null;
+  const headingStatus = resolveHeadingStatus(members, localLastVisitedAtById);
   const status = headingStatus
     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
     : null;
@@ -357,7 +357,7 @@ export function SidebarThreadGroup(props: {
         unread: false,
       })
     : null;
-  // Collapsed, the count takes the heading status's place: what waits on the user is that status.
+  // The count takes the heading status's place: what waits on the user is that status.
   const waitingCount = waitingStatus ? (
     <span
       className={cn(
@@ -488,29 +488,24 @@ export function SidebarThreadGroup(props: {
           </span>
         ) : null}
         <SidebarTaskOutcomeCounts finished={activity.finishedTasks} failed={activity.failedTasks} />
-        {collapsed ? null : waitingCount}
+        {waitingCount ??
+          (status ? (
+            <span className="flex shrink-0 items-center">
+              <TopStatusIcon
+                icon={status.icon}
+                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+              />
+              <span className="sr-only">{status.label}</span>
+            </span>
+          ) : null)}
         <span
           className={cn(
             "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
             menuOpen && "not-any-pointer-coarse:opacity-0",
           )}
         >
-          {collapsed && waitingCount ? (
-            waitingCount
-          ) : status ? (
-            <>
-              <TopStatusIcon
-                icon={status.icon}
-                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
-              />
-              <span className="sr-only">{status.label}</span>
-            </>
-          ) : (
-            <>
-              {members.length}
-              {props.outline.partial ? "+" : null}
-            </>
-          )}
+          {members.length}
+          {props.outline.partial ? "+" : null}
         </span>
       </button>
       <Menu

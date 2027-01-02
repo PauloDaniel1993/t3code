@@ -148,6 +148,7 @@ import { pendingThreadOrderAtom } from "../../state/threadOrder.ts";
 import {
   environmentProjects,
   environmentThreadShells,
+  groupedTaskOutcomesAtom,
   quietThreadSyncAtom,
   steadyNavigationThreadShellsAtom,
   staleThreadRowEnvironmentIdsAtom,
@@ -676,6 +677,7 @@ function ChatsContent() {
       : steadyNavigationThreadShellsAtom,
     focused,
   );
+  const taskOutcomes = useAtomValueWhileVisible(groupedTaskOutcomesAtom, focused);
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);
   const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
@@ -1041,6 +1043,7 @@ function ChatsContent() {
         settledShelfExpanded,
         selectedThreadKey,
         toggledGroupKeys,
+        taskOutcomes,
         isListedSettled,
         unloadedSettledCount,
       }),
@@ -1063,6 +1066,7 @@ function ChatsContent() {
       snoozedShelfExpanded,
       settledShelfExpanded,
       toggledGroupKeys,
+      taskOutcomes,
       isListedSettled,
       unloadedSettledCount,
     ],

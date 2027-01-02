@@ -1,3 +1,4 @@
+import { createGroupedTaskFamiliesAtom } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -96,6 +97,10 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   subagentsSourceAtom: environmentThreadDetails.subagentsSourceAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+});
+export const groupedTaskFamiliesAtom = createGroupedTaskFamiliesAtom({
+  ...environmentThreadShells,
+  threadFamilies,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

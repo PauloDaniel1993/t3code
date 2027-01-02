@@ -271,7 +271,7 @@ export function threadGroupActivity<
 >(
   members: ReadonlyArray<T>,
   /** A member's tasks that finished or failed since it was last opened. */
-  taskOutcomes?: (thread: T) => { readonly finished: number; readonly failed: number },
+  taskOutcomes?: (thread: T) => { readonly finished: number; readonly failed: number } | undefined,
 ) {
   let runningSubagents = 0;
   let finishedTasks = 0;
