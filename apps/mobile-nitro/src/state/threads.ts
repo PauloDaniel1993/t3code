@@ -11,6 +11,10 @@ import {
   createSteadyShellAtoms,
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/shell";
+import {
+  createGroupedTaskFamiliesAtom,
+  createGroupedTaskOutcomesAtom,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -260,7 +264,7 @@ export function useSidebarRowThreadKey(openThreadKey: string | null): string | n
 }
 
 /** The threads that lists arrange; see `steadyShellsHoldingAtom`. Search reads the live rows. */
-export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtoms({
+const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: shownConnectionPhaseAtom,
   snapshotAtom: steadyShells.snapshotAtom,
@@ -268,7 +272,15 @@ export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtom
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-}).navigationThreadShellsAtom;
+});
+export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+export const groupedTaskOutcomesAtom = createGroupedTaskOutcomesAtom({
+  ...steadyNavigationShells,
+  groupedTaskFamiliesAtom: createGroupedTaskFamiliesAtom({
+    ...steadyNavigationShells,
+    threadFamilies,
+  }),
+});
 
 export const environmentProjects = createEnvironmentProjectAtoms({
   serverConfigValueAtom: serverEnvironment.configValueAtom,

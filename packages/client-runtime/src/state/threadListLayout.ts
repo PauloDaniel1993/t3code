@@ -28,7 +28,8 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
-import { sidebarTaskOutcomesByParent } from "./sidebarTaskSubthreads.ts";
+import type { SidebarTaskOutcomes } from "./sidebarTaskSubthreads.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
 import { threadLimitRecoveryOwnsSnooze } from "./threadExecution.ts";
@@ -753,7 +754,7 @@ function layoutThreadGroupSection(input: {
   readonly startIndex: number;
   readonly toggledGroupKeys: ReadonlySet<string> | undefined;
   readonly selectedThreadKey: string | null;
-  readonly taskOutcomes: ReturnType<typeof sidebarTaskOutcomesByParent>;
+  readonly taskOutcomes: ReadonlyMap<string, SidebarTaskOutcomes> | undefined;
 }) {
   const { threads, section } = input;
   const groups = threadGroups(threads);
@@ -798,9 +799,13 @@ function layoutThreadGroupSection(input: {
           partial: (loadedGroups?.get(group.id)?.length ?? 0) > members.length,
           collapsed,
           active: selected !== undefined,
-          dot: collapsed ? resolveProjectFolderDot(members) : null,
+          dot: resolveProjectFolderDot(members),
           pullRequestCount: threadGroupPullRequestCount(members),
-          activity: threadGroupActivity(members, input.taskOutcomes),
+          activity: threadGroupActivity(members, (thread) =>
+            input.taskOutcomes?.get(
+              scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+            ),
+          ),
           sharedWakeAt:
             section === "snoozed" && members.every((member) => member.snoozedUntil === wake)
               ? wake
@@ -1317,6 +1322,8 @@ export function buildThreadListItems(input: {
   readonly unloadedSettledCount?: number;
   /** Groups toggled away from how their section starts (see threadGroupCollapseKey). */
   readonly toggledGroupKeys?: ReadonlySet<string>;
+  /** From createGroupedTaskOutcomesAtom: `threads` leaves the tasks out. */
+  readonly taskOutcomes?: ReadonlyMap<string, SidebarTaskOutcomes>;
 }): ThreadListLayout {
   const now = input.now;
   const pending =
@@ -1436,7 +1443,6 @@ export function buildThreadListItems(input: {
   const items: ThreadListItem[] = [];
   const groupHeadings: ThreadListGroupHeadingPlacement[] = [];
   const groupIcons = threadGroupIcons(input.threads);
-  const taskOutcomes = sidebarTaskOutcomesByParent(input.threads);
   const push = (
     section: ThreadListSection,
     listed: ReadonlyArray<EnvironmentThreadShell>,
@@ -1455,7 +1461,7 @@ export function buildThreadListItems(input: {
             startIndex: items.length,
             toggledGroupKeys: input.toggledGroupKeys,
             selectedThreadKey,
-            taskOutcomes,
+            taskOutcomes: input.taskOutcomes,
           });
     groupHeadings.push(...grouped.headings);
     for (const thread of grouped.threads) {

@@ -55,6 +55,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     projectRefs: null,
     searchQuery: "",
     searchMatches: new Map(),
+    taskOutcomes: new Map(),
     settlementEnvironmentIds: environmentIds,
     pinReorderEnvironmentIds: environmentIds,
     activeReorderEnvironmentIds: environmentIds,
@@ -313,6 +314,7 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
   );
   const pendingTasks: Parameters<typeof useThreadList>[0]["pendingTasks"] = [];
   const searchMatches = new Map();
+  const taskOutcomes = new Map();
   const queuedThreadKeys = new Set<string>();
   const now = "2026-01-02T00:00:00.000Z";
 
@@ -339,6 +341,7 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
       projectRefs: null,
       searchQuery: "",
       searchMatches,
+      taskOutcomes,
       settlementEnvironmentIds: envs.settlementEnvironmentIds,
       pinReorderEnvironmentIds: envs.pinReorderEnvironmentIds,
       activeReorderEnvironmentIds: envs.activeReorderEnvironmentIds,
@@ -527,6 +530,7 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
 
   const pendingTasks: Parameters<typeof useThreadList>[0]["pendingTasks"] = [];
   const searchMatches = new Map();
+  const taskOutcomes = new Map();
   const queuedThreadKeys = new Set<string>();
   let latest: ReturnType<typeof useThreadList> | undefined;
   function Probe(props: {
@@ -543,6 +547,7 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       projectRefs: null,
       searchQuery: props.searchQuery,
       searchMatches,
+      taskOutcomes,
       settlementEnvironmentIds: allEnvIds,
       pinReorderEnvironmentIds: props.pinReorderEnvironmentIds,
       activeReorderEnvironmentIds: props.activeReorderEnvironmentIds,

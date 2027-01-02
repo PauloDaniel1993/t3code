@@ -3,10 +3,16 @@ import {
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, msg, mSource } from "gt-i18n";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
-import { arrayElementsEqual } from "./entities.ts";
+import {
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  threadRuntimeIsActive,
+} from "./models.ts";
+import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
+import type { createThreadFamilyAtoms } from "./threadFamilies.ts";
 import { THREAD_STATUS_TEXT } from "./threadActivityAnnouncement.ts";
 import { subagentRequest } from "./threadShell.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
@@ -428,6 +434,7 @@ export interface SidebarTaskOutcomes {
 }
 
 const NO_TASK_OUTCOMES: SidebarTaskOutcomes = { finished: 0, failed: 0 };
+const NO_OUTCOMES_BY_THREAD: ReadonlyMap<string, SidebarTaskOutcomes> = new Map();
 
 /**
  * The tasks that finished or failed since their thread was last opened, which its row and its
@@ -479,6 +486,93 @@ export function sidebarTaskOutcomesByParent(
       ? NO_TASK_OUTCOMES
       : sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent));
   };
+}
+
+/** Whether tasks of the thread may have ended since it was last opened. Its run follows theirs. */
+function mayHaveUnseenTaskOutcomes(thread: Thread): boolean {
+  return (
+    (thread.runningSubagentCount ?? 0) > 0 ||
+    threadRuntimeIsActive(thread.runtime) ||
+    Math.max(
+      timestamp(thread.latestRun?.completedAt),
+      timestamp(thread.source.latestTaskDeliveredAt),
+    ) > sidebarTaskSeenAt(thread)
+  );
+}
+
+/**
+ * Loads the ended tasks that group headings count while mounted. The shell leaves ended tasks
+ * out, and a collapsed group or a phone list has no row that loads them.
+ */
+export function createGroupedTaskFamiliesAtom(input: {
+  readonly navigationThreadShellsAtom: Atom.Atom<ReadonlyArray<Thread>>;
+  readonly threadFamilies: Pick<ReturnType<typeof createThreadFamilyAtoms>, "mountAtom">;
+}) {
+  const rootKeysAtom = Atom.make((get) => {
+    const keys = new Set<string>();
+    for (const thread of get(input.navigationThreadShellsAtom)) {
+      if (
+        thread.group != null &&
+        thread.settledOverride !== "settled" &&
+        mayHaveUnseenTaskOutcomes(thread)
+      ) {
+        keys.add(
+          threadKey({
+            environmentId: thread.environmentId,
+            threadId: thread.lineage.rootThreadId,
+          }),
+        );
+      }
+    }
+    return [...keys];
+  }).pipe(Atom.withEquality(arrayElementsEqual<string>));
+  return Atom.make((get) => {
+    for (const key of get(rootKeysAtom)) {
+      const { environmentId, threadId } = parseThreadKey(key);
+      get(input.threadFamilies.mountAtom(environmentId, threadId, "group-heading"));
+    }
+    return null;
+  }).pipe(Atom.withLabel("environment-grouped-task-families"));
+}
+
+/**
+ * Task outcomes of the listed threads that are in a group, by thread key, for its heading. Lists
+ * that arrange threads leave the tasks out, so they read this beside their rows.
+ */
+export function createGroupedTaskOutcomesAtom(input: {
+  readonly navigationThreadShellsAtom: Atom.Atom<ReadonlyArray<Thread>>;
+  readonly quietThreadShellsAtom: Atom.Atom<ReadonlyArray<Thread>>;
+  readonly groupedTaskFamiliesAtom: Atom.Atom<null>;
+}) {
+  return Atom.make((get): ReadonlyMap<string, SidebarTaskOutcomes> => {
+    get(input.groupedTaskFamiliesAtom);
+    const grouped = get(input.navigationThreadShellsAtom).filter((thread) => thread.group != null);
+    if (grouped.length === 0) return NO_OUTCOMES_BY_THREAD;
+    const outcomesOf = sidebarTaskOutcomesByParent(get(input.quietThreadShellsAtom));
+    const next = new Map<string, SidebarTaskOutcomes>();
+    for (const thread of grouped) {
+      const outcomes = outcomesOf(thread);
+      if (outcomes === NO_TASK_OUTCOMES) continue;
+      next.set(
+        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+        outcomes,
+      );
+    }
+    return next.size === 0 ? NO_OUTCOMES_BY_THREAD : next;
+  }).pipe(
+    Atom.withEquality(
+      (
+        left: ReadonlyMap<string, SidebarTaskOutcomes>,
+        right: ReadonlyMap<string, SidebarTaskOutcomes>,
+      ) =>
+        left.size === right.size &&
+        [...right].every(([key, outcomes]) => {
+          const held = left.get(key);
+          return held?.finished === outcomes.finished && held.failed === outcomes.failed;
+        }),
+    ),
+    Atom.withLabel("environment-grouped-task-outcomes"),
+  );
 }
 
 /** Acknowledgement/disposal cannot undo a delivery that actually happened. */

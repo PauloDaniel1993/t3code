@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { mSource, type M } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -253,42 +253,16 @@ describe("buildThreadListItems", () => {
     ]);
 
     // A member whose task asks for approval also stays, ends the line, and the question outranks it.
-    // Its tasks that ended since it was last opened count on the heading.
-    const endedTask = (id: string, status: "completed" | "failed", completedAt: string) => ({
-      ...working!,
-      id: ThreadId.make(id),
-      group: null,
-      runtime: null,
-      lineage: {
-        parentThreadId: working!.id,
-        relationshipToParent: "subagent" as const,
-        rootThreadId: working!.id,
-      },
-      latestRun: {
-        runId: RunId.make(id),
-        status,
-        requestedAt: completedAt,
-        startedAt: completedAt,
-        completedAt,
-        assistantMessageId: null,
-      },
-    });
     const asking = buildThreadListItems({
-      threads: [
-        ...threads.map((thread) =>
-          thread.id === working!.id && thread.group
-            ? {
-                ...thread,
-                pendingSubagentRequest: "approval" as const,
-                runningSubagentCount: 2,
-                lastVisitedAt: "2026-06-01T12:00:00.000Z",
-              }
-            : thread,
-        ),
-        endedTask("task-seen", "completed", "2026-06-01T11:00:00.000Z"),
-        endedTask("task-done", "completed", "2026-06-01T13:00:00.000Z"),
-        endedTask("task-failed", "failed", "2026-06-01T14:00:00.000Z"),
-      ],
+      threads: threads.map((thread) =>
+        thread.id === working!.id && thread.group
+          ? {
+              ...thread,
+              pendingSubagentRequest: "approval" as const,
+              runningSubagentCount: 2,
+            }
+          : thread,
+      ),
       environmentId: active!.environmentId,
       searchQuery: "",
       now: NOW,
@@ -296,8 +270,8 @@ describe("buildThreadListItems", () => {
     });
     expect(asking.groupHeadings![0]!.heading.activity).toEqual({
       runningSubagents: 2,
-      finishedTasks: 1,
-      failedTasks: 1,
+      finishedTasks: 0,
+      failedTasks: 0,
       waiting: 2,
       waitingFor: "input",
     });

@@ -21,6 +21,7 @@ import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
+  groupedTaskOutcomesAtom,
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
@@ -90,6 +91,7 @@ export function HomeRouteScreen() {
       visible,
     ),
   );
+  const taskOutcomes = useAtomValueWhileVisible(groupedTaskOutcomesAtom, visible);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
   const selectTab = useSelectWorkspaceTab();
@@ -299,6 +301,7 @@ export function HomeRouteScreen() {
         selectedEnvironmentId={selectedEnvironmentId}
         selectedProjectKey={selectedProjectKey}
         selection={effectiveSelection}
+        taskOutcomes={taskOutcomes}
         threads={threads}
         visible={visible}
       />

@@ -16,7 +16,7 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
@@ -177,7 +177,7 @@ import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
-import { threadEnvironment } from "../state/threads";
+import { groupedTaskFamiliesAtom, threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -588,6 +588,8 @@ function openOrCallingThreads(
   return shown.length === 0 ? EMPTY_THREADS : shown;
 }
 
+const NO_TASK_FAMILIES_ATOM = Atom.make(null);
+
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
@@ -624,6 +626,7 @@ function useSidebarThreads(input: {
   const sidebarTaskSubthreadsEnabled = useClientSettings(
     (settings) => settings.sidebarTaskSubthreadsEnabled,
   );
+  useAtomMount(sidebarTaskSubthreadsEnabled ? groupedTaskFamiliesAtom : NO_TASK_FAMILIES_ATOM);
   const [taskGrouper] = useState(() => createSidebarTaskGrouper());
   const { topLevel, tasksByParent, nativeThreadsByParent } = taskGrouper({
     threads,

@@ -127,6 +127,11 @@ heading SHALL show the sum of both counts over its threads, on web and on both m
 - **WHEN** a task fails after the user last visited its parent
 - **THEN** the parent row and its group's heading count it as failed
 
+#### Scenario: Collapsing the group
+
+- **WHEN** the user collapses or expands a thread group
+- **THEN** its heading keeps the same counts, status and number of threads
+
 #### Scenario: Visiting the parent clears the counts
 
 - **WHEN** the user opens the parent thread
