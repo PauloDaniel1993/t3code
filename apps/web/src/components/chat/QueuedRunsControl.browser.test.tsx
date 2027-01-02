@@ -16,14 +16,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
-import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
   workflow: null as unknown,
   todos: [] as ReadonlyArray<object>,
-  threadProject: "project:one",
   command: vi.fn<() => Promise<unknown>>(),
 }));
 
@@ -39,10 +38,6 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
     target === null || target.environmentId === "environment:linked"
       ? null
       : { title: "Release lead" }) as never,
-  useQuietThreadShellSelector: ((
-    target: { readonly threadId: string } | null,
-    select: (shell: object | null) => unknown,
-  ) => select(target === null ? null : { projectId: state.threadProject })) as never,
 }));
 
 vi.mock(import("../../state/environments"), async (importOriginal) => ({
@@ -115,8 +110,6 @@ vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
 }));
 
 import "~/index.css";
-import { environmentShell } from "../../state/shell";
-import { environmentThreadShells } from "../../state/threads";
 import { ToastProvider } from "../ui/toast";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
 
@@ -364,7 +357,6 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
   };
   const record = todoContextRecord(task);
   const text = `First ${formatComposerContextReference(record)} then tell me`;
-  const records: Array<typeof record> = [record];
   state.workflow = {
     activeRun: { id: "run:active" },
     canPromoteToSteer: false,
@@ -379,24 +371,12 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
           creationSource: "web",
           createdAt: DateTime.makeUnsafe("2027-01-01T10:00:00.000Z"),
           text,
-          context: { version: 1, records },
+          context: { version: 1, records: [record] },
         },
         stopBlocksPromotion: false,
       },
     ],
   };
-  const shells: Record<string, Atom.Atom<object | null>> = {
-    "thread:at-work": Atom.make({ runtime: null, source: { activityRunStatus: "running" } }),
-    "thread:stopped": Atom.make({ runtime: null, source: { status: "completed" } }),
-    "thread:not-loaded": Atom.make(null),
-    "thread:not-loaded-yet": Atom.make(null),
-  };
-  using threads = vi
-    .spyOn(environmentShell, "statusAtom")
-    .mockReturnValue(Atom.make("live") as never);
-  using _shells = vi
-    .spyOn(environmentThreadShells, "quietThreadShellAtom")
-    .mockImplementation(({ threadId }) => shells[threadId] as never);
   // The names say what its agent will be told: the words of now, or to leave it out and why.
   const at = "2027-01-01T10:00:00.000Z";
   for (const [todos, name] of [
@@ -405,23 +385,7 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
       [{ ...task, status: "done", completedAt: at }],
       "Task, Fix the sidebar. Left out: already complete",
     ],
-    [
-      [{ ...task, status: "doing", threadId: "thread:at-work" }],
-      "Task, Fix the sidebar. Left out: another thread has it",
-    ],
-    [[{ ...task, status: "doing", threadId: "thread:stopped" }], "Task, Fix the sidebar"],
-    [
-      [
-        {
-          ...task,
-          status: "doing",
-          threadId: "thread:stopped",
-          otherThreadIds: ["thread:at-work"],
-        },
-      ],
-      "Task, Fix the sidebar. Left out: another thread has it",
-    ],
-    [[{ ...task, status: "doing", threadId: "thread:not-loaded" }], "Task, Fix the sidebar"],
+    [[{ ...task, status: "doing" }], "Task, Fix the sidebar"],
     [[], "Task, Fix the sidebar. Left out: deleted"],
   ] as const) {
     state.todos = todos;
@@ -430,32 +394,12 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
     await expect.element(chip).toBeVisible();
     await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
   }
-  // Until the threads are here, one that is missing may be at work.
-  threads.mockReturnValue(Atom.make("synchronizing") as never);
-  state.todos = [{ ...task, status: "doing", threadId: "thread:not-loaded-yet" }];
-  await using _loading = await renderQueue();
-  await expect.element(page.getByLabelText(/Left out: another thread has it/)).toBeVisible();
-  threads.mockReturnValue(Atom.make("live") as never);
-  // It was sent to several models, and one of the others has finished it since.
-  const shared = { shared: "send" };
-  records[0] = { ...record, ...shared };
-  state.todos = [{ ...task, ...shared, status: "done", completedAt: at }];
-  await using _shared = await renderQueue();
-  await expect
-    .element(page.getByLabelText("Task, Fix the sidebar. Show details", { exact: true }))
-    .toBeVisible();
-  // Its thread was moved to another project, whose agent has another list.
-  state.todos = [{ ...task, status: "todo" }];
-  state.threadProject = "project:two";
-  onTestFinished(() => void (state.threadProject = "project:one"));
   await using _screen = await renderQueue();
-  const moved = page.getByRole("button", { name: /Left out: it is on another project/ });
+  const deleted = page.getByRole("button", { name: /Left out: deleted/ });
   // A tap says why, and has all the words of a task that is cut in its chip.
-  await moved.click();
+  await deleted.click();
   const details = page.getByRole("dialog", { name: /^Task, Fix the sidebar/ });
-  await expect
-    .element(details.getByText("Left out: it is on another project's list"))
-    .toBeVisible();
+  await expect.element(details.getByText("Left out: deleted")).toBeVisible();
   await expect.element(details.getByText("Fix the sidebar", { exact: true })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(details).not.toBeInTheDocument();

@@ -1,163 +1,125 @@
-import type {
-  ApplicationProjectEvent,
-  ApplicationStoredEvent,
-} from "@t3tools/contracts/applicationEvent";
-import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
-import {
-  holdsTodos,
-  sentTodoContexts,
-  todoThreads,
-} from "@t3tools/shared/composerContextReferences";
-import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
-import type * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
+import type { TodoRequest } from "@t3tools/contracts/todo";
+import { sentTodoContexts } from "@t3tools/shared/composerContextReferences";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ProjectTodos from "./ProjectTodos.ts";
 
-export type FollowedEvent = OrchestrationV2DomainEvent | ApplicationProjectEvent;
+const unwrap = (stored: ApplicationStoredEvent) => ("event" in stored ? stored.event : stored);
 
-/**
- * The few events that move a to-do. This runs for every event, streaming replies included, so it
- * only reads fields.
- */
-const follows = (event: FollowedEvent): boolean => {
-  switch (event.type) {
-    case "turn-item.updated":
-      // A user's message in the conversation is pending until its agent has read it.
-      return (
-        event.payload.type === "user_message" &&
-        event.payload.status === "completed" &&
-        // Resume has no text of its own, and may send again a message that never reached the agent.
-        (event.payload.text === "" ||
-          event.payload.context?.records.some((record) => record.kind === "todo") === true)
-      );
-    case "run.updated":
-      return event.payload.status === "rolled_back";
-    case "thread.deleted":
-    case "thread.archived":
-    case "thread.unarchived":
-    case "thread.settled":
-    case "thread.unsettled":
-    // These two reopen a settled thread.
-    case "thread.pinned":
-    case "thread.guest-share-updated":
-    // Moving a thread to another project is one of these.
-    case "thread.metadata-updated":
-      return true;
-    default:
-      return false;
-  }
-};
+const sentWith = ({
+  text,
+  context,
+}: Pick<OrchestrationV2ConversationMessage, "text" | "context">) =>
+  sentTodoContexts(text, context?.records ?? []).map(({ todoId: id, completedAt }) => ({
+    id,
+    ...(completedAt === undefined ? {} : { completedAt }),
+  }));
 
-/** What the follower asks about threads. */
-export interface Threads<E> {
-  /** Null for a thread that is gone. */
-  readonly placeOf: (threadId: ThreadId) => Effect.Effect<ProjectTodos.ThreadPlace | null, E>;
-  /** Whether the others have to leave it the items it is doing. */
-  readonly keeps: (threadId: ThreadId) => Effect.Effect<boolean, E>;
-  /** The message that this run, started by Resume, sends again. */
-  readonly resent: (
-    threadId: ThreadId,
-    runId: RunId,
-  ) => Effect.Effect<
-    Pick<OrchestrationV2ConversationMessage, "id" | "text" | "context"> | undefined,
-    E
-  >;
-}
-
-/** The thread's claim on these items. */
-const claim = Effect.fnUntraced(function* <E>(
-  threads: Threads<E>,
-  threadId: ThreadId,
-  projectId: ProjectId,
-  records: ProjectTodos.TodoClaim["todos"],
-) {
+/** Tells the lists what happens to the threads of this machine that have their tasks. */
+const make = Effect.gen(function* () {
+  const engine = yield* Orchestrator.OrchestratorV2;
   const todos = yield* ProjectTodos.ProjectTodos;
-  const sent = yield* Effect.forEach(records, ({ todoId }) => todos.find(projectId, todoId));
-  const holders = new Set(sent.flatMap(todoThreads));
-  holders.delete(threadId);
-  // One that another thread is doing stays there while that thread keeps it.
-  const idle = yield* Effect.filter([...holders], (holder) =>
-    Effect.map(threads.keeps(holder), (keeps) => !keeps),
-  );
-  // A thread only takes on its own project's items, so lists never mix.
-  return { threadId, projectId, todos: records, idle };
-});
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  /** What was last told of each message with tasks, as it is written again for other reasons. */
+  const told = new Map<MessageId, string>();
 
-const reconcile = Effect.fnUntraced(function* <E>(
-  threads: Threads<E>,
-  threadId: ThreadId,
-  at?: DateTime.Utc,
-) {
-  const todos = yield* ProjectTodos.ProjectTodos;
-  yield* todos.reconcile(threadId, yield* threads.placeOf(threadId), at);
-});
-
-/**
- * Run at start: a thread may have been deleted, archived, moved or rewound while the server was
- * down, or an event may have failed every retry.
- */
-export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
-  const todos = yield* ProjectTodos.ProjectTodos;
-  const { threadIds, runIds } = yield* todos.stale;
-  for (const runId of runIds) yield* todos.undo(runId);
-  for (const threadId of threadIds) yield* reconcile(threads, threadId);
-});
-
-/** Follows threads for the to-do items sent to them. */
-export const handle = Effect.fnUntraced(
-  function* <E>(event: FollowedEvent, threads: Threads<E>) {
-    if (!follows(event) || !("threadId" in event)) return;
-    const todos = yield* ProjectTodos.ProjectTodos;
+  /** This runs for every event, streaming replies included, so it only reads fields. */
+  const follows = (event: ReturnType<typeof unwrap>): event is OrchestrationV2DomainEvent => {
     switch (event.type) {
-      case "turn-item.updated": {
-        const { payload: item } = event;
-        if (item.type !== "user_message" || !item.runId) return;
-        const place = yield* threads.placeOf(item.threadId);
-        if (place === null || place.over) return;
-        const message =
-          item.text === ""
-            ? yield* threads.resent(item.threadId, item.runId)
-            : { ...item, id: item.messageId };
-        if (message === undefined) return;
-        // Only a record the text links reaches the agent.
-        const sent = sentTodoContexts(message.text, message.context?.records ?? []);
-        if (sent.length === 0) return;
-        const claimed = yield* claim(threads, item.threadId, place.projectId, sent);
-        // The item may be written again later; when its agent received it does not change.
-        const at = item.completedAt ?? event.occurredAt;
-        return yield* todos.take({ ...claimed, messageId: message.id, runId: item.runId, at });
-      }
+      case "message.updated":
+        return (
+          event.payload.role === "user" &&
+          (told.has(event.payload.id) ||
+            event.payload.context?.records.some((record) => record.kind === "todo") === true)
+        );
       case "run.updated":
-        return yield* todos.undo(event.payload.id, event.occurredAt);
-      // Its agent can no longer complete what it was doing in the project it left, or anything once
-      // the thread continues on another machine and only reads here. One that is settled is over:
-      // what it left undone is to do again, until it is open once more.
+        return event.payload.status === "rolled_back" || event.payload.status === "cancelled";
+      case "thread.deleted":
+      case "thread.archived":
+      case "thread.unarchived":
+      case "thread.settled":
+      case "thread.unsettled":
+      // These two reopen a settled thread.
+      case "thread.pinned":
+      case "thread.guest-share-updated":
+        return true;
       default:
-        return yield* reconcile(threads, event.threadId, event.occurredAt);
+        return false;
     }
-  },
-  (effect, event) =>
-    effect.pipe(
-      // A busy database gets a few more tries; after that the follower moves on, so one event
-      // that cannot be handled never stops the ones behind it.
-      Effect.retry({ times: 3, schedule: Schedule.exponential("1 second") }),
+  };
+
+  const requestsOf = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+    const { threadId } = event;
+    const at = DateTime.formatIso(event.occurredAt);
+    const thread = { environmentId, threadId };
+    if (event.type === "message.updated") {
+      const sent = sentWith(event.payload);
+      const key = sent.map(({ id, completedAt }) => `${id} ${completedAt}`).join();
+      if ((told.get(event.payload.id) ?? "") === key) return [];
+      const title = (yield* engine.getThreadShell(threadId))?.title;
+      told.set(event.payload.id, key);
+      return [
+        {
+          type: "message" as const,
+          thread: { ...thread, title },
+          messageId: event.payload.id,
+          todos: sent,
+          at,
+        },
+      ];
+    }
+    if (event.type === "run.updated") {
+      const { messages } = yield* engine.getThreadRecords(threadId, ["messages"]);
+      return messages
+        .filter(
+          ({ runId, ...message }) => runId === event.payload.id && sentWith(message).length > 0,
+        )
+        .map(({ id }) => ({ type: "message" as const, thread, messageId: id, todos: [], at }));
+    }
+    if (!("settledOverride" in event.payload)) return [];
+    const { deletedAt, archivedAt, settledOverride, handoff } = event.payload;
+    const over =
+      archivedAt !== null || settledOverride === "settled" || handoff?.state === "departed";
+    const state = deletedAt !== null ? "gone" : over ? "over" : "open";
+    return [{ type: "thread" as const, threadId, state, at } as const];
+  });
+
+  const handle = (event: OrchestrationV2DomainEvent) =>
+    requestsOf(event).pipe(
+      Effect.flatMap(
+        Effect.forEach((request: TodoRequest) =>
+          todos.run(request, { keep: true, within: 0 }).pipe(
+            Effect.catchIf(
+              ({ reason }) => reason === "kept",
+              () => Effect.void,
+            ),
+            // A busy database gets a few more tries; after that the follower moves on, so one
+            // event that cannot be handled never stops the ones behind it.
+            Effect.retry({ times: 3, schedule: Schedule.exponential("1 second") }),
+          ),
+        ),
+      ),
       Effect.catchCause((cause) =>
         Effect.logWarning("following a to-do's thread failed", { type: event.type, cause }),
       ),
-    ),
-);
+    );
+  return { follows, handle };
+});
 
 const backoff = Schedule.exponential("5 seconds").pipe(
   Schedule.modifyDelay(({ duration }) =>
@@ -165,91 +127,36 @@ const backoff = Schedule.exponential("5 seconds").pipe(
   ),
 );
 
-/**
- * How many events before the last one are read again at start: the server may have stopped before
- * it handled them.
- */
-const REPLAYED = 500;
-
-const unwrap = (stored: ApplicationStoredEvent): FollowedEvent =>
-  "event" in stored ? stored.event : stored;
-
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const engine = yield* Orchestrator.OrchestratorV2;
     const events = yield* OrchestrationEventStore.OrchestrationEventStore;
-    const threads: Threads<Orchestrator.OrchestratorV2Error> = {
-      placeOf: (threadId) =>
-        engine.getThreadShell(threadId).pipe(
-          Effect.map((thread) =>
-            thread === null || thread.deletedAt !== null
-              ? null
-              : {
-                  projectId: thread.projectId,
-                  over:
-                    thread.archivedAt !== null ||
-                    thread.settledOverride === "settled" ||
-                    thread.handoff?.state === "departed",
-                },
-          ),
-        ),
-      keeps: (threadId) => engine.getThreadShell(threadId).pipe(Effect.map(holdsTodos)),
-      resent: Effect.fnUntraced(function* (threadId, runId) {
-        const { runs, ...rest } = yield* engine.getThreadRecords(threadId, [
-          "runs",
-          "attempts",
-          "providerTurns",
-        ]);
-        const resumed = runs.find((run) => run.id === runId);
-        const source = unsentManualContinuationSource(resumed, { runs, ...rest });
-        if (source === undefined) return undefined;
-        const messages = yield* engine.getMessagesById(threadId, [source.userMessageId]);
-        return messages.get(source.userMessageId);
-      }),
-    };
-    // An event read again may have been handled before: what was done since stands, and its thread
-    // takes no task another has, which may have been at work then and have stopped by now.
-    let replayed = 0;
-    const atReplay: typeof threads = { ...threads, keeps: () => Effect.succeed(true) };
+    const { follows, handle } = yield* make;
     // A failed stream comes back after the last event handled, so no change is skipped.
     let handled: number | undefined;
-    const follow = (afterSequence: number) =>
-      events
-        .streamProjectedApplicationEvents({
-          afterSequence,
-          // Filtered before the live buffer, so streaming replies are never queued.
-          filter: (stored) => follows(unwrap(stored)),
-          project: (stored) => ({ sequence: stored.sequence, event: unwrap(stored) }),
-        })
-        .pipe(
-          Stream.runForEach(({ sequence, event }) =>
-            handle(event, sequence > replayed ? threads : atReplay).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  handled = sequence;
-                }),
-              ),
-            ),
-          ),
-        );
     yield* forkParked(
       Effect.suspend(() =>
-        handled === undefined
-          ? Effect.map(events.latestApplicationSequence, (latest) => {
-              replayed = latest;
-              return Math.max(0, latest - REPLAYED);
-            })
-          : Effect.succeed(handled),
+        handled === undefined ? events.latestApplicationSequence : Effect.succeed(handled),
       ).pipe(
-        Effect.flatMap((afterSequence) => {
-          handled = afterSequence;
-          return catchUp(threads).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("catching up with the to-dos of threads failed", { cause }),
+        Effect.flatMap((afterSequence) =>
+          events
+            .streamProjectedApplicationEvents({
+              afterSequence,
+              // Filtered before the live buffer, so streaming replies are never queued.
+              filter: (stored) => follows(unwrap(stored)),
+              project: (stored) => ({ sequence: stored.sequence, event: unwrap(stored) }),
+            })
+            .pipe(
+              Stream.runForEach(({ sequence, event }) =>
+                (follows(event) ? handle(event) : Effect.void).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      handled = sequence;
+                    }),
+                  ),
+                ),
+              ),
             ),
-            Effect.andThen(follow(afterSequence)),
-          );
-        }),
+        ),
         Effect.tapCause((cause) => Effect.logWarning("to-do thread stream failed", { cause })),
         // oxlint-disable-next-line t3code/no-unbounded-retry -- background follower: tasks stop moving if it stays down; the capped backoff runs until the server stops
         Effect.retry(backoff),

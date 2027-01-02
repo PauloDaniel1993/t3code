@@ -1097,40 +1097,29 @@ it("sends a task to every model, and never one from another project's list", asy
   await vi.waitFor(() => expect(launches).toHaveLength(2));
   const sendOf = (index: number) => {
     const [record] = launches[index]!.initialMessage!.context!.records;
-    expect(record).toEqual({ ...task, shared: expect.any(String) });
-    return (record as typeof task).shared;
+    expect(record).toEqual(task);
   };
   for (const { initialMessage } of launches) {
     expect(initialMessage?.text.trim()).toBe(formatComposerContextReference(task));
   }
-  // Each is told to do it, whichever is first.
-  const shared = sendOf(0);
-  expect(sendOf(1)).toBe(shared);
-  // The draft is put back for the failed model, which is told to do it as well.
+  for (const index of [0, 1]) sendOf(index);
+  // The draft is put back for the failed model.
   const chip = editor.getByLabelText(/^Task, /);
   await expect.element(chip).not.toHaveAccessibleName(/Left out/);
   // What its agent would be told shows before it is sent, and never holds the message back.
   const createdAt = "2027-01-01T10:00:00.000Z";
-  const todo = { ...task, id: task.todoId, createdAt };
+  const todo = { ...task, id: task.todoId, threads: [], createdAt };
   const done = { ...todo, status: "done" as const, completedAt: createdAt };
-  // Finished by the other model of this send, then by someone else.
-  const byOther = { ...done, text: "Fix the export now", shared };
-  lists[0].resolve({ todos: [byOther], openCount: 1, completedCount: 1 });
-  await expect.element(chip).toHaveAccessibleName(`Task, ${byOther.text}. Show details`);
+  const doing = { ...todo, status: "doing" as const, text: "Fix the export now" };
+  lists[0].resolve({ todos: [doing], openCount: 1, completedCount: 0 });
+  await expect.element(chip).toHaveAccessibleName(`Task, ${doing.text}. Show details`);
   lists[1].resolve({ todos: [done], openCount: 0, completedCount: 1 });
   await expect.element(chip).toHaveAccessibleName(/Left out: already complete/);
   await userEvent.click(editor);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
-  expect(sendOf(2)).toBe(shared);
-  // Another message from the same draft is another send.
-  await expect.element(editor).not.toHaveTextContent(task.text);
-  store.addEnvironmentContexts(draftId, [task]);
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launches).toHaveLength(4));
-  expect(sendOf(3)).not.toBe(shared);
+  sendOf(2);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

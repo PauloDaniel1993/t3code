@@ -18,9 +18,6 @@ const TodoDragPayload = Schema.fromJsonString(
     id: Todo.fields.id,
     projectId: Todo.fields.projectId,
     text: Todo.fields.text,
-    status: Todo.fields.status,
-    threadId: Todo.fields.threadId,
-    otherThreadIds: Todo.fields.otherThreadIds,
     completedAt: Todo.fields.completedAt,
   }),
 );
@@ -29,7 +26,6 @@ export type TodoDragItem = typeof TodoDragPayload.Type;
 /** What the user is told when a task cannot go into the message. */
 export const TODO_REFUSAL_MESSAGES = {
   "other-project": msg`This task belongs to another project.`,
-  "other-thread": msg`Another thread is doing this task. Move it to To do first.`,
   question: msg`Answer the agent's question first. A task goes in a message.`,
 } satisfies Record<TodoRefusal, unknown>;
 

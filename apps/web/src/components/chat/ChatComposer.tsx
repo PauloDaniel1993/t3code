@@ -88,7 +88,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { threadKeepsTodos } from "../../state/threads";
 import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -1163,11 +1162,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
-    todos: {
-      environmentId,
-      thread: { id: activeThreadId, projectId: activeProjectId },
-      list: draftTodos,
-    },
+    todos: draftTodos,
     images: composerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
@@ -4542,15 +4537,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return inserted;
     },
     insertTodoAtEnd: (todo) => {
-      const refusal = todoRefusal(
-        todo,
-        {
-          projectId: activeProjectId,
-          threadId: activeThreadId,
-          answeringQuestion: questionAttachmentTarget !== null,
-        },
-        threadKeepsTodos(environmentId),
-      );
+      const refusal = todoRefusal(todo, {
+        projectId: activeProjectId,
+        answeringQuestion: questionAttachmentTarget !== null,
+      });
       if (refusal) return refusal;
       const record = todoContextRecord(todo);
       // A task the message already holds is not added twice; its chip takes the current words.

@@ -4297,7 +4297,7 @@
   "d4c2ae84e841347e": ["To usuwa ", ["count"], " zgrupowanych wpisów projektów."],
   "883dcb0264d65bf1": "Te wątki i wszystkie zarchiwizowane wątki zostają usunięte z T3 Code. Sesje dostawców są zachowane.",
   "f8991a490732b907": "Wszystkie zarchiwizowane wątki zostają usunięte z T3 Code. Sesje dostawców są zachowane.",
-  "7e3963820fd952f4": "Zadania projektu również zostaną usunięte.",
+  "9cdd723151e3de8d": "Przechowywane tam zadania projektu również zostaną usunięte.",
   "bebcd316dae945d9": "To usuwa tylko wpisy projektów, a nie pliki na dysku.",
   "35dbd4fa0d95b57e": "Inne wpisy w tym zgrupowanym projekcie pozostają bez zmian.",
   "0e54bead1984a4c7": "Tej akcji nie można cofnąć.",
@@ -8371,8 +8371,10 @@
   ],
   "6bca9fcf8b57ad3b": [["count", "plural", { "one": ["Dodano ", ["count"], " zadanie projektu"], "few": ["Dodano ", ["count"], " zadania projektu"], "many": ["Dodano ", ["count"], " zadań projektu"], "other": ["Dodano ", ["count"], " zadania projektu"] }]],
   "9ba4a786d63e0e27": [["count", "plural", { "one": ["Próbowano dodać ", ["count"], " zadanie projektu"], "few": ["Próbowano dodać ", ["count"], " zadania projektu"], "many": ["Próbowano dodać ", ["count"], " zadań projektu"], "other": ["Próbowano dodać ", ["count"], " zadania projektu"] }]],
-  "4315fdbb592f8c73": [["count", "plural", { "one": ["Ukończono ", ["count"], " zadanie projektu"], "few": ["Ukończono ", ["count"], " zadania projektu"], "many": ["Ukończono ", ["count"], " zadań projektu"], "other": ["Ukończono ", ["count"], " zadania projektu"] }]],
-  "f7956c87e4750c32": [["count", "plural", { "one": ["Próbowano ukończyć ", ["count"], " zadanie projektu"], "few": ["Próbowano ukończyć ", ["count"], " zadania projektu"], "many": ["Próbowano ukończyć ", ["count"], " zadań projektu"], "other": ["Próbowano ukończyć ", ["count"], " zadania projektu"] }]],
+  "617c69ad4ea0422e": [["count", "plural", { "one": ["Zaktualizowano ", ["count"], " zadanie projektu"], "few": ["Zaktualizowano ", ["count"], " zadania projektu"], "many": ["Zaktualizowano ", ["count"], " zadań projektu"], "other": ["Zaktualizowano ", ["count"], " zadania projektu"] }]],
+  "bf90f7420646cbce": [
+    ["count", "plural", { "one": ["Próbowano zaktualizować ", ["count"], " zadanie projektu"], "few": ["Próbowano zaktualizować ", ["count"], " zadania projektu"], "many": ["Próbowano zaktualizować ", ["count"], " zadań projektu"], "other": ["Próbowano zaktualizować ", ["count"], " zadania projektu"] }]
+  ],
   "c2b9464a71145c2c": "Wybierz widżet",
   "25bccb6a4e3571f5": "Nie udało się wczytać tego wątku. Sprawdź, czy jego środowisko jest połączone.",
   "159da61a487ae4d0": ["Wysłano do ", ["title"], "."],

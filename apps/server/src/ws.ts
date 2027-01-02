@@ -4267,9 +4267,9 @@ const layerWsRpc = (
               Effect.andThen(homeWidgets.delete(input.id)),
             ),
           [WS_METHODS.todosSubscribe]: (input) => todos.subscribeList(input),
-          [WS_METHODS.todosAdd]: (input) => todos.add(input),
-          [WS_METHODS.todosUpdate]: (input) => todos.update(input),
-          [WS_METHODS.todosDelete]: (input) => todos.delete(input.id, input.text),
+          [WS_METHODS.todosAdd]: (input) => todos.run({ type: "add", ...input }),
+          [WS_METHODS.todosUpdate]: (input) => todos.run({ type: "update", ...input }),
+          [WS_METHODS.todosDelete]: (input) => todos.run({ type: "delete", ...input }),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),

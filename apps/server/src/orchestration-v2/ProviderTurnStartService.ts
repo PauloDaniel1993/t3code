@@ -2451,10 +2451,8 @@ export const layer: Layer.Layer<
         );
       const promptMessage = yield* ProjectTodos.withCurrentTodos(
         projectTodos,
-        projectionStore,
         session,
         withMessageReferences(providerMessage, session, opensThread),
-        { messageId: providerMessage.id, runId: run.id },
       );
       // Keep the item ID in the handoff so the next turn knows the retry delivered it.
       const historyWithPromptReference = (

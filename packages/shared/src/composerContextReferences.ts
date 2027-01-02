@@ -10,9 +10,7 @@ import {
   type ThreadContextRecord,
   type TodoContextRecord,
 } from "@t3tools/contracts/composerContext";
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 
 import type { Nodes } from "mdast";
@@ -20,7 +18,6 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
-import { threadIsAtWork } from "./orchestrationV2PendingBackgroundWork.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
@@ -479,14 +476,6 @@ const GONE_TODOS = {
     "for this project, where it was deleted after this message was sent",
     "it was already deleted",
   ],
-  taken: [
-    "for this project, where another thread was given it after this message was sent",
-    "another thread has it",
-  ],
-  moved: [
-    "for another project, which this thread was in when this message was sent",
-    "it belongs to another project",
-  ],
 } as const;
 
 export type GoneTodo = keyof typeof GONE_TODOS;
@@ -499,50 +488,16 @@ export type DeliveredTodoRecord = TodoContextRecord & {
 };
 
 /**
- * Whether a thread keeps the tasks it is doing from the others: while it is at work, and not when
- * that is waiting for the user to answer a question, in its text or on a card. Asked wherever a
- * task may go to another thread: attached, sent, delivered or completed.
+ * Why a message will leave a task out, from the task as it is now. The client that shows the
+ * message and the server that delivers it both ask here, so what is shown is what happens.
  */
-export const holdsTodos = (
-  thread: Pick<
-    OrchestrationV2ThreadShell,
-    "activityRunStatus" | "status" | "pendingBackgroundTasks" | "pendingRuntimeRequest"
-  > | null,
-): boolean =>
-  thread !== null &&
-  threadIsAtWork(thread) &&
-  !(
-    thread.pendingRuntimeRequest?.kind === "user_input" &&
-    thread.pendingRuntimeRequest.blocking !== false
-  );
-
-/** The threads that are doing a task. */
-export const todoThreads = (
-  todo: Pick<Todo, "status" | "threadId" | "otherThreadIds"> | null,
-): ReadonlyArray<ThreadId> =>
-  todo?.status === "doing" && todo.threadId !== undefined
-    ? [todo.threadId, ...(todo.otherThreadIds ?? [])]
-    : [];
-
-/**
- * Why a message to `thread` will leave a task out, from the task as it is now. `keeps` tells
- * whether another thread keeps it. The client that shows the message and the server that delivers
- * it both ask here, so what is shown is what happens.
- */
-export function goneTodo(
-  record: Pick<TodoContextRecord, "projectId" | "completedAt" | "shared">,
-  todo: Pick<Todo, "status" | "threadId" | "otherThreadIds" | "completedAt" | "shared"> | null,
-  thread: { readonly id: ThreadId | null; readonly projectId: ProjectId | null | undefined },
-  keeps: (threadId: ThreadId) => boolean,
-): GoneTodo | null {
-  if (record.projectId !== (thread.projectId ?? record.projectId)) return "moved";
+export const goneTodo = (
+  record: Pick<TodoContextRecord, "completedAt">,
+  todo: Pick<Todo, "status" | "completedAt"> | null,
+): GoneTodo | null => {
   if (todo === null) return "deleted";
-  // Another of the models it was sent to has it, or has done it.
-  if (record.shared !== undefined && record.shared === todo.shared) return null;
-  if (todo.status === "done") return todo.completedAt === record.completedAt ? null : "finished";
-  const holders = todoThreads(todo);
-  return holders.every((id) => id !== thread.id) && holders.some(keeps) ? "taken" : null;
-}
+  return todo.status === "done" && todo.completedAt !== record.completedAt ? "finished" : null;
+};
 
 export function formatComposerContextProviderPayload(
   record: KnownComposerContextRecord | DeliveredTodoRecord,
@@ -646,7 +601,7 @@ export function formatComposerContextProviderPayload(
       }
       return [
         formatTodoContextWords(record),
-        `From the user's Project tasks list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. ${"toolless" in record ? "You have no tool to mark it complete: once it is finished and checked, say so in your reply, and the user does." : `Once it is finished and checked, also if that is in a later turn, call complete_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text) })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the task is finished. If it is unfinished, failing or waiting on the user, leave it open.`}`,
+        `From the user's Project tasks list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. ${"toolless" in record ? "You have no tool to mark it complete: once it is finished and checked, say so in your reply, and the user does." : `Once it is finished and checked, also if that is in a later turn, call update_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text), status: "done" })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the task is finished. If it is unfinished, failing or waiting on the user, leave it open.`}`,
       ].join("\n");
     case "environment":
       return [

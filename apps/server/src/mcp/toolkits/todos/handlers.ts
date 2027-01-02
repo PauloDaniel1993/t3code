@@ -1,12 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
-import { type Todo, type TodoError, todoRevision } from "@t3tools/contracts/todo";
+import { type Todo, type TodoError, type TodoRequest, todoRevision } from "@t3tools/contracts/todo";
 import { sliceCodeUnits } from "@t3tools/shared/String";
-import {
-  holdsTodos,
-  sentTodoContexts,
-  todoThreads,
-} from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -19,51 +13,17 @@ const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 const toFailure = (error: TodoError) => invalid(error.message);
 
-const readThread = Effect.fnUntraced(function* (threadId: ThreadId) {
-  const threads = yield* ThreadManagementService.ThreadManagementService;
-  return yield* threads
-    .getThreadShell(threadId)
-    .pipe(Effect.mapError(() => invalid("Could not read the task's thread.")));
-});
-
 /** Every tool works on the calling thread's own project, so lists never mix. */
 const readCaller = Effect.gen(function* () {
-  const scope = yield* McpInvocationContext.McpInvocationContext;
-  const threadId = scope.thread?.threadId;
-  if (threadId === undefined) return yield* invalid("Call this from a T3 Code thread.");
-  const thread = yield* readThread(threadId);
-  if (thread === null) return yield* invalid("This thread no longer exists.");
-  const runId = thread.activeRunId ?? thread.latestRunId;
-  return { threadId, projectId: thread.projectId, runId };
-});
-
-/**
- * A to-do as a thread was last sent it: to have a completion redone, or in a message to several
- * models. Its agent may finish it in a later turn, or before the to-do is in Doing.
- */
-export const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId: TodoId) {
+  const { environmentId, thread: caller } = yield* McpInvocationContext.McpInvocationContext;
+  if (caller === undefined) return yield* invalid("Call this from a T3 Code thread.");
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const { turnItems, runs } = yield* threads
-    .getThreadRecords(threadId, ["turnItems", "runs"], {
-      turnItemTypes: ["user_message"],
-      runStatuses: ["rolled_back"],
-    })
-    .pipe(Effect.mapError(() => invalid("Could not read this thread's messages.")));
-  const rewound = new Set<string | null>(runs.map((run) => run.id));
-  let resumed = false;
-  for (const item of turnItems.toReversed()) {
-    if (item.type !== "user_message" || rewound.has(item.runId)) continue;
-    // A pending one is a steer that its agent is yet to read. One that never reached it is
-    // cancelled, and stays so when Resume, a message without text, sends it again.
-    const { status, messageId } = item;
-    const reached: boolean = status !== "pending" && (status !== "cancelled" || resumed);
-    resumed = item.text === "" && reached;
-    const sent = reached
-      ? sentTodoContexts(item.text, item.context?.records ?? []).find((to) => to.todoId === todoId)
-      : undefined;
-    if (sent !== undefined) return { ...sent, messageId };
-  }
-  return undefined;
+  const thread = yield* threads
+    .getThreadShell(caller.threadId)
+    .pipe(Effect.mapError(() => invalid("Could not read this thread.")));
+  if (thread === null) return yield* invalid("This thread no longer exists.");
+  const { projectId, title } = thread;
+  return { projectId, thread: { environmentId, threadId: caller.threadId, title } };
 });
 
 const linkedCallers = { refused: "change this project's tasks" } as const;
@@ -90,13 +50,27 @@ const cutLength = (lengths: ReadonlyArray<number>) => {
 
 const inFull = (todo: Todo) => ({ ...todo, revision: todoRevision(todo.text) });
 
+/** Makes a change, now or once the machine that has the list is back. */
+const change = Effect.fnUntraced(function* (request: TodoRequest) {
+  const todos = yield* ProjectTodos.ProjectTodos;
+  return yield* todos.run(request, { keep: true }).pipe(
+    Effect.map((changed) => ({ todo: changed.todos.map(inFull)[0] })),
+    Effect.catchIf(
+      ({ reason }) => reason === "kept",
+      ({ message }) => Effect.succeed({ note: message }),
+    ),
+    Effect.mapError(toFailure),
+  );
+});
+
 export const layer = McpToolAccess.toLayer(TodosToolkit, {
   list_todos: McpToolAccess.reads(({ includeCompleted, todoId }) =>
     Effect.gen(function* () {
       const { projectId } = yield* readCaller;
       const todos = yield* ProjectTodos.ProjectTodos;
       const list = yield* todos
-        .list({
+        .run({
+          type: "list",
           projectId,
           ...(todoId === undefined ? {} : { todoIds: [todoId] }),
           ...(includeCompleted ? {} : { completedLimit: 0 }),
@@ -117,33 +91,14 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
   ),
   add_todo: McpToolAccess.writes(
     ({ text }) =>
-      Effect.gen(function* () {
-        const { projectId } = yield* readCaller;
-        const todos = yield* ProjectTodos.ProjectTodos;
-        return yield* todos
-          .add({ projectId, text })
-          .pipe(Effect.map(inFull), Effect.mapError(toFailure));
-      }),
+      Effect.flatMap(readCaller, ({ projectId }) => change({ type: "add", projectId, text })),
     { linkedCallers },
   ),
-  complete_todo: McpToolAccess.writes(
-    ({ todoId, revision }) =>
-      Effect.gen(function* () {
-        const caller = yield* readCaller;
-        const todos = yield* ProjectTodos.ProjectTodos;
-        const todo = yield* todos.find(caller.projectId, todoId).pipe(Effect.mapError(toFailure));
-        const holders = todoThreads(todo);
-        const own = holders.includes(caller.threadId);
-        const idle = own
-          ? []
-          : yield* Effect.filter(holders, (holder) =>
-              Effect.map(readThread(holder), (thread) => !holdsTodos(thread)),
-            );
-        const sent = own ? undefined : yield* lastSent(caller.threadId, todoId);
-        return yield* todos
-          .complete(todoId, { ...caller, idle, sent }, revision)
-          .pipe(Effect.mapError(toFailure));
-      }),
+  update_todo: McpToolAccess.writes(
+    ({ todoId, ...changes }) =>
+      Effect.flatMap(readCaller, (caller) =>
+        change({ type: "update", id: todoId, ...caller, ...changes }),
+      ),
     { linkedCallers },
   ),
 });

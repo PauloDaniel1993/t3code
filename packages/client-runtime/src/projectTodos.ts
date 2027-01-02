@@ -1,4 +1,4 @@
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import {
   type Todo,
@@ -6,12 +6,10 @@ import {
   type TodoListInput,
   type TodoListResult,
   type TodoStatus,
+  type TodoThread,
 } from "@t3tools/contracts/todo";
-import {
-  holdsTodos,
-  todoContextRecord,
-  todoThreads,
-} from "@t3tools/shared/composerContextReferences";
+import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
+import { threadIsAtWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
@@ -22,17 +20,9 @@ import {
 } from "./state/threadStatus.ts";
 
 /** What a list says of its rows, without the count of the open ones, which are all sent. */
-export type TodoRows = Omit<TodoListResult, "openCount">;
+export type TodoRows = Omit<TodoListResult, "openCount" | "awayOn">;
 
-export type TodoRefusal = "other-project" | "other-thread" | "question";
-
-/**
- * Whether a thread keeps the tasks it is doing, as far as this client knows. A list of threads that
- * is `live` leaves out only threads that settled long ago; before that, one that is missing may be
- * at work.
- */
-export const keepsTodos = (shell: Pick<EnvironmentThreadShell, "source"> | null, live: boolean) =>
-  shell === null ? !live : holdsTodos(shell.source);
+export type TodoRefusal = "other-project" | "question";
 
 /** What a task's thread is at, in the order in which one of several speaks for them all. */
 const STATES = ["approval", "input", "action", "working", "failed", "limited", "idle"] as const;
@@ -43,15 +33,9 @@ export const todoAsksUser = (
   state === "approval" || state === "input" || state === "action";
 
 export interface TodoActivity {
-  /** What each thread that is doing the task is at. */
-  readonly threads: ReadonlyArray<{
-    readonly threadId: ThreadId;
-    readonly state: TodoThreadState;
-  }>;
+  readonly threads: ReadonlyArray<TodoThread & { readonly state: TodoThreadState }>;
   /** For them all: that one waits for the user, or else that one is at work, or else that one failed. */
   readonly state: TodoThreadState;
-  /** One of them keeps the task from other threads. */
-  readonly kept: boolean;
 }
 
 /**
@@ -59,52 +43,41 @@ export interface TodoActivity {
  * so Doing alone does not say that one is at work.
  */
 export function todoActivity(
-  todo: Pick<Todo, "status" | "threadId" | "otherThreadIds"> | null,
-  shellOf: (threadId: ThreadId) => EnvironmentThreadShell | null,
-  live: boolean,
+  todo: Pick<Todo, "status" | "threads">,
+  shellOf: (thread: TodoThread) => EnvironmentThreadShell | null,
 ): TodoActivity | null {
-  const all = todoThreads(todo).map((threadId) => {
-    const shell = shellOf(threadId);
-    const kept = keepsTodos(shell, live);
+  if (todo.status !== "doing" || todo.threads.length === 0) return null;
+  const threads = todo.threads.map((thread) => {
+    const shell = shellOf(thread);
+    // This client may not be connected to its machine, and only Doing is known of it then.
+    if (shell === null) return { ...thread, state: "working" as const };
     // As the thread's own row in the list, but a failure stays one once it was read: the task is
     // still there.
-    const row = shell && resolveThreadListRowStatus(shell);
-    const status = shell && row === "ready" ? resolveThreadListStatus(shell) : row;
-    // An agent of its own may be at work on another machine.
-    const atWork = kept || shell?.remoteWorking === true;
+    const row = resolveThreadListRowStatus(shell);
+    const status = row === "ready" ? resolveThreadListStatus(shell) : row;
     const state: TodoThreadState =
       todoAsksUser(status) || status === "failed" || status === "limited"
         ? status
-        : atWork
+        : threadIsAtWork(shell.source) || shell.remoteWorking === true
           ? "working"
           : "idle";
-    return { threadId, state, kept };
+    return { ...thread, state };
   });
-  if (all.length === 0) return null;
   return {
-    threads: all.map(({ threadId, state }) => ({ threadId, state })),
-    state: STATES.find((state) => all.some((one) => one.state === state)) ?? "idle",
-    kept: all.some(({ kept }) => kept),
+    threads,
+    state: STATES.find((state) => threads.some((one) => one.state === state)) ?? "idle",
   };
 }
 
 /**
- * Why a task cannot go into a thread's message: it is on another project's list, another thread
- * is at work with it, or the composer holds an answer to an agent's question, which carries no
- * tasks. One that waits in another thread's message can: the first agent that gets it does it.
+ * Why a task cannot go into a thread's message: it is on another project's list, or the composer
+ * holds an answer to an agent's question, which carries no tasks.
  */
 export function todoRefusal(
-  todo: Pick<Todo, "projectId" | "status" | "threadId" | "otherThreadIds">,
-  target: {
-    readonly projectId: ProjectId | null;
-    readonly threadId: ThreadId | null;
-    readonly answeringQuestion: boolean;
-  },
-  keeps: (threadId: ThreadId) => boolean,
+  todo: Pick<Todo, "projectId">,
+  target: { readonly projectId: ProjectId | null; readonly answeringQuestion: boolean },
 ): TodoRefusal | null {
   if (todo.projectId !== target.projectId) return "other-project";
-  const holders = todoThreads(todo);
-  if (holders.every((id) => id !== target.threadId) && holders.some(keeps)) return "other-thread";
   return target.answeringQuestion ? "question" : null;
 }
 
@@ -126,9 +99,7 @@ export const heldTodoRecords = (list: TodoRows, held: ReadonlyArray<TodoContextR
   list.todos.flatMap((todo) => {
     const record = held.find(({ todoId }) => todoId === todo.id);
     const completedAt = todo.status === "done" ? record?.completedAt : undefined;
-    if (record === undefined) return [];
-    const now = todoContextRecord({ ...todo, completedAt });
-    return [record.shared === undefined ? now : { ...now, shared: record.shared }];
+    return record === undefined ? [] : [todoContextRecord({ ...todo, completedAt })];
   });
 
 /**

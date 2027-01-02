@@ -20,6 +20,7 @@ import {
   TODO_COMPLETED_LIMIT_MAX,
   TODO_TEXT_MAX_CHARS,
   type TodoStatus,
+  type TodoThread,
 } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { sliceCodeUnits } from "@t3tools/shared/String";
@@ -67,7 +68,7 @@ import {
 } from "../../speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
-import { environmentThreadShells, threadKeepsTodos, useTodoActivities } from "../../state/threads";
+import { environmentThreadShells, useTodoActivities } from "../../state/threads";
 import { textDirection } from "../../textDirection";
 import { CircleCheckFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -258,10 +259,8 @@ function TodoField(props: {
 }
 
 function TodoThreadLink(props: {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
-  /** As the list gives it, for a thread this client has not loaded. */
-  listedTitle: string | undefined;
+  /** On any machine. Its title is the list's, for one this client has not loaded. */
+  thread: TodoThread;
   current: boolean;
   /** Unset when the task is not in Doing. */
   state: TodoActivity["state"] | undefined;
@@ -271,9 +270,10 @@ function TodoThreadLink(props: {
   several: boolean;
 }) {
   const gt = useGT();
-  const { environmentId, threadId, state } = props;
+  const { state } = props;
+  const { environmentId, threadId } = props.thread;
   const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
-  const title = useAtomValue(shell, selectShellTitle) ?? props.listedTitle;
+  const title = useAtomValue(shell, selectShellTitle) ?? props.thread.title;
   const openSideChat = useSideChatLinkClick({ environmentId, threadId });
   const instanceId = useAtomValue(shell, selectShellProvider);
   const model = useAtomValue(shell, selectShellModel);
@@ -480,8 +480,8 @@ function TodoRow(props: {
 }) {
   const gt = useGT();
   const { todo, activity, commands, editingFrom } = props;
-  const threads: ReadonlyArray<{ threadId: ThreadId; state?: TodoActivity["state"] }> =
-    activity?.threads ?? (todo.threadId === undefined ? [] : [{ threadId: todo.threadId }]);
+  const threads: ReadonlyArray<TodoThread & { state?: TodoActivity["state"] }> =
+    activity?.threads ?? todo.threads;
   const textId = useId();
   const menuLabelId = useId();
   const rowRef = useRef<HTMLLIElement>(null);
@@ -638,15 +638,13 @@ function TodoRow(props: {
         ) : null}
         {threads.length === 0 ? null : (
           <div className="flex flex-wrap gap-x-2.5">
-            {threads.map(({ threadId, state }) => (
+            {threads.map(({ state, ...thread }) => (
               <TodoThreadLink
-                key={threadId}
-                environmentId={props.environmentId}
-                threadId={threadId}
-                listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
-                current={threadId === props.threadId}
+                key={thread.threadId}
+                thread={thread}
+                current={thread.threadId === props.threadId}
                 state={state}
-                worked={todo.status === "todo" || (done && !todo.byThread)}
+                worked={todo.status === "todo"}
                 several={threads.length > 1}
               />
             ))}
@@ -780,7 +778,7 @@ export function ThreadDetailsTodos(props: {
   const m = useMessages();
   const sectionId = useId();
   const { environmentId, projectId, compact } = props;
-  const canEdit = useAtomValue(serverEnvironment.addTodo.permissionAtom(environmentId));
+  const mayEdit = useAtomValue(serverEnvironment.addTodo.permissionAtom(environmentId));
   const commands = useTodoCommands(environmentId);
   const [open, setOpen] = useLocalStorage("t3code:project-todos-open", DEFAULT_OPEN, OpenSections);
   const toggle = (section: TodoStatus | "tasks") =>
@@ -829,11 +827,13 @@ export function ThreadDetailsTodos(props: {
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
+  /** The machine that has the list, which does not answer: nothing can be changed until it does. */
+  const away = list?.awayOn;
   // Opened again, it has the rows it had before at once, until those of now arrive.
   const [lastRows, setLastRows] = useState<TodoRows>(NO_TODOS);
-  if (list && list !== lastRows && (list.todos.length > 0 || list.openCount === 0))
+  if (list && list !== lastRows && !away && (list.todos.length > 0 || list.openCount === 0))
     setLastRows(list);
-  const activities = useTodoActivities(environmentId, lastRows.todos);
+  const activities = useTodoActivities(lastRows.todos);
   const states = [...activities].map(([id, activity]) => ({ id, state: activity?.state }));
   const [failed, limited, idle] = (["failed", "limited", "idle"] as const).map(
     (wanted) => states.filter(({ state }) => state === wanted).length,
@@ -897,14 +897,15 @@ export function ThreadDetailsTodos(props: {
 
   // Until the list arrives the block shows its heading and the add field, so nothing below jumps.
   const sections = todoSections(lastRows, limits, editing, waiting);
+  const canEdit = mayEdit && away === undefined;
+  const known = list !== null && away === undefined;
   const openCount = list?.openCount ?? 0;
   const total = sections.todo.count + sections.doing.count + sections.done.count;
   const addToMessage = (todo: Todo) => {
-    const refusal = todoRefusal(
-      todo,
-      { projectId, threadId: props.threadId, answeringQuestion: props.answeringQuestion },
-      threadKeepsTodos(environmentId),
-    );
+    const refusal = todoRefusal(todo, {
+      projectId,
+      answeringQuestion: props.answeringQuestion,
+    });
     if (refusal) {
       toastManager.add({
         type: "error",
@@ -944,10 +945,10 @@ export function ThreadDetailsTodos(props: {
             variant="ghost-muted"
             size="micro"
             aria-expanded={open.tasks}
-            aria-label={list ? toggleLabel(open.tasks) : gt`Project tasks`}
+            aria-label={known ? toggleLabel(open.tasks) : gt`Project tasks`}
             onClick={() => toggle("tasks")}
           >
-            <span className="text-2xs tabular-nums">{list ? openCount : null}</span>
+            <span className="text-2xs tabular-nums">{known ? openCount : null}</span>
             {chevron(open.tasks)}
           </Button>
         )
@@ -958,12 +959,12 @@ export function ThreadDetailsTodos(props: {
           key="compact"
           type="button"
           aria-expanded={compactOpen}
-          aria-label={list ? toggleLabel(compactOpen) : gt`Project tasks`}
+          aria-label={known ? toggleLabel(compactOpen) : gt`Project tasks`}
           className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset pointer-coarse:h-9"
           onClick={() => setCompactOpen(!compactOpen)}
         >
           <span className="min-w-0 flex-1 truncate">{gt`Project tasks`}</span>
-          <span className="text-2xs font-medium tabular-nums">{list ? openCount : null}</span>
+          <span className="text-2xs font-medium tabular-nums">{known ? openCount : null}</span>
           {chevron(compactOpen)}
         </button>
       ) : null}
@@ -978,6 +979,11 @@ export function ThreadDetailsTodos(props: {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
         }}
       >
+        {away === undefined ? null : (
+          <p className="px-2.5 pb-1 text-2xs text-muted-foreground">
+            {gt`The list is on ${{ machine: away }}, which does not answer now.`}
+          </p>
+        )}
         {canEdit ? (
           <div className="px-2.5 pb-1">
             <TodoField

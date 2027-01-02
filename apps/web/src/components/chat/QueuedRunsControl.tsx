@@ -38,7 +38,6 @@ import {
   PencilIcon,
   XIcon,
 } from "lucide-react";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -48,7 +47,7 @@ import { useAssetUrls } from "../../assets/assetUrls";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
-import { useQuietThreadProjection, useQuietThreadShellSelector } from "../../state/entities";
+import { useQuietThreadProjection } from "../../state/entities";
 import { useThreadTitle } from "../../state/threadTitles";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -335,7 +334,6 @@ export function QueuedRunsControl({
             >
               <QueuedMessage
                 environmentId={props.environmentId}
-                threadId={props.threadId}
                 message={item.message}
                 previewText={previewText}
                 thumbnails={item.thumbnails}
@@ -546,25 +544,18 @@ export function QueuedRunsControl({
   );
 }
 
-const selectProject = (shell: EnvironmentThreadShell | null) => shell?.projectId;
-
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 
 function QueuedMessageText(props: {
   readonly text: string;
   readonly message: QueuedRunMessage | null | undefined;
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
 }) {
   const { text, message } = props;
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
-  const projectId = useQuietThreadShellSelector(
-    { environmentId: props.environmentId, threadId: props.threadId },
-    selectProject,
-  );
   const tasks = sentTodoContexts(text, message?.context?.records ?? []);
   const { data: list } = useEnvironmentQuery(
     tasks[0] === undefined
@@ -580,13 +571,7 @@ function QueuedMessageText(props: {
       start,
       end,
       node: task ? (
-        <PendingTodoChip
-          key={start}
-          environmentId={props.environmentId}
-          thread={{ id: props.threadId, projectId }}
-          record={task}
-          list={list}
-        />
+        <PendingTodoChip key={start} record={task} list={list} />
       ) : (
         <TodoContextChip key={start} record={{ label, text: label }} />
       ),
@@ -626,7 +611,6 @@ function QueuedMessageText(props: {
 /** A queued turn wears its sent form's attribution; only the dashed edge and controls differ. */
 function QueuedMessage(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
   readonly message: QueuedRunMessage | undefined;
   readonly previewText: string;
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
@@ -751,7 +735,6 @@ function QueuedMessage(props: {
                 text={props.previewText}
                 message={props.message}
                 environmentId={props.environmentId}
-                threadId={props.threadId}
               />
             ) : null}
           </div>

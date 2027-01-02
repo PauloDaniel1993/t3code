@@ -285,11 +285,6 @@ export const TodoContextRecord = Schema.Struct({
   text: TodoText,
   /** When it was finished, for one that is sent to be done again: that completion ends. */
   completedAt: Schema.optional(IsoDateTime),
-  /**
-   * The one send to several models this is part of. Each of them does it, so none leaves it to
-   * another.
-   */
-  shared: Schema.optional(Schema.String),
 });
 export type TodoContextRecord = typeof TodoContextRecord.Type;
 

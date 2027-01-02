@@ -1,11 +1,15 @@
-import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
-import { type Todo, TODO_COMPLETED_LIMIT_MAX, type TodoStatus } from "@t3tools/contracts/todo";
+import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
+import {
+  type Todo,
+  TODO_COMPLETED_LIMIT_MAX,
+  type TodoStatus,
+  type TodoThread,
+} from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { expect, it } from "vite-plus/test";
 
 import {
   heldTodoRecords,
-  keepsTodos,
   sentTodosInput,
   TODO_PAGE,
   todoActivity,
@@ -14,122 +18,70 @@ import {
 } from "./projectTodos.ts";
 
 const app = ProjectId.make("project-app");
-const here = ThreadId.make("thread-a");
-// Every other thread is at work.
-const keeps = () => true;
-const task = (id: string, status: TodoStatus, threadId?: ThreadId): Todo => ({
+const [a, b, c] = ["a", "b", "c"].map((id) => ({
+  environmentId: EnvironmentId.make(`machine-${id}`),
+  threadId: ThreadId.make(`thread-${id}`),
+})) as [TodoThread, TodoThread, TodoThread];
+const task = (id: string, status: TodoStatus, ...threads: ReadonlyArray<TodoThread>): Todo => ({
   id: TodoId.make(id),
   projectId: app,
   text: id,
   status,
-  ...(threadId ? { threadId } : {}),
+  threads,
   createdAt: "2026-12-31T10:00:00.000Z",
 });
 
-it("refuses a task from another project, held by another thread, or in an answer", () => {
-  const target = { projectId: app, threadId: here, answeringQuestion: false };
-  expect(todoRefusal(task("a", "todo"), target, keeps)).toBeNull();
-  expect(todoRefusal(task("a", "doing", here), target, keeps)).toBeNull();
-  expect(todoRefusal(task("a", "doing", ThreadId.make("thread-b")), target, keeps)).toBe(
-    "other-thread",
-  );
-  // A thread that has stopped gives it to the next message that carries it.
-  const taken = task("a", "doing", ThreadId.make("thread-b"));
-  expect(todoRefusal(taken, target, (id) => id !== taken.threadId)).toBeNull();
-  // The thread that finished it has no more say.
-  expect(todoRefusal(task("a", "done", taken.threadId), target, keeps)).toBeNull();
-  expect(todoRefusal(task("a", "todo"), { ...target, projectId: null }, keeps)).toBe(
-    "other-project",
-  );
-  expect(todoRefusal(task("a", "todo"), { ...target, answeringQuestion: true }, keeps)).toBe(
-    "question",
-  );
+it("refuses a task from another project, or in an answer", () => {
+  const target = { projectId: app, answeringQuestion: false };
+  expect(todoRefusal({ projectId: app }, target)).toBeNull();
+  expect(todoRefusal({ projectId: app }, { ...target, projectId: null })).toBe("other-project");
+  expect(todoRefusal({ projectId: app }, { ...target, answeringQuestion: true })).toBe("question");
 });
 
-it("lets a thread keep its tasks while it is at work, or may be", () => {
-  const shell = (source: object) =>
-    keepsTodos({ source: { status: "completed", ...source } as never }, true);
-  expect(shell({ activityRunStatus: "running" })).toBe(true);
-  expect(shell({ status: "queued" })).toBe(true);
-  expect(shell({ pendingBackgroundTasks: [{ kind: "subagent" }] })).toBe(true);
-  // A card that asks the user something stops it, like a question in words. To approve a command is
-  // part of the work, and so is a question that the agent does not wait for.
-  const asks = (kind: string, blocking?: boolean) =>
-    shell({ activityRunStatus: "running", pendingRuntimeRequest: { kind, blocking } });
-  expect(asks("user_input")).toBe(false);
-  expect(asks("user_input", false)).toBe(true);
-  expect(asks("command")).toBe(true);
-  // Not in the list of threads: until that is live it may be one at work, after it settled long ago.
-  expect(keepsTodos(null, false)).toBe(true);
-  expect(keepsTodos(null, true)).toBe(false);
-  // Stopped, with a queued message held until the user sends it, or a dev server left running.
-  expect(shell({ status: "interrupted", handoffBlocked: true })).toBe(false);
-  expect(shell({ pendingBackgroundTasks: [{ kind: "command" }] })).toBe(false);
-});
-
-it("says of a task sent to several models what the busiest of its threads is at", () => {
-  const [a, b, c] = ["thread-a", "thread-b", "thread-c"].map((id) => ThreadId.make(id));
-  const shared = { ...task("a", "doing", a), otherThreadIds: [b!, c!] };
+it("says of a task in several threads what the busiest of them is at", () => {
+  const doing = task("a", "doing", a, b, c);
   const stopped = { runtime: null, source: { status: "completed" } };
   const running = { runtime: null, source: { status: "running", activityRunStatus: "running" } };
-  const asks = {
-    runtime: null,
-    hasPendingUserInput: true,
-    source: { ...running.source, pendingRuntimeRequest: { kind: "user_input" } },
+  const asks = { ...running, hasPendingUserInput: true };
+  const at = (...shells: ReadonlyArray<object | null>) => {
+    const activity = todoActivity(
+      doing,
+      (thread) => shells[doing.threads.indexOf(thread)] as never,
+    )!;
+    expect(activity.threads.map(({ threadId }) => threadId)).toEqual(
+      doing.threads.map(({ threadId }) => threadId),
+    );
+    return [...activity.threads.map(({ state }) => state), activity.state].join(" ");
   };
-  const at = (...shells: ReadonlyArray<object | null>) =>
-    todoActivity(shared, (id) => (shells[[a, b, c].indexOf(id)] ?? null) as never, true);
-  const threads = (...states: ReadonlyArray<string>) =>
-    states.map((state, index) => ({ threadId: [a, b, c][index], state }));
-  expect(at(stopped, stopped, stopped)).toEqual({
-    threads: threads("idle", "idle", "idle"),
-    state: "idle",
-    kept: false,
-  });
-  expect(at(stopped, running, stopped)).toEqual({
-    threads: threads("idle", "working", "idle"),
-    state: "working",
-    kept: true,
-  });
-  // One that waits for the user comes first, and the one at work still keeps the task.
-  expect(at(stopped, running, asks)).toEqual({
-    threads: threads("idle", "working", "input"),
-    state: "input",
-    kept: true,
-  });
-  expect(at({ ...stopped, remoteWorking: true })).toMatchObject({ state: "working" });
-  // One that failed or ran out of its limit is not one that just stopped, and nobody is at work.
+  expect(at(stopped, stopped, stopped)).toBe("idle idle idle idle");
+  expect(at(stopped, running, stopped)).toBe("idle working idle working");
+  // One that waits for the user comes first.
+  expect(at(stopped, running, asks)).toBe("idle working input input");
+  // An agent of its own is at work on another machine, and a machine this client is not connected
+  // to says nothing.
+  expect(at({ ...stopped, remoteWorking: true }, null, stopped)).toBe(
+    "working working idle working",
+  );
+  // One that failed or ran out of its limit is not one that just stopped. Read, a failure leaves the
+  // sidebar, and not the task it left behind.
   const failed = { ...stopped, runtime: { status: "failed" } };
   const limited = { ...stopped, runtime: { status: "failed", lastErrorClass: "usage_limit" } };
-  expect(at(stopped, limited, failed)).toEqual({
-    threads: threads("idle", "limited", "failed"),
-    state: "failed",
-    kept: false,
-  });
-  expect(at(stopped, limited)).toMatchObject({ state: "limited" });
-  expect(at(failed, running)).toMatchObject({ state: "working" });
-  // Its turn failed while a subagent of it is still listed: the sidebar says so, and the task too.
-  const left = { ...stopped.source, pendingBackgroundTasks: [{ kind: "subagent" }] };
-  expect(at({ ...failed, source: left })).toMatchObject({ state: "failed", kept: true });
-  // Read, a failure leaves the sidebar, and not the task it left behind.
   const latestRun = { status: "failed", completedAt: "2026-12-31T10:00:00.000Z" };
-  const lastVisitedAt = "2026-12-31T11:00:00.000Z";
-  expect(at({ ...failed, latestRun, lastVisitedAt })).toMatchObject({ state: "failed" });
-  // Its turn ended on tool calls that were blocked, which the user has yet to see.
-  const denied = { ...stopped, source: { ...stopped.source, latestRunPermissionDenied: true } };
-  expect(at({ ...denied, latestRun })).toMatchObject({ state: "action" });
-  expect(at({ ...denied, latestRun, lastVisitedAt })).toMatchObject({ state: "idle" });
-  expect(todoActivity({ ...shared, status: "done" }, () => null, true)).toBeNull();
-  // It is refused to other threads while one of them is at work, and never to one of them.
-  const target = { projectId: app, threadId: here, answeringQuestion: false };
-  const held = { ...task("a", "doing", b), otherThreadIds: [c!] };
-  expect(todoRefusal(held, target, (id) => id === c)).toBe("other-thread");
-  expect(todoRefusal(held, target, () => false)).toBeNull();
-  expect(todoRefusal({ ...held, otherThreadIds: [c!, here] }, target, keeps)).toBeNull();
+  const read = { ...failed, latestRun, lastVisitedAt: "2026-12-31T11:00:00.000Z" };
+  expect(at(stopped, limited, read)).toBe("idle limited failed failed");
+  expect(at(failed, running, stopped)).toBe("failed working idle working");
+  // Stopped, with a queued message held until the user sends it, or a dev server left running.
+  const held = { ...stopped, source: { status: "interrupted", handoffBlocked: true } };
+  const server = { ...stopped.source, pendingBackgroundTasks: [{ kind: "command" }] };
+  const subagent = { ...stopped.source, pendingBackgroundTasks: [{ kind: "subagent" }] };
+  expect(at(held, { ...stopped, source: server }, { ...stopped, source: subagent })).toBe(
+    "idle idle working working",
+  );
+  expect(todoActivity(task("a", "done", a), () => null)).toBeNull();
 });
 
 it("gives a draft's tasks the words they have now, and asks for each once", () => {
-  const mine = task("a", "doing", here);
+  const mine = task("a", "doing", a);
   const old = { ...task("c", "done"), completedAt: "2026-12-31T11:00:00.000Z" };
   const chip = todoContextRecord;
   // Finished since it was attached, once or once more: its draft keeps asking for what the user
@@ -142,9 +94,6 @@ it("gives a draft's tasks the words they have now, and asks for each once", () =
     const [held] = heldTodoRecords({ todos: [reworded, mine], completedCount: 1 }, [attached]);
     expect(held).toEqual(chip({ ...reworded, completedAt: attached.completedAt }));
   }
-  // Put back for the models that failed, it stays part of that send.
-  const shared = { ...chip(mine), shared: "send" };
-  expect(heldTodoRecords({ todos: [mine], completedCount: 0 }, [shared])).toEqual([shared]);
   // Open again, there is nothing to redo.
   const again = task("c", "todo");
   const reopened = { todos: [again, mine], completedCount: 0 };
@@ -157,7 +106,7 @@ it("gives a draft's tasks the words they have now, and asks for each once", () =
 
 it("pages the sections and keeps a row being edited where it was opened", () => {
   const open = Array.from({ length: TODO_PAGE + 5 }, (_, index) => task(`open-${index}`, "todo"));
-  const doing = task("doing", "doing", here);
+  const doing = task("doing", "doing", a);
   const shown = { todo: TODO_PAGE, doing: TODO_PAGE, done: TODO_PAGE };
   const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, [], []);
   expect(sections.todo).toMatchObject({ count: TODO_PAGE + 5, more: 5, less: true });
@@ -181,9 +130,7 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   expect(todoSections(endless, most, [], []).done.more).toBe(10);
 
   // One whose thread waits for the user is on screen past its page, where it was.
-  const stopped = Array.from({ length: 3 }, (_, index) =>
-    task(`doing-${index}`, "doing", ThreadId.make(`thread-${index}`)),
-  );
+  const stopped = Array.from({ length: 3 }, (_, index) => task(`doing-${index}`, "doing"));
   const asks = todoSections(
     { todos: stopped, completedCount: 0 },
     { ...shown, doing: 1 },

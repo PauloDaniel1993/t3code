@@ -230,7 +230,7 @@ describe("provider projection", () => {
     });
     // The revision says which words the agent got, so a later rewording is noticed.
     expect(projected).toContain(
-      `complete_todo({"todoId":"todo:1","revision":"${todoRevision(record.text)}"})`,
+      `update_todo({"todoId":"todo:1","revision":"${todoRevision(record.text)}","status":"done"})`,
     );
     expect(projected).toContain("Fix the sidebar");
     expect(projected.split("</t3_context>")).toHaveLength(2);
@@ -241,43 +241,17 @@ describe("provider projection", () => {
     // One without T3 Code's tools is not sent looking for them.
     const toolless = formatComposerContextProviderPayload({ ...record, toolless: true });
     expect(toolless).toContain("say so in your reply, and the user does");
-    expect(toolless).not.toContain("complete_todo");
+    expect(toolless).not.toContain("update_todo");
   });
 
-  it("tells which waiting task its thread will leave out", () => {
-    const [own, other] = [ThreadId.make("own"), ThreadId.make("other")];
-    const [app, game] = [ProjectId.make("project-1"), ProjectId.make("project-2")];
-    const at = "2027-01-01T10:00:00.000Z";
-    const gone = (
-      todo: Parameters<typeof goneTodo>[1],
-      record: Partial<Parameters<typeof goneTodo>[0]> = {},
-      atWork = true,
-      projectId?: ProjectId,
-    ) => goneTodo({ projectId: app, ...record }, todo, { id: own, projectId }, () => atWork);
-    expect(gone({ status: "todo" })).toBeNull();
-    expect(gone(null)).toBe("deleted");
-    expect(gone({ status: "done", completedAt: at })).toBe("finished");
-    expect(gone({ status: "done", completedAt: at }, { completedAt: at })).toBeNull();
-    expect(gone({ status: "doing", threadId: other })).toBe("taken");
-    expect(gone({ status: "doing", threadId: other }, {}, false)).toBeNull();
-    expect(gone({ status: "doing", threadId: own })).toBeNull();
-    // Nor any once the thread is in another project.
-    expect(gone({ status: "todo" }, {}, true, app)).toBeNull();
-    expect(gone({ status: "todo" }, {}, true, game)).toBe("moved");
-    // Each of the models it was sent to at once does it, also beside or after the others. None does
-    // one that is deleted, or that a thread of no such send, or the user, has or finished.
-    const shared = { shared: ThreadId.make("draft") };
-    for (const todo of [
-      { status: "doing", threadId: other },
-      { status: "done", completedAt: at },
-    ] as const) {
-      const left = todo.status === "done" ? "finished" : "taken";
-      expect(gone({ ...todo, ...shared }, shared)).toBeNull();
-      expect(gone(todo, shared)).toBe(left);
-      expect(gone({ ...todo, shared: ThreadId.make("earlier draft") }, shared)).toBe(left);
-      expect(gone({ ...todo, ...shared })).toBe(left);
-    }
-    expect(gone(null, shared)).toBe("deleted");
+  it("tells which waiting task its agent is to leave out", () => {
+    const completedAt = "2027-01-01T10:00:00.000Z";
+    const done = { status: "done", completedAt } as const;
+    expect(goneTodo({}, null)).toBe("deleted");
+    expect(goneTodo({}, { status: "doing" })).toBeNull();
+    expect(goneTodo({}, done)).toBe("finished");
+    // It was sent to be done again.
+    expect(goneTodo({ completedAt }, done)).toBeNull();
   });
 
   it("keeps a skill name in a linked task from starting the skill, and unlinks a task as its words", () => {

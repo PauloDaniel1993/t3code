@@ -519,7 +519,6 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
-  Todo,
   TodoAddInput,
   TodoDeleteInput,
   TodoError,
@@ -2831,19 +2830,19 @@ const WsTodosSubscribeRpc = Rpc.make(WS_METHODS.todosSubscribe, {
 
 const WsTodosAddRpc = Rpc.make(WS_METHODS.todosAdd, {
   payload: TodoAddInput,
-  success: Todo,
+  success: TodoListResult,
   error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
 });
 
 const WsTodosUpdateRpc = Rpc.make(WS_METHODS.todosUpdate, {
   payload: TodoUpdateInput,
-  success: Todo,
+  success: TodoListResult,
   error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
 });
 
 const WsTodosDeleteRpc = Rpc.make(WS_METHODS.todosDelete, {
   payload: TodoDeleteInput,
-  success: TodoDeleteInput,
+  success: TodoListResult,
   error: Schema.Union([TodoError, EnvironmentAuthorizationError]),
 });
 

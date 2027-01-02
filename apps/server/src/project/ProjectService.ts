@@ -74,7 +74,7 @@ import {
   projectFolders,
   sameProjectFolders,
 } from "../workspace/WorkspaceFolders.ts";
-import * as ProjectTodos from "../todos/ProjectTodos.ts";
+import * as TodoStore from "../todos/TodoStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { allocateFolderLabels, isSamePath } from "@t3tools/shared/workspaceFolders";
@@ -1833,9 +1833,9 @@ export const make = Effect.gen(function* () {
       // the same transaction: another window may be adding one now.
       let hasTasks = false;
       const removeTasks = Effect.gen(function* () {
-        hasTasks = input.force !== true && (yield* ProjectTodos.hasAny(projectId));
+        hasTasks = input.force !== true && (yield* TodoStore.hasAny(projectId));
         if (hasTasks) return yield* new ProjectNotEmptyError({ projectId });
-        yield* ProjectTodos.removeProject(projectId);
+        yield* TodoStore.removeProject(projectId);
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       yield* commit(
         { type: "project.delete", commandId: input.commandId, projectId },

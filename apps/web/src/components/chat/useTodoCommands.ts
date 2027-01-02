@@ -30,11 +30,10 @@ export function useTodoCommands(environmentId: EnvironmentId) {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      const refusals = {
+      const refusals: Partial<Record<NonNullable<TodoError["reason"]>, string>> = {
         reworded,
         full: gt`This project already has ${{ count: TODO_OPEN_MAX }} open tasks. Finish or delete one first.`,
         missing: gt`This task no longer exists.`,
-        "no-project": gt`This project no longer exists.`,
       };
       toastManager.add({
         type: "error",

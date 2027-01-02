@@ -1,4 +1,3 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TodoContextRecord } from "@t3tools/contracts/composerContext";
 import type { TodoListResult } from "@t3tools/contracts/todo";
 import {
@@ -9,7 +8,6 @@ import {
 import { ListRestartIcon, ListTodoIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
-import { useTodoActivities } from "../state/threads";
 import { textDirection } from "../textDirection";
 import { ContextChipPopover } from "./contextChipParts";
 
@@ -27,8 +25,6 @@ export function TodoContextChip(props: {
   const leftOut = {
     finished: gt`Left out: already complete`,
     deleted: gt`Left out: deleted`,
-    taken: gt`Left out: another thread has it`,
-    moved: gt`Left out: it is on another project's list`,
   };
   const reason = props.gone ? leftOut[props.gone] : null;
   const name = redo ? gt`Completed task to redo, ${{ label }}` : gt`Task, ${{ label }}`;
@@ -56,25 +52,22 @@ export function TodoContextChip(props: {
   );
 }
 
-export interface PendingTodos {
-  readonly environmentId: EnvironmentId;
-  readonly thread: Parameters<typeof goneTodo>[2];
-  /** The message's tasks as they are now. */
-  readonly list: TodoListResult | null;
-}
-
 /**
  * The task of a message no agent has yet, a draft's or a waiting one's, as its agent would get it
  * now: reworded, or to be left out.
  */
-export function PendingTodoChip(props: PendingTodos & { readonly record: TodoContextRecord }) {
-  const { environmentId, thread, list, record } = props;
+export function PendingTodoChip(props: {
+  readonly record: TodoContextRecord;
+  /** The message's tasks as they are now. */
+  readonly list: TodoListResult | null | undefined;
+}) {
+  const { record } = props;
+  const list = props.list?.awayOn === undefined ? props.list : undefined;
   const todo = list?.todos.find(({ id }) => id === record.todoId) ?? null;
-  const activity = useTodoActivities(environmentId, todo === null ? [] : [todo]).get(record.todoId);
   return (
     <TodoContextChip
       record={todo ? todoContextRecord({ ...todo, completedAt: record.completedAt }) : record}
-      gone={list ? goneTodo(record, todo, thread, () => activity?.kept === true) : null}
+      gone={list ? goneTodo(record, todo) : null}
     />
   );
 }

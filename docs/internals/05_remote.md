@@ -15,6 +15,10 @@ across competing initializers.
   Even Full access needs [layout approval](04_environment-auth.md#non-standard-principals).
 - Keep thread relay read-only. Only Full access can mint client pairing on the target.
   Enforce it there. Keep pairing human-triggered and check every delegated scope for new links.
+- [Project tasks](../../apps/server/src/todos/TodoRelay.ts) are the one thing a target may ask of the
+  environment that linked it, at any access level. The caller holds a request open there and answers
+  on the next, so the target needs no way in. It can read and change task lists of any project, and
+  agents act on their words: trust a target with that before linking it, and relay nothing else.
 
 ## Route traps
 

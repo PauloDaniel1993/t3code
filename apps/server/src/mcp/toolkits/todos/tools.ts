@@ -1,6 +1,6 @@
 import { TodoId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { Todo, TodoText } from "@t3tools/contracts/todo";
+import { Todo, TodoStatus, TodoText } from "@t3tools/contracts/todo";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
@@ -20,8 +20,13 @@ const shared = {
   ],
 };
 
-/** A to-do as an agent reads it. A cut one has no revision: it cannot be completed unread. */
+/** A to-do as an agent reads it. A cut one has no revision: it cannot be changed unread. */
 const ReadTodo = Schema.Struct({ ...Todo.fields, revision: Schema.optional(Schema.String) });
+/** A change that another machine gets later has no to-do to show yet. */
+const Changed = Schema.Struct({
+  todo: Schema.optional(ReadTodo),
+  note: Schema.optional(Schema.String),
+});
 
 const ListTodosTool = Tool.make("list_todos", {
   ...shared,
@@ -47,27 +52,29 @@ const AddTodoTool = Tool.make("add_todo", {
   ...shared,
   description: "Add a task to the user's Project tasks list for this project, only when they ask.",
   parameters: Schema.Struct({ text: TodoText }),
-  success: ReadTodo,
+  success: Changed,
 })
   .annotate(Tool.Title, "Add a project task")
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const CompleteTodoTool = Tool.make("complete_todo", {
+const UpdateTodoTool = Tool.make("update_todo", {
   ...shared,
   description:
-    "Mark a task of the user's Project tasks list done, once its work is finished and checked. Leave it open while anything is unfinished, failing or waiting on the user.",
+    "Change a task of the user's Project tasks list. Set status to doing when you begin one from the list, to done once its work is finished and checked, and to todo to give it back. Leave it open while anything is unfinished, failing or waiting on the user. Reword it only when the user asks.",
   parameters: Schema.Struct({
     todoId: TodoId,
     revision: Schema.String.check(Schema.isMaxLength(16)).annotate({
       description: "The revision given with the task. list_todos returns the current one.",
     }),
+    status: Schema.optional(TodoStatus),
+    text: Schema.optional(TodoText),
   }),
-  success: Todo,
+  success: Changed,
 })
-  .annotate(Tool.Title, "Complete a project task")
+  .annotate(Tool.Title, "Update a project task")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const TodosToolkit = Toolkit.make(ListTodosTool, AddTodoTool, CompleteTodoTool);
+export const TodosToolkit = Toolkit.make(ListTodosTool, AddTodoTool, UpdateTodoTool);

@@ -1,4 +1,4 @@
-import { keepsTodos, todoActivity } from "@t3tools/client-runtime/project-todos";
+import { todoActivity } from "@t3tools/client-runtime/project-todos";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -22,7 +22,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
-import type { Todo } from "@t3tools/contracts/todo";
+import type { Todo, TodoThread } from "@t3tools/contracts/todo";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -99,30 +99,21 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-/** Whether a thread of this environment keeps the tasks it is doing, asked when one is attached. */
-export const threadKeepsTodos = (environmentId: EnvironmentId) => (threadId: ThreadId) =>
-  keepsTodos(
-    appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId })),
-    appAtomRegistry.get(environmentShell.statusAtom(environmentId)) === "live",
-  );
 const todoActivitiesAtom = Atom.family((key: string) => {
-  const [environmentId, tasks] = JSON.parse(key) as [
-    EnvironmentId,
-    ReadonlyArray<Pick<Todo, "id" | "status" | "threadId" | "otherThreadIds">>,
-  ];
-  return Atom.make((get) => {
-    const live = get(environmentShell.statusAtom(environmentId)) === "live";
-    const shellOf = (threadId: ThreadId) =>
-      get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }));
-    return new Map(tasks.map((todo) => [todo.id, todoActivity(todo, shellOf, live)]));
-  });
+  const tasks = JSON.parse(key) as ReadonlyArray<Pick<Todo, "id" | "status" | "threads">>;
+  const shellAtom = ({ environmentId, threadId }: TodoThread) =>
+    environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+  return Atom.make(
+    (get) =>
+      new Map(tasks.map((todo) => [todo.id, todoActivity(todo, (one) => get(shellAtom(one)))])),
+  );
 });
 /** What the threads of each of these tasks that is in Doing are at, by task. */
-export function useTodoActivities(environmentId: EnvironmentId, todos: ReadonlyArray<Todo>) {
-  const doing = todos.flatMap(({ id, status, threadId, otherThreadIds }) =>
-    status === "doing" ? [{ id, status, threadId, otherThreadIds }] : [],
+export function useTodoActivities(todos: ReadonlyArray<Todo>) {
+  const doing = todos.flatMap(({ id, status, threads }) =>
+    status === "doing" ? [{ id, status, threads }] : [],
   );
-  return useAtomValue(todoActivitiesAtom(JSON.stringify([environmentId, doing])));
+  return useAtomValue(todoActivitiesAtom(JSON.stringify(doing)));
 }
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

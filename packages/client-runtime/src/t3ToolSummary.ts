@@ -1748,15 +1748,15 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
-    case "complete-todo": {
+    case "update-todo": {
       const count = selected.length;
       label = done
         ? resolve(
             msg`${plural(
               { count },
               {
-                one: part`Completed ${{ count }} project task`,
-                other: part`Completed ${{ count }} project tasks`,
+                one: part`Updated ${{ count }} project task`,
+                other: part`Updated ${{ count }} project tasks`,
               },
             )}`,
           )
@@ -1764,8 +1764,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to complete ${{ count }} project task`,
-                other: part`Tried to complete ${{ count }} project tasks`,
+                one: part`Tried to update ${{ count }} project task`,
+                other: part`Tried to update ${{ count }} project tasks`,
               },
             )}`,
           );

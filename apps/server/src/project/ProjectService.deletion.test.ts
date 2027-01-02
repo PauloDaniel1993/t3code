@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   NodeId,
   ProjectId,
@@ -39,7 +40,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as ProjectService from "./ProjectService.ts";
-import * as ProjectTodos from "../todos/ProjectTodos.ts";
+import * as TodoStore from "../todos/TodoStore.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as WorkspaceFiles from "./WorkspaceFiles.ts";
 import * as WorkspaceFolderResolver from "./WorkspaceFolderResolver.ts";
@@ -445,13 +446,15 @@ it.effect("deletes a project without force once its imported threads were delete
       assert.deepEqual(legacy, [{ deleted_at: null }]);
 
       // Its task list is deleted with it, so a task keeps it from counting as empty.
-      const todos = yield* ProjectTodos.ProjectTodos;
-      const task = yield* todos.add({ projectId, text: "Ship it" });
+      const run = yield* TodoStore.make(EnvironmentId.make("here"), () => Effect.void);
+      const add = (text: string) =>
+        Effect.map(run({ type: "add", projectId, text }), ({ todos }) => todos[0]!);
+      const task = yield* add("Ship it");
       const withTask = yield* service
         .delete({ commandId: CommandId.make("command:emptied:with-task"), projectId })
         .pipe(Effect.flip);
       assert.equal(withTask._tag, "ProjectNotEmptyError");
-      yield* todos.delete(task.id);
+      yield* run({ type: "delete", id: task.id });
 
       // So does one that another window adds right before the removal commits.
       const added = yield* Ref.make(Option.none<Todo>());
@@ -459,7 +462,7 @@ it.effect("deletes a project without force once its imported threads were delete
         Effect.provideService(EventSink.EventSinkV2, {
           ...eventSink,
           commitProjectCommand: (input) =>
-            todos.add({ projectId, text: "Just in time" }).pipe(
+            add("Just in time").pipe(
               Effect.orDie,
               Effect.flatMap((todo) => Ref.set(added, Option.some(todo))),
               Effect.andThen(eventSink.commitProjectCommand(input)),
@@ -472,8 +475,9 @@ it.effect("deletes a project without force once its imported threads were delete
       assert.equal(raced._tag, "ProjectNotEmptyError");
       assert.isTrue(Option.isSome(yield* service.getById(projectId)));
       const kept = Option.getOrThrow(yield* Ref.get(added));
-      assert.deepEqual((yield* todos.list({ projectId })).todos, [kept]);
-      yield* todos.delete(kept.id);
+      const list = Effect.map(run({ type: "list", projectId }), ({ todos }) => todos);
+      assert.deepEqual(yield* list, [kept]);
+      yield* run({ type: "delete", id: kept.id });
 
       const deleted = yield* service.delete({
         commandId: CommandId.make("command:emptied:project-delete"),
@@ -483,10 +487,10 @@ it.effect("deletes a project without force once its imported threads were delete
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
 
       // A window that still shows the removed project cannot add a task nobody would see.
-      const late = yield* todos.add({ projectId, text: "Too late" }).pipe(Effect.flip);
+      const late = yield* add("Too late").pipe(Effect.flip);
       assert.equal(late.message, "This project no longer exists.");
-      assert.deepEqual((yield* todos.list({ projectId })).todos, []);
-    }).pipe(Effect.provide(ProjectTodos.layer.pipe(Layer.provideMerge(layerServices))));
+      assert.deepEqual(yield* list, []);
+    }).pipe(Effect.provide(Layer.merge(layerServices, NodeCrypto.layerSecureRandom)));
   }).pipe(Effect.provide(layerDatabase)),
 );
 

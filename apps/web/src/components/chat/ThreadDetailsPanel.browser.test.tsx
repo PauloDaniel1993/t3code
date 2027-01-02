@@ -279,8 +279,7 @@ import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
-import { environmentShell } from "../../state/shell";
-import { environmentThreadShells, threadKeepsTodos } from "../../state/threads";
+import { environmentThreadShells } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { useThreadRepositoryPinsStore } from "../../threadRepositoryPinsStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -853,6 +852,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
     projectId,
     text,
     status,
+    threads: [],
     createdAt: "2026-12-31T00:00:00.000Z",
     ...(status === "done" ? { completedAt: "2026-12-31T01:00:00.000Z" } : {}),
   });
@@ -1057,6 +1057,7 @@ it("drags a task onto the composer", async () => {
     projectId: ProjectId.make("project"),
     text: "Fix the sidebar",
     status: "todo",
+    threads: [],
     createdAt: "2026-12-31T00:00:00.000Z",
   };
   using _live = vi
@@ -1096,21 +1097,23 @@ it("drags a task onto the composer", async () => {
     </RegistryContext.Provider>,
   );
   await userEvent.dragAndDrop(page.getByText("Fix the sidebar"), page.getByTestId("composer"));
-  const { createdAt: _createdAt, ...task } = todo;
+  const { createdAt: _createdAt, status: _status, threads: _threads, ...task } = todo;
   expect(dropped).toEqual([task]);
 });
 
-it("says when the thread that holds a Doing task stopped, and lets another take it", async () => {
+it("says what the threads that have a task are at, and where the list is", async () => {
   const projectId = ProjectId.make("project");
   const running = Atom.make(true);
   const asking = Atom.make<object>({});
   const listed = Atom.make(true).pipe(Atom.keepAlive);
-  const doing = { status: "doing", threadId: threadRef.threadId } as const;
-  const held =
-    Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle" | "otherThreadIds" | "byThread">>(
-      doing,
-    );
-  const secondModel = ThreadId.make("second model");
+  const doing = { status: "doing", threads: [threadRef] } as const;
+  const held = Atom.make<Pick<Todo, "status" | "threads">>(doing);
+  const away = Atom.make<string | undefined>(undefined);
+  // On another machine.
+  const secondModel = {
+    environmentId: EnvironmentId.make("second machine"),
+    threadId: ThreadId.make("second model"),
+  };
   const secondRuns = Atom.make(true).pipe(Atom.keepAlive);
   const secondShell = Atom.make((get) => ({
     title: "Fix the build, again",
@@ -1131,13 +1134,12 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
       : null,
   );
   shells.mockImplementation(
-    ({ threadId }) => (threadId === secondModel ? secondShell : firstShell) as never,
+    ({ threadId }) => (threadId === secondModel.threadId ? secondShell : firstShell) as never,
   );
-  const threadList = Atom.make("live");
-  using _list = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(threadList as never);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockReturnValue(
     Atom.make((get) =>
       AsyncResult.success({
+        ...(get(away) === undefined ? {} : { awayOn: get(away) }),
         todos: [
           {
             id: TodoId.make("todo:1"),
@@ -1216,7 +1218,7 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   }
   appAtomRegistry.set(asking, {});
   // Another of the models it was sent to is at work with it still: each has its own link and state.
-  appAtomRegistry.set(held, { ...doing, otherThreadIds: [secondModel] });
+  appAtomRegistry.set(held, { ...doing, threads: [threadRef, secondModel] });
   const second = (note = "") =>
     page.getByRole("link", { name: `Codex · GPT-5.5, Fix the build, again${note}`, exact: true });
   await expect.element(second()).toBeVisible();
@@ -1236,59 +1238,43 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
     .element(page.getByRole("link", { name: "Codex · GPT-5.5, Fix the build · Idle" }))
     .toBeInTheDocument();
 
-  // One that settled long ago is not in the list of threads, which says so only once it is live.
+  // One this client has not loaded is named by the title that comes with the task, and nothing is
+  // known of what it is at.
   appAtomRegistry.set(listed, false);
-  const keeps = () => threadKeepsTodos(threadRef.environmentId)(threadRef.threadId);
-  // Its row still opens it, by the title its server sends with the task.
-  const link = (name: string) => page.getByRole("link", { name });
-  const old = { threadTitle: "Fix the old build" };
-  appAtomRegistry.set(held, { ...doing, ...old });
-  await expect.element(link("Fix the old build · Idle")).toBeVisible();
+  const link = (name: string) => page.getByRole("link", { name, exact: true });
+  const old = { ...doing, threads: [{ ...threadRef, title: "Fix the old build" }] };
+  appAtomRegistry.set(held, old);
+  await expect.element(link("Fix the old build")).toBeVisible();
+  await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
   // One that gave the task back is where it was worked on.
-  appAtomRegistry.set(held, { ...doing, ...old, status: "todo" });
+  appAtomRegistry.set(held, { ...old, status: "todo" });
   await expect.element(link("Worked on in Fix the old build")).toBeVisible();
-  // One that finished the task is named too, and one that was deleted is not with the task.
-  appAtomRegistry.set(held, { ...doing, ...old, status: "done", byThread: true });
+  appAtomRegistry.set(held, { ...old, status: "done" });
   await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();
   // An earlier test may have left it open.
   const closed = page.getByRole("button", { name: /^Complete/, expanded: false });
   if (closed.query() !== null) await closed.click();
-  await expect
-    .element(page.getByRole("link", { name: old.threadTitle, exact: true }))
-    .toBeVisible();
-  // The user ticked it: that thread only worked on it.
-  appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
-  await expect.element(link("Worked on in Fix the old build")).toBeVisible();
-  appAtomRegistry.set(held, { status: "done" });
-  await expect.element(page.getByRole("link")).not.toBeInTheDocument();
-  await expect.element(page.getByText("Fix the sidebar")).toBeVisible();
+  await expect.element(link("Fix the old build")).toBeVisible();
   appAtomRegistry.set(held, doing);
-  expect(keeps()).toBe(false);
-  appAtomRegistry.set(threadList, "synchronizing");
-  await expect.element(page.getByText(/idle/i)).not.toBeInTheDocument();
-  expect(keeps()).toBe(true);
-  appAtomRegistry.set(threadList, "live");
   appAtomRegistry.set(listed, true);
 
-  // While it works it keeps the task from that other thread's message, and gives it up after.
+  // The machine that has the list does not answer: it says which, and nothing can be changed.
+  const field = page.getByRole("textbox", { name: "Add a project task" });
+  await expect.element(field).toBeVisible();
+  appAtomRegistry.set(away, "Central");
+  await expect
+    .element(page.getByText("The list is on Central, which does not answer now."))
+    .toBeVisible();
+  await expect.element(field).not.toBeInTheDocument();
+  await expect.element(page.getByRole("checkbox", { name: "Fix the sidebar" })).toBeDisabled();
+  appAtomRegistry.set(away, undefined);
+  await expect.element(field).toBeVisible();
+
   using toast = vi.spyOn(toastManager, "add");
-  const drafts = useComposerDraftStore.getState();
-  onTestFinished(() => drafts.setEnvironmentContexts(threadRef, []));
   const choose = async (action: string) => {
     await page.getByRole("button", { name: "Task actions Fix the sidebar" }).click();
     await page.getByRole("menuitem", { name: action }).click();
   };
-  appAtomRegistry.set(running, true);
-  await choose("Add to message");
-  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Unable to add to chat" }));
-  expect(drafts.getComposerDraft(threadRef)?.environmentContexts ?? []).toEqual([]);
-  appAtomRegistry.set(running, false);
-  await expect.element(page.getByText("· Idle")).toBeVisible();
-  await choose("Add to message");
-  expect(drafts.getComposerDraft(threadRef)?.environmentContexts).toMatchObject([
-    { text: "Fix the sidebar" },
-  ]);
-
   // A delete and a tick name the words they are meant for, and say so when the task has others.
   const asked: unknown[] = [];
   let reason: TodoError["reason"] = "reworded";
@@ -1318,7 +1304,8 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   for (const [refusal, words] of [
     ["full", /^This project already has 200 open tasks/],
     ["missing", /^This task no longer exists/],
-    ["no-project", /^This project no longer exists/],
+    // It names the machine with the list.
+    ["away", /^As the server words it/],
   ] as const) {
     reason = refusal;
     await choose("Move to To do");
@@ -1350,6 +1337,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
               projectId,
               text,
               status: "todo" as const,
+              threads: [],
               createdAt: "2026-12-31T00:00:00.000Z",
             })),
             openCount: get(sidebarDone) ? 2 : 3,

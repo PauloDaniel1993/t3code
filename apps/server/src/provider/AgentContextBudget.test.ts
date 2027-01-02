@@ -214,7 +214,6 @@ const layerIdentityAndStores = Layer.mergeAll(
   DocumentText.layer,
   EnvironmentThemeService.layer,
   HomeWidgets.layer,
-  ProjectTodos.layer,
   HostResources.layer,
   ProjectStore.layer,
   ProjectionStoreV2.layer,
@@ -271,6 +270,7 @@ const layerRepos = Layer.mergeAll(
   SourceControlRepositoryService.layer,
   IssueTrackerConnections.layer,
   TextGeneration.layer,
+  ProjectTodos.layer,
 ).pipe(Layer.provideMerge(layerSourceControl));
 
 const layerProjectsAndGit = Layer.mergeAll(
