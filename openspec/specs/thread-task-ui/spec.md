@@ -23,6 +23,19 @@ SHALL be unchanged by owning tasks.
 - **WHEN** the sidebar renders the thread list
 - **THEN** a task thread appears only inside its parent's group and not as a top-level row
 
+#### Scenario: Task of a side chat
+
+- **WHEN** a side chat starts a task
+- **THEN** the task row renders under the thread the side chat belongs to, since a side chat has no
+  sidebar row of its own
+
+#### Scenario: Task in another project under a project filter
+
+- **WHEN** the sidebar is filtered to a project and a listed thread owns a task that runs in another
+  project
+- **THEN** the task stays in that thread's group, and a task whose thread the filter hides is not
+  listed
+
 #### Scenario: Task row anatomy
 
 - **WHEN** a task row renders

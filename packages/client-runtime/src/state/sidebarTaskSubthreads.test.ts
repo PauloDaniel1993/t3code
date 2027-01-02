@@ -202,7 +202,7 @@ describe("sidebar delegated task grouping", () => {
     expect(result.topLevel).toEqual(rows);
     expect(result.tasksByParent.size).toBe(0);
   });
-  it("hides tasks when disabled, including surviving orphans, but keeps ordinary forks and never lists side chats", () => {
+  it("hides tasks when disabled, including surviving orphans, keeps ordinary forks, and lists a side chat's task but never the side chat", () => {
     const parent = thread("parent");
     const fork = child("fork", {
       lineage: { ...child("fork").lineage, relationshipToParent: "fork" },
@@ -213,7 +213,10 @@ describe("sidebar delegated task grouping", () => {
     const orphan = child("orphan", {
       lineage: { ...child("orphan").lineage, parentThreadId: ThreadId.make("deleted") },
     });
-    const rows = [parent, child("task"), orphan, fork, sideChat];
+    const sideChatTask = child("side-chat-task", {
+      lineage: { ...child("side-chat-task").lineage, parentThreadId: sideChat.id },
+    });
+    const rows = [parent, child("task"), orphan, fork, sideChat, sideChatTask];
     const group = createSidebarTaskGrouper();
     const disabled = group({
       threads: rows,
@@ -229,10 +232,14 @@ describe("sidebar delegated task grouping", () => {
       supportsTasks: () => true,
       enabled: true,
     });
-    expect(restored.tasksByParent.get("local:parent")?.map((task) => task.id)).toEqual(["task"]);
+    expect(restored.tasksByParent.get("local:parent")?.map((task) => task.id)).toEqual([
+      "task",
+      "side-chat-task",
+    ]);
+    expect(restored.tasksByParent.size).toBe(1);
     expect(restored.topLevel).toEqual([parent, fork]);
   });
-  it("scopes joins by environment, filters projects before joining, and leaves orphans hidden", () => {
+  it("scopes joins by environment, filters tasks by their thread's project, and leaves orphans hidden", () => {
     const local = child("child");
     const remote = child("remote-child", { environmentId: EnvironmentId.make("remote") });
     const crossProject = child("cross", { projectId: ProjectId.make("other") });
@@ -266,7 +273,14 @@ describe("sidebar delegated task grouping", () => {
       scopedProjectKeys: new Set([`local:${local.projectId}`]),
       supportsTasks: () => true,
     });
-    expect(scoped.tasksByParent.get("local:parent")).toEqual([local]);
+    expect(scoped.tasksByParent.get("local:parent")).toEqual([local, crossProject]);
+    const otherProject = group({
+      threads: [thread("parent"), local, remote, crossProject],
+      scopedProjectKeys: new Set([`local:${crossProject.projectId}`]),
+      supportsTasks: () => true,
+    });
+    expect(otherProject.topLevel).toEqual([]);
+    expect(otherProject.tasksByParent.size).toBe(0);
   });
   it("groups a task a linked environment runs under the delegating thread, scoped by its project", () => {
     const parent = thread("parent");

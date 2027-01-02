@@ -52,7 +52,10 @@ export function sidebarTaskRequestWord(
   return resolve(request === "approval" ? THREAD_STATUS_TEXT.approval : THREAD_STATUS_TEXT.input);
 }
 
-/** Filter first, then join within one environment. Reuse unchanged child arrays on shell updates. */
+/**
+ * Join within one environment, then filter: a task follows its thread's project.
+ * Reuse unchanged child arrays on shell updates.
+ */
 export function createSidebarTaskGrouper() {
   let previous = new Map<string, ReadonlyArray<Thread>>();
   let previousNative = new Map<string, ReadonlyArray<Thread>>();
@@ -81,7 +84,7 @@ export function createSidebarTaskGrouper() {
       }
       return parents.get(environmentId)?.get(parentId);
     };
-    // Flatten to the nearest displayed ancestor, as V2 can delegate below a task.
+    // Flatten to the nearest displayed ancestor, as V2 can delegate below a task or a side chat.
     const displayedAncestor = (thread: Thread, start: Thread | undefined) => {
       let parent = start;
       const seen = new Set([
@@ -92,7 +95,10 @@ export function createSidebarTaskGrouper() {
         if (seen.has(key)) return undefined;
         seen.add(key);
         const ancestorId = parent.lineage.parentThreadId;
-        if (ancestorId !== null && isSidebarTaskThread(parent)) {
+        if (
+          ancestorId !== null &&
+          (isSidebarTaskThread(parent) || parent.lineage.sideChat === true)
+        ) {
           parent = findParent(parent.environmentId, ancestorId);
           continue;
         }
@@ -104,6 +110,9 @@ export function createSidebarTaskGrouper() {
       }
       return parent;
     };
+    const inProjectFilter = (thread: Thread) =>
+      input.scopedProjectKeys === null ||
+      input.scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`);
     const addTask = (parent: Thread, thread: Thread) => {
       const key = scopedThreadKey({ environmentId: parent.environmentId, threadId: parent.id });
       const group = grouped.get(key);
@@ -124,21 +133,31 @@ export function createSidebarTaskGrouper() {
                 findParent(delegatedFrom.environmentId, delegatedFrom.threadId),
               );
         if (parent !== undefined && input.supportsTasks(parent)) {
-          if (
-            input.scopedProjectKeys === null ||
-            input.scopedProjectKeys.has(`${parent.environmentId}:${parent.projectId}`)
-          )
-            addTask(parent, thread);
+          if (inProjectFilter(parent)) addTask(parent, thread);
           continue;
         }
       }
-      if (
-        thread.lineage.sideChat === true ||
-        (input.scopedProjectKeys !== null &&
-          !input.scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`))
-      )
-        continue;
+      if (thread.lineage.sideChat === true) continue;
       const parentId = thread.lineage.parentThreadId;
+      if (
+        input.enabled !== false &&
+        parentId !== null &&
+        isSidebarTaskThread(thread) &&
+        input.supportsTasks(thread)
+      ) {
+        const parent = displayedAncestor(thread, findParent(thread.environmentId, parentId));
+        // Older servers may retain children after parent removal. Only their
+        // surviving work belongs at top level, within the project filter.
+        if (parent === undefined) {
+          if (
+            inProjectFilter(thread) &&
+            (sidebarTaskIsLive(thread) || thread.latestRun?.status === "queued")
+          )
+            topLevel.push(thread);
+        } else if (inProjectFilter(parent)) addTask(parent, thread);
+        continue;
+      }
+      if (!inProjectFilter(thread)) continue;
       if (thread.lineage.relationshipToParent !== "subagent" && parentId === null) {
         topLevel.push(thread);
         continue;
@@ -160,17 +179,7 @@ export function createSidebarTaskGrouper() {
         }
         continue;
       }
-      if (isSidebarTaskThread(thread) && input.supportsTasks(thread) && parentId !== null) {
-        const parent = displayedAncestor(thread, findParent(thread.environmentId, parentId));
-        // Older servers may retain children after parent removal. Only their
-        // surviving work belongs at top level, within the project filter.
-        if (parent === undefined) {
-          if (sidebarTaskIsLive(thread) || thread.latestRun?.status === "queued")
-            topLevel.push(thread);
-          continue;
-        }
-        addTask(parent, thread);
-      } else topLevel.push(thread);
+      topLevel.push(thread);
     }
     const tasksByParent = new Map<string, ReadonlyArray<Thread>>();
     for (const [key, tasks] of grouped) {
