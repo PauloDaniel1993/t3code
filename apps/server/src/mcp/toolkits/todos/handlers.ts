@@ -50,19 +50,20 @@ export const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId:
     })
     .pipe(Effect.mapError(() => invalid("Could not read this thread's messages.")));
   const rewound = new Set<string | null>(runs.map((run) => run.id));
-  return turnItems
-    .flatMap((item) =>
-      // A pending one is a steer that its agent is yet to read. One that never reached it is
-      // cancelled, and stays so when Resume sends it again.
-      item.type === "user_message" && item.status !== "pending" && !rewound.has(item.runId)
-        ? sentTodoContexts(item.text, item.context?.records ?? []).map((record) => ({
-            ...record,
-            messageId: item.messageId,
-            runId: item.runId,
-          }))
-        : [],
-    )
-    .findLast((sent) => sent.todoId === todoId);
+  let resumed = false;
+  for (const item of turnItems.toReversed()) {
+    if (item.type !== "user_message" || rewound.has(item.runId)) continue;
+    // A pending one is a steer that its agent is yet to read. One that never reached it is
+    // cancelled, and stays so when Resume, a message without text, sends it again.
+    const { status, messageId, runId } = item;
+    const reached: boolean = status !== "pending" && (status !== "cancelled" || resumed);
+    resumed = item.text === "" && reached;
+    const sent = reached
+      ? sentTodoContexts(item.text, item.context?.records ?? []).find((to) => to.todoId === todoId)
+      : undefined;
+    if (sent !== undefined) return { ...sent, messageId, runId };
+  }
+  return undefined;
 });
 
 const linkedCallers = { refused: "change this project's tasks" } as const;

@@ -699,7 +699,8 @@ const AutomationMessage = memo(function AutomationMessage(props: {
   const copied = citations.length > 0 ? assistantCitationsToPlainText(withoutRefs) : withoutRefs;
   const shown = citations.length > 0 ? withoutAssistantCitations(withoutRefs) : withoutRefs;
   const text = shown.trim();
-  const markdown = text.length > 0 ? userMessageMarkdown(body.text, shown) : null;
+  const markdown =
+    text.length > 0 ? userMessageMarkdown(body.text, shown, message.context?.records) : null;
   const attachments = message.attachments ?? [];
   const inlineAttachmentIds = inlineReferencedAttachmentIds(message);
   const summary = (taskTitle ?? text.split(/\r?\n/, 1)[0] ?? "").normalize("NFC");
@@ -841,7 +842,8 @@ const UserMessage = memo(function UserMessage(props: {
   const shown = citations.length > 0 ? withoutAssistantCitations(withoutRefs) : withoutRefs;
   const text = shown.trim();
   // Null for text that markdown would draw the same, which keeps its plain text node.
-  const markdown = text.length > 0 ? userMessageMarkdown(body.text, shown) : null;
+  const markdown =
+    text.length > 0 ? userMessageMarkdown(body.text, shown, message.context?.records) : null;
   const attachments = message.attachments ?? [];
   // apps/mobile: media stands above the bubble, and a message of only files is file cards.
   const standaloneMedia =

@@ -1096,7 +1096,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const listed = Atom.make(true).pipe(Atom.keepAlive);
   const doing = { status: "doing", threadId: threadRef.threadId } as const;
   const held =
-    Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle" | "otherThreadIds">>(doing);
+    Atom.make<Pick<Todo, "status" | "threadId" | "threadTitle" | "otherThreadIds" | "byThread">>(
+      doing,
+    );
   const secondModel = ThreadId.make("second model");
   const secondRuns = Atom.make(true).pipe(Atom.keepAlive);
   const secondShell = Atom.make((get) => ({
@@ -1222,12 +1224,17 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   appAtomRegistry.set(held, { ...doing, ...old, status: "todo" });
   await expect.element(link("Started in Fix the old build")).toBeVisible();
   // One that finished the task is named too, and one that was deleted is not with the task.
-  appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
+  appAtomRegistry.set(held, { ...doing, ...old, status: "done", byThread: true });
   await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();
   // An earlier test may have left it open.
   const closed = page.getByRole("button", { name: /^Complete/, expanded: false });
   if (closed.query() !== null) await closed.click();
-  await expect.element(link("Fix the old build")).toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: old.threadTitle, exact: true }))
+    .toBeVisible();
+  // The user ticked it: that thread only began it.
+  appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
+  await expect.element(link("Started in Fix the old build")).toBeVisible();
   appAtomRegistry.set(held, { status: "done" });
   await expect.element(page.getByRole("link")).not.toBeInTheDocument();
   await expect.element(page.getByText("Fix the sidebar")).toBeVisible();

@@ -564,7 +564,7 @@ export function attachedContext(
       case "todo":
         // The words alone: whether it is still open, and whose it is, the list says on completing.
         comments.push(
-          `[${name}]\n${formatTodoContextWords(record)}\nThese are its words as sent; the user may have changed it since. If your work finishes it, call list_todos with this todoId for its revision, then complete_todo. Without those tools, say in your reply that the task is done.`,
+          `[${name}]\n${formatTodoContextWords(record)}\nThese are its words as sent; the user may have changed it since. If your work finishes it, call list_todos with this todoId for its revision, then complete_todo. Without those tools, or if the task is not on their list, say in your reply that the task is done.`,
         );
         break;
     }

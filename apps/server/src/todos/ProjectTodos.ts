@@ -130,17 +130,17 @@ export class ProjectTodos extends Context.Service<
      */
     readonly undo: (runId: RunId, at: DateTime.Utc) => Effect.Effect<void, TodoError>;
     /**
-     * Puts what a thread that is over is doing back in To do, still with a link to it: its work so
-     * far is there. One that another thread of its send is doing too is that one's then. A thread
-     * that is deleted, or in another project now, loses the items it was linked from there.
+     * Puts a thread's items where it is now. One that is over gives back what it was doing, to the
+     * next thread of its send or else to To do, still linked, and has the latter again once it goes
+     * on, unless it was moved since. One that is deleted, or in another project, loses its links.
      */
-    readonly release: (
+    readonly reconcile: (
       threadId: ThreadId,
       place: ThreadPlace | null,
     ) => Effect.Effect<void, TodoError>;
     /**
-     * The threads to ask about at start: those that have an item in Doing, and those that one is
-     * linked to that are gone, or in another project by now.
+     * The threads to ask about at start: those that have an open item, and those that a finished
+     * one is linked to that are gone, or in another project by now.
      */
     readonly holders: Effect.Effect<ReadonlyArray<ThreadId>, TodoError>;
   }
@@ -153,6 +153,7 @@ const Row = Schema.Struct({
   status: Todo.fields.status,
   threadId: Schema.NullOr(Schema.String),
   threadTitle: Schema.NullOr(Schema.String),
+  byThread: Schema.Number,
   shared: Schema.NullOr(Schema.String),
   others: Schema.NullOr(
     Schema.fromJsonString(Schema.Array(Schema.Struct({ threadId: ThreadId, runId: RunId }))),
@@ -171,6 +172,7 @@ const toTodo = (row: typeof Row.Type): Todo => ({
   status: row.status,
   ...(row.threadId === null ? {} : { threadId: row.threadId as ThreadId }),
   ...(row.threadTitle === null ? {} : { threadTitle: row.threadTitle }),
+  ...(row.byThread === 1 ? { byThread: true } : {}),
   ...(row.shared === null ? {} : { shared: row.shared }),
   ...(row.others === null ? {} : { otherThreadIds: row.others.map(({ threadId }) => threadId) }),
   createdAt: row.createdAt,
@@ -229,9 +231,8 @@ export const withCurrentTodos = Effect.fn("ProjectTodos.withCurrentTodos")(funct
       if (Option.isSome(shell)) (holdsTodos(shell.value) ? working : idle).add(holder);
     }
     const gone = goneTodo(record, todo, thread, (holder) => working.has(holder));
-    // What nobody had was taken as the message was received, and is the user's to move since.
-    const had = todo?.status === "todo" ? todo.threadId !== undefined : todo?.status === "doing";
-    if (gone === null && had) wanted.push(record);
+    // What no thread had was taken as the message was received, and is the user's to move since.
+    if (gone === null && todo?.byThread && todo.status !== "done") wanted.push(record);
     const { label, text } = todo === null ? record : todoContextRecord(todo);
     return { ...record, label, text, ...(gone === null ? {} : { gone }) };
   });
@@ -291,16 +292,17 @@ const make = Effect.gen(function* () {
   const columns = sql`todo_id AS "id", project_id AS "projectId", text, status,
     thread_id AS "threadId", created_at AS "createdAt", status_at AS "statusAt",
     (SELECT title FROM orchestration_v2_projection_threads AS thread
-      WHERE thread.thread_id = project_todos.thread_id) AS "threadTitle", shared, others`;
+      WHERE thread.thread_id = project_todos.thread_id) AS "threadTitle",
+    run_id IS NOT NULL AS "byThread", shared, others`;
   /** This run has given the item up: its message, read again after a restart, does not take it. */
   const noted = (run: Statement.Fragment) =>
     sql`left_out = json_insert(COALESCE(left_out, '[]'), '$[#]', ${run})`;
   /** Neither this message's agent was told to leave the item out, nor did this run give it up. */
   const free = (messageId?: MessageId, runId?: RunId | null) => sql`NOT EXISTS (
     SELECT 1 FROM json_each(left_out) WHERE value IN (${messageId ?? null}, ${runId ?? null}))`;
-  /** Back in To do. */
+  /** Back in To do. It keeps the run that had it, which tells it from one that the user moved. */
   const reopened = (at: string) => sql`
-    status = 'todo', status_at = ${at}, ${noted(sql`run_id`)}, run_id = NULL, shared = NULL`;
+    status = 'todo', status_at = ${at}, ${noted(sql`run_id`)}, shared = NULL`;
   /** One of its other threads is such a one. */
   const amongOthers = (one: Statement.Fragment) =>
     sql`EXISTS (SELECT 1 FROM json_each(others) WHERE ${one})`;
@@ -464,7 +466,6 @@ const make = Effect.gen(function* () {
       sql`
           UPDATE project_todos SET
             text = COALESCE(${text ?? null}, text),
-            thread_id = CASE WHEN ${next} = 'todo' THEN NULL ELSE thread_id END,
             run_id = CASE WHEN ${next} IS NULL THEN run_id END,
             shared = CASE WHEN ${next} IS NULL THEN shared END,
             others = CASE WHEN ${next} IS NULL THEN others END,
@@ -627,7 +628,7 @@ const make = Effect.gen(function* () {
           const left = yield* leave(held, sql`value ->> 'runId' = ${runId}`);
           const undone = yield* sql`
             UPDATE project_todos SET ${reopened(DateTime.formatIso(at))}, thread_id = NULL
-            WHERE ${held}
+            WHERE ${held} AND (status <> 'todo' OR thread_id IS NOT NULL)
             RETURNING ${columns}
           `;
           return [...left, ...undone];
@@ -636,7 +637,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const release: ProjectTodos["Service"]["release"] = Effect.fn("ProjectTodos.release")(
+  const reconcile: ProjectTodos["Service"]["reconcile"] = Effect.fn("ProjectTodos.reconcile")(
     function* (threadId, place) {
       const now = yield* nowIso;
       const all = sql`(1 = 1)`;
@@ -644,18 +645,19 @@ const make = Effect.gen(function* () {
       const left = place?.over ? all : foreign;
       const linked = sql`thread_id = ${threadId}`;
       const joined = sql`value ->> 'threadId' = ${threadId} AND ${left}`;
+      const gaveBack = sql`(status = 'todo' AND run_id IS NOT NULL AND NOT (${left}))`;
       // Asked at each change of any thread, nearly all of which hold nothing: those only read.
-      const holds = yield* sql`
+      const moves = yield* sql`
         SELECT 1 FROM project_todos
-        WHERE ${linked} AND (${foreign} OR (status = 'doing' AND ${left}))
+        WHERE ${linked} AND (${foreign} OR (status = 'doing' AND ${left}) OR ${gaveBack})
         UNION ALL SELECT 1 FROM project_todos WHERE others IS NOT NULL AND ${amongOthers(joined)}
         LIMIT 1
       `.pipe(
         Effect.mapError((cause) => new TodoError({ message: "Could not read the tasks.", cause })),
       );
-      if (holds.length === 0) return;
+      if (moves.length === 0) return;
       yield* write(
-        "Could not release the thread's tasks.",
+        "Could not move the thread's tasks.",
         Effect.gen(function* () {
           const passedOn = yield* leave(sql`${linked} AND ${left}`, joined);
           const released = yield* sql`
@@ -666,7 +668,12 @@ const make = Effect.gen(function* () {
             UPDATE project_todos SET thread_id = NULL WHERE ${linked} AND ${foreign}
             RETURNING ${columns}
           `;
-          return [...passedOn, ...released, ...unlinked];
+          const resumed = yield* sql`
+            UPDATE project_todos SET status = 'doing', status_at = ${now}
+            WHERE ${linked} AND ${gaveBack}
+            RETURNING ${columns}
+          `;
+          return [...passedOn, ...released, ...unlinked, ...resumed];
         }).pipe(sql.withTransaction),
       );
     },
@@ -675,7 +682,7 @@ const make = Effect.gen(function* () {
   const holders: ProjectTodos["Service"]["holders"] = sql<{ threadId: ThreadId }>`
     SELECT todo.thread_id AS "threadId" FROM project_todos AS todo
     LEFT JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = todo.thread_id
-    WHERE todo.thread_id IS NOT NULL AND (todo.status = 'doing' OR thread.thread_id IS NULL
+    WHERE todo.thread_id IS NOT NULL AND (todo.status <> 'done' OR thread.thread_id IS NULL
       OR thread.deleted_at IS NOT NULL OR thread.project_id <> todo.project_id)
     UNION SELECT value ->> 'threadId' FROM project_todos, json_each(others)
   `.pipe(
@@ -693,7 +700,7 @@ const make = Effect.gen(function* () {
     complete,
     take,
     undo,
-    release,
+    reconcile,
     leaveOut,
     holders,
   });

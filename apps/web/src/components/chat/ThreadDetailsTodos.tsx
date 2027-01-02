@@ -261,10 +261,10 @@ function TodoThreadLink(props: {
   /** As the list gives it, for a thread this client has not loaded. */
   listedTitle: string | undefined;
   current: boolean;
-  /** Unset when it is not at the task, but finished it or gave it back. */
+  /** Unset when the task is not in Doing. */
   state: TodoActivity["state"] | undefined;
-  /** It gave the task back: what it did so far is there. */
-  gaveBack: boolean;
+  /** It began the task and did not finish it: what it did so far is there. */
+  started: boolean;
   /** One of several models that are doing the task: named by its model, as they share their title. */
   several: boolean;
 }) {
@@ -299,7 +299,7 @@ function TodoThreadLink(props: {
     return (
       <span className={className}>
         {icon}
-        {props.gaveBack ? gt`Started in this thread` : gt`In this thread`}
+        {props.started ? gt`Started in this thread` : gt`In this thread`}
         {note}
       </span>
     );
@@ -343,9 +343,9 @@ function TodoThreadLink(props: {
       <span
         aria-hidden={byModel}
         className="min-w-0 truncate"
-        dir={title && !byModel && !props.gaveBack ? textDirection(title) : undefined}
+        dir={title && !byModel && !props.started ? textDirection(title) : undefined}
       >
-        {byModel ? modelName : props.gaveBack ? gt`Started in ${{ title: name }}` : name}
+        {byModel ? modelName : props.started ? gt`Started in ${{ title: name }}` : name}
       </span>
       {note}
     </SharedTooltipTrigger>
@@ -630,7 +630,7 @@ function TodoRow(props: {
                 listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
                 current={threadId === props.threadId}
                 state={state}
-                gaveBack={todo.status === "todo"}
+                started={todo.status === "todo" || (done && !todo.byThread)}
                 several={threads.length > 1}
               />
             ))}

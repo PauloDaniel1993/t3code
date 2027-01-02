@@ -44,10 +44,12 @@ export const Todo = Schema.Struct({
   projectId: ProjectId,
   text: TodoText,
   status: TodoStatus,
-  /** The thread that is doing it, did it, or gave it back when it was settled. */
+  /** The thread that is doing it, did it, or began it before it went back to To do. */
   threadId: Schema.optional(ThreadId),
   /** That thread's title: a client may not have loaded the thread. */
   threadTitle: Schema.optional(Schema.String),
+  /** A thread put it where it is: took it, completed it or gave it back. If not, the user did. */
+  byThread: Schema.optional(Schema.Boolean),
   /** The other threads that are doing it: it was sent to several models at once. */
   otherThreadIds: Schema.optional(Schema.Array(ThreadId)),
   /** The send to several models that thread got it from, as its message's record has it. */
@@ -86,7 +88,7 @@ export const TodoUpdateInput = Schema.Struct({
   text: Schema.optional(TodoText),
   /** The words an edit began from: with others there now, it is refused instead of undoing them. */
   replaces: Schema.optional(TodoText),
-  /** `todo` also drops the item's thread. Only a message puts an item in Doing. */
+  /** Either also takes the item from the threads that are doing it. Only a thread begins one. */
   status: Schema.optional(Schema.Literals(["todo", "done"])),
   /**
    * Sent with new words for an item that was open when its edit began: if it was completed

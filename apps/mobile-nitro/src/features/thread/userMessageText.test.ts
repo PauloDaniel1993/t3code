@@ -66,6 +66,21 @@ it("shows a task as all its words, and another chip as its label", () => {
 });
 
 describe("userMessageMarkdown", () => {
+  it("shows a task as all its words, which are not markdown", () => {
+    const task = (text: string) =>
+      todoContextRecord({ id: TodoId.make("todo:1"), projectId: ProjectId.make("project"), text });
+    const long = `${"Fix the sidebar on a narrow screen. ".repeat(10)}Then run check_all`;
+    const before = task(long);
+    const source = formatComposerContextReference(before);
+    const drawn = (record: typeof before) =>
+      userMessageMarkdown(source, withoutContextReferences(source, [record]), [record]);
+    expect(drawn(before)).toBe(long.replace("_", "\\_"));
+    // The reference is the same when the words behind it are others.
+    expect(drawn(task("Steps:\n- `a`\n    1. b\n---"))).toBe(
+      "Steps:\n\\- \\`a\\`\n\u00a0\u00a0\u00a0\u00a01\\. b\n\\---",
+    );
+  });
+
   it("leaves text without links or markdown to the plain text node", () => {
     expect(markdown("fix the build, then run it again\n\nthanks")).toBeNull();
   });

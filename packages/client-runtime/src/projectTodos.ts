@@ -165,35 +165,37 @@ export function todoSections(
 ): Record<TodoStatus, TodoSection> {
   const opened = new Map(editing.map((todo) => [todo.id, todo.status]));
   const sent = new Set(list.todos.map((todo) => todo.id));
-  const todos = [...editing.filter((todo) => !sent.has(todo.id)), ...list.todos];
-  const inSection = (status: TodoStatus) =>
-    todos.filter((todo) => (opened.get(todo.id) ?? todo.status) === status);
-  // What each section shows with no edit open: a row missing from it is there for its edit only.
-  const settled = editing.length === 0 ? null : todoSections(list, shown, [], waiting);
+  const unsent = editing.filter((todo) => !sent.has(todo.id));
   const section = (status: TodoStatus): TodoSection => {
-    const all = inSection(status);
-    if (settled !== null) {
-      // The page is the list's own; a row kept for its edit is added to it, not counted in it.
-      const page = new Set(settled[status].rows.map((row) => row.id));
-      const rows = all.filter(({ id }) => opened.has(id) || page.has(id));
-      const held = rows.flatMap(({ id }) => (page.has(id) ? [] : [id]));
-      return { ...settled[status], rows, held: new Set(held) };
-    }
-    const pageOf = (limit: number) =>
-      all.filter(
+    const own = list.todos.filter((todo) => todo.status === status);
+    const all = [...unsent, ...list.todos].filter(
+      (todo) => (opened.get(todo.id) ?? todo.status) === status,
+    );
+    const count = status === "done" ? Math.max(list.completedCount, own.length) : own.length;
+    /** The page is the list's own; a row kept for its edit is added to it, not counted in it. */
+    const pageOf = (limit: number) => {
+      const page = own.filter(
         (todo, index) => index < limit || (status === "doing" && waiting.includes(todo.id)),
       );
-    // Only the latest completed ones are sent, and none while their section is closed.
-    const count = status === "done" ? Math.max(list.completedCount, all.length) : all.length;
-    const size = (limit: number) =>
-      status === "done" ? Math.min(limit, count, TODO_COMPLETED_LIMIT_MAX) : pageOf(limit).length;
+      return new Set(page.map((todo) => todo.id));
+    };
+    const rowsOf = (page: ReadonlySet<Todo["id"]>) =>
+      all.filter(({ id }) => opened.has(id) || page.has(id));
+    const size = (limit: number) => {
+      // Only the latest completed ones are sent, and none while their section is closed. One that
+      // is being edited is on screen already.
+      const coming = Math.min(limit, count, TODO_COMPLETED_LIMIT_MAX) - Math.min(limit, own.length);
+      return rowsOf(pageOf(limit)).length + Math.max(0, coming - unsent.length);
+    };
     const limit = shown[status];
+    const page = pageOf(limit);
+    const rows = rowsOf(page);
     return {
-      rows: pageOf(limit),
+      rows,
       count,
-      more: size(limit + TODO_PAGE) - size(limit),
+      more: Math.max(0, size(limit + TODO_PAGE) - size(limit)),
       less: size(limit) > size(TODO_FIRST_PAGE),
-      held: new Set(),
+      held: new Set(rows.flatMap(({ id }) => (page.has(id) ? [] : [id]))),
     };
   };
   return { todo: section("todo"), doing: section("doing"), done: section("done") };

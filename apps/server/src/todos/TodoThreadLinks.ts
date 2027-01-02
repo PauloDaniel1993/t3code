@@ -45,7 +45,9 @@ const follows = (event: FollowedEvent): boolean => {
       return event.payload.status === "rolled_back";
     case "thread.deleted":
     case "thread.archived":
+    case "thread.unarchived":
     case "thread.settled":
+    case "thread.unsettled":
     // Moving a thread to another project is one of these.
     case "thread.metadata-updated":
       return true;
@@ -89,10 +91,9 @@ const claim = Effect.fnUntraced(function* <E>(
   return { threadId, projectId, todos: records, idle };
 });
 
-/** Gives back what a thread was doing if it is gone, or what is not of the project it is in now. */
-const settle = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: ThreadId) {
+const reconcile = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: ThreadId) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  yield* todos.release(threadId, yield* threads.placeOf(threadId));
+  yield* todos.reconcile(threadId, yield* threads.placeOf(threadId));
 });
 
 /**
@@ -101,7 +102,7 @@ const settle = Effect.fnUntraced(function* <E>(threads: Threads<E>, threadId: Th
  */
 export const catchUp = Effect.fnUntraced(function* <E>(threads: Threads<E>) {
   const todos = yield* ProjectTodos.ProjectTodos;
-  for (const threadId of yield* todos.holders) yield* settle(threads, threadId);
+  for (const threadId of yield* todos.holders) yield* reconcile(threads, threadId);
 });
 
 /** Follows threads for the to-do items sent to them. */
@@ -132,12 +133,14 @@ export const handle = Effect.fnUntraced(
         return yield* todos.undo(event.payload.id, event.occurredAt);
       // Its agent can no longer complete what it was doing in the project it left, or anything once
       // the thread continues on another machine and only reads here. One that is settled is over:
-      // what it left undone is to do again.
+      // what it left undone is to do again, until a message, which may name no task, reopens it.
       case "thread.deleted":
       case "thread.archived":
+      case "thread.unarchived":
       case "thread.settled":
+      case "thread.unsettled":
       case "thread.metadata-updated":
-        return yield* settle(threads, event.threadId);
+        return yield* reconcile(threads, event.threadId);
     }
   },
   (effect, event) =>

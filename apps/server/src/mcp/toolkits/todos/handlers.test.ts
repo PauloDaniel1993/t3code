@@ -313,9 +313,11 @@ it.layer(layerServices)("the to-do tools", (it) => {
           { status: "done", threadId },
         ],
         [
-          { runId: earlier, status: "cancelled" },
+          { runId: earlier, status: "cancelled", resumed: true },
           { status: "done", threadId },
         ],
+        // It was stopped before it got the message, and has done other work since.
+        [{ runId: earlier, status: "cancelled" }, { code: "invalid_request" }],
         // The message was rewound, and with it the thread's part in the send.
         [{ runId: earlier, status: "completed", rewound: true }, { code: "invalid_request" }],
         // It had the item and gave it up: that is the other's alone then.
@@ -342,7 +344,7 @@ it.layer(layerServices)("the to-do tools", (it) => {
             todos: [{ todoId: both.id, shared: "send" }],
             at: yield* DateTime.now,
           });
-          yield* todos.release(threadId, { projectId: own, over: true });
+          yield* todos.reconcile(threadId, { projectId: own, over: true });
         }
         asked.messages = [
           {
@@ -352,6 +354,9 @@ it.layer(layerServices)("the to-do tools", (it) => {
             text: formatComposerContextReference(record),
             context: { records: [record] },
           },
+          ...("resumed" in sent
+            ? [{ type: "user_message", status: "completed", runId: current, text: "" }]
+            : []),
         ];
         asked.rewound = "rewound" in sent ? [earlier] : [];
         const finish = { todoId: both.id, revision: todoRevision("Both") };
