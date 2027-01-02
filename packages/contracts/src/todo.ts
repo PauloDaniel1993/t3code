@@ -68,7 +68,10 @@ export const TodoListInput = Schema.Struct({
   completedLimit: Schema.optional(
     NonNegativeInt.check(Schema.isLessThanOrEqualTo(TODO_COMPLETED_LIMIT_MAX)),
   ),
-  /** Only these items, however long ago each was completed: one missing from the answer is gone. */
+  /**
+   * Only these items, however long ago each was completed: one missing from the answer is gone.
+   * None of them asks for the counts alone.
+   */
   todoIds: Schema.optional(Schema.Array(TodoId).check(Schema.isMaxLength(200))),
 });
 export type TodoListInput = typeof TodoListInput.Type;
@@ -76,6 +79,7 @@ export type TodoListInput = typeof TodoListInput.Type;
 export const TodoListResult = Schema.Struct({
   /** Newest first. Every open item, and only the latest completed ones. */
   todos: ForwardCompatibleArray(Todo),
+  openCount: NonNegativeInt,
   completedCount: NonNegativeInt,
 });
 export type TodoListResult = typeof TodoListResult.Type;

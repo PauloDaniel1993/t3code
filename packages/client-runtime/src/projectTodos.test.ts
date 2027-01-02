@@ -108,6 +108,17 @@ it("says of a task sent to several models what the busiest of its threads is at"
   });
   expect(at(stopped, limited)).toMatchObject({ state: "limited" });
   expect(at(failed, running)).toMatchObject({ state: "working" });
+  // Its turn failed while a subagent of it is still listed: the sidebar says so, and the task too.
+  const left = { ...stopped.source, pendingBackgroundTasks: [{ kind: "subagent" }] };
+  expect(at({ ...failed, source: left })).toMatchObject({ state: "failed", kept: true });
+  // Read, a failure leaves the sidebar, and not the task it left behind.
+  const latestRun = { status: "failed", completedAt: "2026-12-31T10:00:00.000Z" };
+  const lastVisitedAt = "2026-12-31T11:00:00.000Z";
+  expect(at({ ...failed, latestRun, lastVisitedAt })).toMatchObject({ state: "failed" });
+  // Its turn ended on tool calls that were blocked, which the user has yet to see.
+  const denied = { ...stopped, source: { ...stopped.source, latestRunPermissionDenied: true } };
+  expect(at({ ...denied, latestRun })).toMatchObject({ state: "action" });
+  expect(at({ ...denied, latestRun, lastVisitedAt })).toMatchObject({ state: "idle" });
   expect(todoActivity({ ...shared, status: "done" }, () => null, true)).toBeNull();
   // It is refused to other threads while one of them is at work, and never to one of them.
   const target = { projectId: app, threadId: here, answeringQuestion: false };

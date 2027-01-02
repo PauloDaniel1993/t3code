@@ -351,13 +351,15 @@ const make = Effect.gen(function* () {
         WHERE project_id = ${projectId} AND status = 'done'
         ORDER BY status_at DESC, rowid DESC LIMIT ${named === undefined ? completedShown : 0}
       `.pipe(Effect.flatMap(decodeRows));
-      const counted = yield* sql<{ count: number }>`
-        SELECT COUNT(*) AS "count" FROM project_todos
-        WHERE project_id = ${projectId} AND status = 'done'
+      const counted = yield* sql<{ open: number; completed: number }>`
+        SELECT COUNT(*) FILTER (WHERE status <> 'done') AS "open",
+          COUNT(*) FILTER (WHERE status = 'done') AS "completed"
+        FROM project_todos WHERE project_id = ${projectId}
       `;
       return {
         todos: [...open, ...completed].map(toTodo),
-        completedCount: counted[0]?.count ?? 0,
+        openCount: counted[0]?.open ?? 0,
+        completedCount: counted[0]?.completed ?? 0,
       };
     }).pipe(
       // One snapshot, so a completion between the reads cannot show a task twice or not at all.
@@ -661,7 +663,10 @@ const make = Effect.gen(function* () {
         const parts = partsOf(row);
         if (place?.projectId !== row.projectId) {
           const left = parts.filter((part) => part.threadId !== threadId);
-          return parts.length === 0 ? { ...row, threadId: null } : withParts(row, left, at);
+          // Its run goes too: a rewind there must not reopen what it finished here.
+          return parts.length === 0
+            ? { ...row, threadId: null, runId: null }
+            : withParts(row, left, at);
         }
         const moves = (part: Part) =>
           part.threadId === threadId && (part.away === true) !== place.over;

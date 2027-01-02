@@ -4,6 +4,7 @@ import {
   TODO_FIRST_PAGE,
   TODO_PAGE,
   type TodoActivity,
+  type TodoRows,
   todoAsksUser,
   todoEditingRowsAtom,
   todoFieldAtom,
@@ -713,7 +714,7 @@ function TodoRow(props: {
 function TodoSectionHeader(props: {
   id: string;
   label: string;
-  /** What a closed section would hide: how many wait for the user, failed or have stopped. */
+  /** What a closed section would hide, most urgent first: how many wait for the user, failed… */
   notes?: ReadonlyArray<string>;
   count: number;
   /** Nothing to open: no task, and no row kept on screen for its edit. */
@@ -743,11 +744,10 @@ function TodoSectionHeader(props: {
       <span id={props.id} className="shrink-0">
         {props.label}
       </span>
-      {props.notes?.map((note) => (
-        <span key={note} className="-ms-0.5 truncate">
-          · {note}
-        </span>
-      ))}
+      {/* One text, so that where it is too long the first note stays: the most urgent one. */}
+      {props.notes && props.notes.length > 0 ? (
+        <span className="-ms-0.5 truncate">· {props.notes.join(" · ")}</span>
+      ) : null}
       <span className="ms-auto shrink-0 tabular-nums">{props.count}</span>
     </>
   );
@@ -815,10 +815,12 @@ export function ThreadDetailsTodos(props: {
   const { data: live, error } = useEnvironmentQuery(
     serverEnvironment.todosLive({
       environmentId,
-      // Completed tasks are only sent while they are on screen; their count always is.
-      // One more than is shown, so the next is known to be there while a deleted one is edited.
+      // Only what is on screen is sent: the counts while the list is closed, and the completed
+      // tasks while theirs is open. One more than is shown, so the next is known to be there while
+      // a deleted one is edited.
       input: {
         projectId,
+        ...(shown ? {} : { todoIds: [] }),
         completedLimit:
           shown && open.done ? Math.min(limits.done + 1, TODO_COMPLETED_LIMIT_MAX) : 0,
       },
@@ -827,7 +829,11 @@ export function ThreadDetailsTodos(props: {
   // Asking for more completed tasks starts a new subscription; the list stays up until it answers.
   const [list, setList] = useState(live);
   if (live && live !== list) setList(live);
-  const activities = useTodoActivities(environmentId, (list ?? NO_TODOS).todos);
+  // Opened again, it has the rows it had before at once, until those of now arrive.
+  const [lastRows, setLastRows] = useState<TodoRows>(NO_TODOS);
+  if (list && list !== lastRows && (list.todos.length > 0 || list.openCount === 0))
+    setLastRows(list);
+  const activities = useTodoActivities(environmentId, lastRows.todos);
   const states = [...activities].map(([id, activity]) => ({ id, state: activity?.state }));
   const [failed, limited, idle] = (["failed", "limited", "idle"] as const).map(
     (wanted) => states.filter(({ state }) => state === wanted).length,
@@ -890,9 +896,9 @@ export function ThreadDetailsTodos(props: {
   }
 
   // Until the list arrives the block shows its heading and the add field, so nothing below jumps.
-  const sections = todoSections(list ?? NO_TODOS, limits, editing, waiting);
-  const openCount = sections.todo.count + sections.doing.count;
-  const total = openCount + sections.done.count;
+  const sections = todoSections(lastRows, limits, editing, waiting);
+  const openCount = list?.openCount ?? 0;
+  const total = sections.todo.count + sections.doing.count + sections.done.count;
   const addToMessage = (todo: Todo) => {
     const refusal = todoRefusal(
       todo,
@@ -1055,7 +1061,7 @@ export function ThreadDetailsTodos(props: {
                                 row?.querySelector("button")?.focus();
                               }}
                             >
-                              {gt`Show less`}
+                              {gt`Show fewer`}
                             </InlineButton>
                           ) : null}
                           {more > 0 ? (

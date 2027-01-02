@@ -856,16 +856,16 @@ it("keeps the project's tasks reachable on a short card", async () => {
     createdAt: "2026-12-31T00:00:00.000Z",
     ...(status === "done" ? { completedAt: "2026-12-31T01:00:00.000Z" } : {}),
   });
-  const requested: Array<number | undefined> = [];
+  const requested: Array<number | "counts" | undefined> = [];
   const firstStatus = Atom.make<"todo" | "done">("todo");
   const canEdit = Atom.make(true);
   using _live = vi.spyOn(serverEnvironment, "todosLive").mockImplementation(({ input }) => {
-    requested.push(input.completedLimit);
+    requested.push(input.todoIds ? "counts" : input.completedLimit);
     return Atom.make((get) =>
       AsyncResult.success({
         // Completed tasks are only sent when asked for. The last one is on screen past its page.
         todos: [
-          task("todo:1", "Fix the sidebar", get(firstStatus)),
+          ...(input.todoIds ? [] : [task("todo:1", "Fix the sidebar", get(firstStatus))]),
           ...[
             task("todo:2", "Write the notes", "done"),
             ...Array.from({ length: 11 }, (_, index) =>
@@ -877,6 +877,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
               : index < (input.completedLimit ?? 0),
           ),
         ],
+        openCount: get(firstStatus) === "done" ? 0 : 1,
         completedCount: get(firstStatus) === "done" ? 113 : 112,
       }),
     ) as never;
@@ -910,7 +911,8 @@ it("keeps the project's tasks reachable on a short card", async () => {
   // The mark is a checkbox named by its task, inside a list named by its section.
   const list = page.getByRole("list", { name: "To do" });
   await expect.element(list.getByRole("checkbox", { name: "Fix the sidebar" })).not.toBeChecked();
-  expect([...new Set(requested)]).toEqual([0]);
+  // Closed, the list was asked for its counts alone.
+  expect([...new Set(requested)]).toEqual(["counts", 0]);
 
   await page.getByRole("button", { name: /^Complete/ }).click();
   await expect
@@ -929,13 +931,13 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await expect.element(completed).toHaveLength(12);
   await expect.element(page.getByRole("button", { name: "Task actions Old 3" })).toHaveFocus();
   // Short again before all of them were shown.
-  await page.getByRole("button", { name: "Show less" }).click();
+  await page.getByRole("button", { name: "Show fewer" }).click();
   await expect.element(completed).toHaveLength(5);
   await expect.element(page.getByRole("button", { name: "Show 100 more" })).toHaveFocus();
   await page.getByRole("button", { name: "Show 100 more" }).click();
   await expect.element(completed).toHaveLength(12);
   appAtomRegistry.set(canEdit, true);
-  expect([...new Set(requested)]).toEqual([0, 6, 106]);
+  expect([...new Set(requested)]).toEqual(["counts", 0, 6, 106]);
 
   // A row drags as a whole, so its words are copied from its menu.
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -981,7 +983,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await expect.element(edit).toHaveValue("Fix the sidebar today");
   await expect.element(second).toHaveValue("Write the release notes");
   // Nor how far a section was opened.
-  await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Show fewer" })).toBeVisible();
   // An edit that came back with the card does not take the keyboard from the chat.
   expect(document.activeElement).toBe(document.body);
 
@@ -990,7 +992,7 @@ it("keeps the project's tasks reachable on a short card", async () => {
   await section.click();
   await section.click();
   await expect.element(page.getByRole("button", { name: "Show 100 more" })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Show less" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Show fewer" })).not.toBeInTheDocument();
 
   // Cancelling ends an edit and drops its words; focus stays in the list.
   await second.click();
@@ -1059,7 +1061,9 @@ it("drags a task onto the composer", async () => {
   };
   using _live = vi
     .spyOn(serverEnvironment, "todosLive")
-    .mockReturnValue(Atom.make(AsyncResult.success({ todos: [todo], completedCount: 0 })) as never);
+    .mockReturnValue(
+      Atom.make(AsyncResult.success({ todos: [todo], openCount: 1, completedCount: 0 })) as never,
+    );
   const dropped: unknown[] = [];
   const handlers = makeComposerMentionDragHandlers({
     insertMentionAtEnd: () => false,
@@ -1143,6 +1147,7 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
             createdAt: "2026-12-31T00:00:00.000Z",
           },
         ],
+        openCount: 1,
         completedCount: 0,
       }),
     ) as never,
@@ -1347,6 +1352,7 @@ it("keeps each task's edit apart from the others, and the keyboard in the list",
               status: "todo" as const,
               createdAt: "2026-12-31T00:00:00.000Z",
             })),
+            openCount: get(sidebarDone) ? 2 : 3,
             completedCount: get(sidebarDone) ? 1 : 0,
           }),
     ) as never;

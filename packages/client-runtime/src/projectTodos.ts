@@ -15,7 +15,14 @@ import {
 import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
-import { resolveThreadListStatus, type ThreadListStatus } from "./state/threadStatus.ts";
+import {
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "./state/threadStatus.ts";
+
+/** What a list says of its rows, without the count of the open ones, which are all sent. */
+export type TodoRows = Omit<TodoListResult, "openCount">;
 
 export type TodoRefusal = "other-project" | "other-thread" | "question";
 
@@ -31,7 +38,7 @@ export const keepsTodos = (shell: Pick<EnvironmentThreadShell, "source"> | null,
 const STATES = ["approval", "input", "action", "working", "failed", "limited", "idle"] as const;
 export type TodoThreadState = (typeof STATES)[number];
 export const todoAsksUser = (
-  state: TodoThreadState | ThreadListStatus | undefined,
+  state: TodoThreadState | ThreadListStatus | null | undefined,
 ): state is "approval" | "input" | "action" =>
   state === "approval" || state === "input" || state === "action";
 
@@ -59,15 +66,17 @@ export function todoActivity(
   const all = todoThreads(todo).map((threadId) => {
     const shell = shellOf(threadId);
     const kept = keepsTodos(shell, live);
-    const status = shell === null ? undefined : resolveThreadListStatus(shell);
+    // As the thread's own row in the list, but a failure stays one once it was read: the task is
+    // still there.
+    const row = shell && resolveThreadListRowStatus(shell);
+    const status = shell && row === "ready" ? resolveThreadListStatus(shell) : row;
     // An agent of its own may be at work on another machine.
     const atWork = kept || shell?.remoteWorking === true;
-    const state: TodoThreadState = todoAsksUser(status)
-      ? status
-      : atWork
-        ? "working"
-        : status === "failed" || status === "limited"
-          ? status
+    const state: TodoThreadState =
+      todoAsksUser(status) || status === "failed" || status === "limited"
+        ? status
+        : atWork
+          ? "working"
           : "idle";
     return { threadId, state, kept };
   });
@@ -113,7 +122,7 @@ export const sentTodosInput = (
  * The records of the tasks a draft holds, in the words those tasks have now. Which completion a
  * message asks to redo is the user's choice, so that stays as it was attached until the task is open.
  */
-export const heldTodoRecords = (list: TodoListResult, held: ReadonlyArray<TodoContextRecord>) =>
+export const heldTodoRecords = (list: TodoRows, held: ReadonlyArray<TodoContextRecord>) =>
   list.todos.flatMap((todo) => {
     const record = held.find(({ todoId }) => todoId === todo.id);
     const completedAt = todo.status === "done" ? record?.completedAt : undefined;
@@ -166,7 +175,7 @@ export interface TodoSection {
  * and counted only where it is now. Tasks in `waiting`, for the user, are on screen past their page.
  */
 export function todoSections(
-  list: TodoListResult,
+  list: TodoRows,
   shown: Readonly<Record<TodoStatus, number>>,
   editing: ReadonlyArray<Todo>,
   waiting: ReadonlyArray<Todo["id"]>,

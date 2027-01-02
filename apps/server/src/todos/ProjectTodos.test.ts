@@ -387,6 +387,15 @@ it.effect("puts what a rewound turn took or completed back in To do", () =>
       yield* rewind(second);
       yield* shows("a:todo", "b:todo", "c:done thread-a");
     }
+
+    // What a thread finished here stays finished when it is rewound in the project it moved to.
+    yield* send("first", threadA, [a!]);
+    yield* completes(a!, threadA, first);
+    const elsewhere = Effect.succeed({ projectId: game, over: false });
+    const moved = { ...threads, placeOf: () => elsewhere };
+    yield* handle({ type: "thread.metadata-updated", threadId: threadA }, moved);
+    yield* rewind(first);
+    yield* shows("a:done", "b:todo", "c:done");
   }).pipe(Effect.provide(layer())),
 );
 
@@ -1497,6 +1506,9 @@ it.effect("caps open tasks on add and on reopen, and pages the completed ones", 
     const openOnly = yield* todos.list({ projectId: app, completedLimit: 0 });
     assert.strictEqual(openOnly.completedCount, 1);
     assert.lengthOf(openOnly.todos, 200);
+    // A closed list asks for how many there are, and gets no rows.
+    const counts = yield* todos.list({ projectId: app, todoIds: [], completedLimit: 0 });
+    assert.deepStrictEqual(counts, { todos: [], openCount: 200, completedCount: 1 });
     // The limit is per project.
     const dragon = yield* todos.add({ projectId: game, text: "Balance the dragon" });
 
