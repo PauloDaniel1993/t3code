@@ -281,7 +281,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
 const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   ...commandTool,
   description:
-    "Run a scheduled task now through the existing scheduler. Requires a full-access/default caller. Returns the thread this run dispatched to, or null if dispatch failed. Each call is a new manual run; completion means dispatch/bookkeeping completed, not that the provider turn finished. Returns the stored workspace strategy and last dispatch error. Bound tasks follow their thread's workspace; unbound tasks resolve the project's current folders through the launch strategy.",
+    "Run one scheduled task now. Needs a full-access caller in default mode. Returns its thread, or null if not started. Success means started or queued, not finished.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     taskId: ScheduledTaskId,

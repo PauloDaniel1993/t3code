@@ -103,8 +103,7 @@ const ProjectListRow = Schema.Struct({
 export type ProjectListRow = typeof ProjectListRow.Type;
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
-  description:
-    "List registered projects in this environment, one row per project, including the linked workspaceFile (null for plain projects) and ordered folders with available folder facts. workspaceRoot is the primary folder. Pages use the current project snapshot and may shift between calls.",
+  description: "List projects with their folders and linked `workspaceFile`. Pages can shift.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     cursor: Schema.optional(NonNegativeInt),
@@ -120,7 +119,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
 const ProjectReadTool = Tool.make("t3_project_read", {
   ...shared,
   description:
-    "Read a registered project in this environment, including its saved scripts, linked workspaceFile (null for plain projects), ordered folders with availability and repository facts when known, and workspaceFileStatus when available. workspaceRoot is the primary folder. Reading also works when folders are unavailable.",
+    "Read one project: folders, linked `workspaceFile`, and saved scripts. `workspaceRoot` is the primary folder.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -131,7 +130,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
-    "Import a VS Code .code-workspace file using workspaceFilePath, a path on this environment's server. File mode accepts only workspaceFilePath and optional title (defaults to the filename), and never creates directories or repositories. Otherwise register workspaceRoot with a required title; set createWorkspaceRootIfMissing to create the directory. Omit both paths to start a new project from just its required title: the app makes a Git repository in its own projects folder, with a README, an icon, and a first commit (commitError says why a commit failed; the project exists either way). Results include workspaceFile and ordered folders; workspaceRoot is the primary folder. Each call creates a new request; an existing registered file or plain directory is rejected with conflictingProjectId. Clone separately with t3_project_clone when needed.",
+    "Register a project folder: `workspaceRoot` and `title`. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. `title` alone: makes a git repo with README, icon, first commit (`commitError` on failure; project still exists). `workspaceFilePath` (on this server), optional `title`, nothing else: imports a VS Code `.code-workspace` file. Clone first with `t3_project_clone` if needed.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
@@ -146,7 +145,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
   description:
-    "Update a registered project's settings. Omitted fields are preserved. Send workspaceFilePath on its own to link a plain project (the file's first folder must match workspaceRoot), relink to a different file, or unlink with null. Sending the project's current workspaceFile path is Refresh: reread the file, reprobe folders, and restart its watch. Refresh succeeds for a broken or missing file, preserving saved folders and returning diagnostics in workspaceFileStatus. Unlink keeps the stored primary folder, history and thread bindings, and may conflict with a plain project at that folder. A linked project's workspaceRoot cannot be edited directly. Results include workspaceFile and ordered folders; workspaceRoot follows the file's primary folder. Uses the same project service as the app.",
+    "Update one project's settings. Omitted fields are unchanged. Send `workspaceFilePath` alone: a `.code-workspace` path links it (its first folder must be `workspaceRoot`) or relinks, the current path refreshes (check `workspaceFileStatus`), null unlinks. A linked project's `workspaceRoot` cannot be edited.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
