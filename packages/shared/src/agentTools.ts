@@ -4,6 +4,11 @@ import type { ServerSettings } from "@t3tools/contracts/settings";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
+/** Whether the service behind an HTTP server reports prepaid credits that T3 shows under Limits. */
+export function mcpServerReportsCredits(url: string): boolean {
+  return /^https:\/\/(?:[a-z0-9-]+\.)*kling\.ai(?::\d+)?(?:[/?#]|$)/i.test(url);
+}
+
 type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
 
 export function isSkillDisabled(disabledSkills: ReadonlyArray<string>, name: string): boolean {

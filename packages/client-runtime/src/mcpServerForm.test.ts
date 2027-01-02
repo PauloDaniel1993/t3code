@@ -1,6 +1,6 @@
 import type { McpServerConfig } from "@t3tools/contracts/agentTools";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -11,6 +11,7 @@ import {
   draftOf,
   draftProblem,
   initialDraft,
+  type McpServerDraft,
   saveServerDraft,
 } from "./mcpServerForm.ts";
 
@@ -120,6 +121,44 @@ describe("MCP server form", () => {
     } finally {
       canParse.mockRestore();
     }
+  });
+
+  it("saves changed credits with a Kling server and clears them when it moves elsewhere", async () => {
+    const kling = {
+      enabled: true,
+      transport: { type: "http", url: "https://kling.ai/mcp", headers: [] },
+    } as const;
+    const mode = { kind: "edit", name: "kling", config: kling } as const;
+    const opened = initialDraft(mode, {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: { kling },
+      mcpCreditAllowances: { kling: { monthlyLimit: 660 } },
+    });
+    expect(opened.credits).toEqual({ monthlyLimit: "660", resetDay: "" });
+    const patchOf = async (draft: McpServerDraft) => {
+      const save = vi.fn(async (_: ServerSettingsPatch) => AsyncResult.success(undefined));
+      await saveServerDraft(mode, draft, {
+        signOut: async () => AsyncResult.success(undefined),
+        save,
+        hasServer: () => true,
+        canSetStartup: true,
+      });
+      return save.mock.calls[0]?.[0].mcpCreditAllowances;
+    };
+    const typed = (credits: Partial<McpServerDraft["credits"]>) => ({
+      ...opened,
+      credits: { ...opened.credits, ...credits },
+    });
+    expect(await patchOf(opened)).toBeUndefined();
+    expect(await patchOf(typed({ resetDay: " 15 " }))).toEqual({
+      kling: { monthlyLimit: 660, resetDay: 15 },
+    });
+    expect(await patchOf(typed({ monthlyLimit: "" }))).toEqual({ kling: null });
+    expect(await patchOf({ ...opened, url: "https://other.example/mcp" })).toEqual({ kling: null });
+    for (const resetDay of ["0", "32", "1.5"]) {
+      expect(draftProblem(typed({ resetDay }), new Set())?.field).toBe("resetDay");
+    }
+    expect(draftProblem(typed({ monthlyLimit: "0" }), new Set())?.field).toBe("monthlyLimit");
   });
 
   it("signs out before moving a server, and saves nothing if that fails or the server is gone", async () => {

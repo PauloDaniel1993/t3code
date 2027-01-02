@@ -4,6 +4,7 @@ import {
   ForwardCompatibleArray,
   IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -110,9 +111,30 @@ export const HttpQuotaResponse = Schema.Struct({
   accounts: Schema.Array(HttpQuotaAccount),
 });
 
+/** What a plan includes and when it renews, as the user set it for a service that reports neither. */
+export const CreditAllowance = Schema.Struct({
+  monthlyLimit: Schema.optional(PositiveInt),
+  /** Day of the month; a shorter month resets on its last day. */
+  resetDay: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31 }))),
+});
+export type CreditAllowance = typeof CreditAllowance.Type;
+
+/** What is left of prepaid credits. The service reports no total, so it cannot be a window. */
+export const UsageCreditBalance = Schema.Struct({
+  /** Tells apart accounts, so one signed in on several environments counts once. */
+  accountId: TrimmedNonEmptyString,
+  remaining: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The MCP server that reported it, whose settings hold the allowance. */
+  server: TrimmedNonEmptyString,
+  allowance: Schema.optional(CreditAllowance),
+  plan: Schema.optional(TrimmedNonEmptyString),
+});
+export type UsageCreditBalance = typeof UsageCreditBalance.Type;
+
 export const UsageLimitSourceSnapshot = Schema.Struct({
   id: UsageLimitSourceId,
-  kind: Schema.Literals(["cliproxy", "http"]),
+  /** `mcp` comes from a signed-in MCP server instead of a configured source. */
+  kind: Schema.Literals(["cliproxy", "http", "mcp"]),
   label: TrimmedNonEmptyString,
   /** Origin of the hub, which also serves the agents sent through it. */
   origin: Schema.optional(TrimmedNonEmptyString),
@@ -121,6 +143,7 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   checkedAt: IsoDateTime,
   accounts: ForwardCompatibleArray(UsageLimitSourceAccount),
   quotaAccounts: Schema.optional(ForwardCompatibleArray(HttpQuotaAccount)),
+  creditBalance: Schema.optional(UsageCreditBalance),
   /** Hub provider names of enabled accounts that T3 Code cannot read. */
   unreadProviders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   error: Schema.optional(TrimmedNonEmptyString),

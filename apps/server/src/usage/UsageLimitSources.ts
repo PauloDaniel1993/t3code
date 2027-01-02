@@ -36,8 +36,10 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as Settings from "../serverSettings.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import { klingServers, klingSourceId, makeKlingCredits } from "./klingCredits.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -154,15 +156,30 @@ function samePlainValue(left: unknown, right: unknown): boolean {
   return true;
 }
 
-function watchedUsageLimitSettings(
-  settings: Pick<ServerSettings, "usageLimitSources" | "secretProviders">,
-) {
+function watchedUsageLimitSettings(settings: ServerSettings) {
   const hasEnabledSecretSource = Object.values(settings.usageLimitSources).some(
     (config) => config.enabled && typeof config.managementKey !== "string",
   );
   return {
     usageLimitSources: settings.usageLimitSources,
+    klingServers: klingServers(settings),
+    mcpCreditAllowances: settings.mcpCreditAllowances,
     ...(hasEnabledSecretSource ? { secretProviders: settings.secretProviders } : {}),
+  };
+}
+
+function withAllowance(
+  source: UsageLimitSourceSnapshot,
+  allowances: ServerSettings["mcpCreditAllowances"],
+): UsageLimitSourceSnapshot {
+  if (!source.creditBalance) return source;
+  const { allowance: _previous, ...creditBalance } = source.creditBalance;
+  const allowance = Object.hasOwn(allowances, creditBalance.server)
+    ? allowances[creditBalance.server]
+    : undefined;
+  return {
+    ...source,
+    creditBalance: allowance === undefined ? creditBalance : { ...creditBalance, allowance },
   };
 }
 
@@ -178,6 +195,7 @@ const HUB_AUTOMATIC_READ_INTERVAL_MS = 5 * 60_000;
 /** @public */
 export const make = Effect.gen(function* () {
   const api = yield* makeCliproxyApi;
+  const kling = yield* makeKlingCredits(yield* McpClientOAuth.McpClientOAuth);
   const http = yield* HttpClient.HttpClient;
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
@@ -288,20 +306,39 @@ export const make = Effect.gen(function* () {
       );
       const previous = yield* Ref.get(stateRef);
       const now = DateTime.toEpochMillis(yield* DateTime.now);
-      const snapshots = yield* Effect.forEach(
-        entries,
-        ([id, config]) => {
-          const last =
-            automatic && config.kind === "cliproxy"
-              ? previous.find((source) => source.id === id)
-              : undefined;
-          return last && now - Date.parse(last.checkedAt) < HUB_AUTOMATIC_READ_INTERVAL_MS
-            ? Effect.succeed(last)
-            : readSource(id as UsageLimitSourceId, config);
-        },
+      const recent = (id: string) => {
+        const last = automatic ? previous.find((source) => source.id === id) : undefined;
+        return last && now - Date.parse(last.checkedAt) < HUB_AUTOMATIC_READ_INTERVAL_MS
+          ? last
+          : undefined;
+      };
+      const [snapshots, credits] = yield* Effect.all(
+        [
+          Effect.forEach(
+            entries,
+            ([id, config]) => {
+              const last = config.kind === "cliproxy" ? recent(id) : undefined;
+              return last ? Effect.succeed(last) : readSource(id as UsageLimitSourceId, config);
+            },
+            { concurrency: "unbounded" },
+          ),
+          Effect.forEach(
+            settings === null ? [] : klingServers(settings),
+            (server) => {
+              const last = recent(klingSourceId(server));
+              return last ? Effect.succeed(last) : kling.read(server);
+            },
+            { concurrency: "unbounded" },
+          ),
+        ],
         { concurrency: "unbounded" },
       );
-      yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
+      yield* publish([
+        ...keepLastGoodReadings(yield* Ref.get(stateRef), snapshots),
+        ...credits.flatMap((source) =>
+          source === undefined ? [] : [withAllowance(source, settings?.mcpCreditAllowances ?? {})],
+        ),
+      ]);
     },
     refreshLock.withPermits(1),
     Effect.ignoreCause({ log: true }),
@@ -341,6 +378,8 @@ export const make = Effect.gen(function* () {
 
   const emptyWatchedSettings = {
     usageLimitSources: {} as ServerSettings["usageLimitSources"],
+    klingServers: [] as ReturnType<typeof klingServers>,
+    mcpCreditAllowances: {} as ServerSettings["mcpCreditAllowances"],
   };
   const intervalOf = (settings: ServerSettings) =>
     Duration.toMillis(

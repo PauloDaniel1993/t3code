@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  CREDITS_HINT,
+  CREDITS_MONTHLY_LABEL,
+  CREDITS_RESET_DAY_LABEL,
+  CREDITS_TITLE,
+  draftReportsCredits,
   draftProblemCopy,
   draftProblemSection,
   EVERY_AGENT_NOTE,
@@ -244,6 +249,37 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
             />
           )}
         </GroupedSection>
+        {draftReportsCredits(mode, draft) ? (
+          <GroupedSection
+            key="credits"
+            title={m(CREDITS_TITLE)}
+            separated
+            problem={problemIn("credits")}
+            footer={m(CREDITS_HINT)}
+          >
+            <FieldRow
+              label={m(CREDITS_MONTHLY_LABEL)}
+              defaultValue={draft.credits.monthlyLimit}
+              verbatim
+              disabled={fixed}
+              onChange={(monthlyLimit) =>
+                updateMcpServerDraft(id, ({ credits }) => ({
+                  credits: { ...credits, monthlyLimit },
+                }))
+              }
+            />
+            <FieldRow
+              label={m(CREDITS_RESET_DAY_LABEL)}
+              defaultValue={draft.credits.resetDay}
+              verbatim
+              disabled={fixed}
+              placeholder="1–31"
+              onChange={(resetDay) =>
+                updateMcpServerDraft(id, ({ credits }) => ({ credits: { ...credits, resetDay } }))
+              }
+            />
+          </GroupedSection>
+        ) : null}
         {several ? (
           <GroupedSection
             key="environments"

@@ -12,7 +12,11 @@ import type { McpGatewayServer, McpGatewaySignOutInput } from "@t3tools/contract
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { McpStartupFailure, ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
-import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
+import {
+  isAgentMcpServerOff,
+  isT3McpServer,
+  mcpServerReportsCredits,
+} from "@t3tools/shared/agentTools";
 import { fileDisplayName } from "@t3tools/shared/path";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, type Msg } from "gt-i18n";
@@ -207,7 +211,12 @@ export async function removeMcpServer(
   return save(
     source.projectId
       ? { removeProjectMcpServer: { projectId: source.projectId, name } }
-      : { mcpServers: { [name]: null } },
+      : {
+          mcpServers: { [name]: null },
+          ...(source.transport.type === "http" && mcpServerReportsCredits(source.transport.url)
+            ? { mcpCreditAllowances: { [name]: null } }
+            : {}),
+        },
   );
 }
 

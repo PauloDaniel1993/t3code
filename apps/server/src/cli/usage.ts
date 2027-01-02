@@ -11,6 +11,7 @@ import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import type { ServerConfig as ServerConfigSnapshot } from "@t3tools/contracts/server";
 import { UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
 import {
+  collectCreditBalances,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitNotices,
@@ -105,6 +106,9 @@ function limitsReport(snapshot: ServerConfigSnapshot, readAt: string) {
         windows: account.windows.map(reportWindow),
       })),
     })),
+    creditBalances: collectCreditBalances(presentations).map(
+      ({ key: _key, environmentId: _environmentId, ...balance }) => balance,
+    ),
     notices: collectLimitNotices(presentations),
   };
 }
