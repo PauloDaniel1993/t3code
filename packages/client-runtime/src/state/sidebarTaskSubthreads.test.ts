@@ -23,7 +23,10 @@ import {
   sidebarTaskCountLabel,
   sidebarHasUnreadTaskResults,
   sidebarRowKeyForThread,
+  sidebarTaskOutcomes,
+  sidebarTaskOutcomesByParent,
   sidebarTaskRequest,
+  sidebarTaskSeenAt,
 } from "./sidebarTaskSubthreads.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(time);
@@ -400,6 +403,44 @@ describe("sidebarRowKeyForThread", () => {
 });
 
 describe("task status and run duration", () => {
+  it("counts the tasks that finished or failed since their thread was last opened", () => {
+    const ended = (id: string, status: "completed" | "failed" | "cancelled", minute: number) =>
+      child(id, {
+        latestRun: {
+          runId: RunId.make(id),
+          status,
+          requestedAt: epoch,
+          startedAt: epoch,
+          completedAt: `2026-09-29T00:0${minute}:00.000Z`,
+          assistantMessageId: null,
+        },
+      });
+    const tasks = [
+      ended("seen", "completed", 1),
+      ended("done", "completed", 5),
+      ended("broke", "failed", 6),
+      ended("stopped", "cancelled", 7),
+      // Its request is the news, and the row shows that.
+      asking(ended("asks", "completed", 8)),
+    ];
+    const parent = thread("parent", { lastVisitedAt: "2026-09-29T00:02:00.000Z" });
+    expect(sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent))).toEqual({
+      finished: 1,
+      failed: 1,
+    });
+    // This client's own visit can be ahead of the server's.
+    expect(
+      sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(parent, "2026-09-29T00:09:00.000Z")),
+    ).toEqual({ finished: 0, failed: 0 });
+    expect(sidebarTaskOutcomes(tasks, sidebarTaskSeenAt(thread("parent")))).toEqual({
+      finished: 2,
+      failed: 1,
+    });
+    const outcomes = sidebarTaskOutcomesByParent([parent, thread("other"), ...tasks]);
+    expect(outcomes(parent)).toEqual({ finished: 1, failed: 1 });
+    expect(outcomes(thread("other"))).toEqual({ finished: 0, failed: 0 });
+  });
+
   it("uses actual delivery time rather than later activity and keeps visits scoped to the parent", () => {
     const delivered = agent({
       completionDelivery: {

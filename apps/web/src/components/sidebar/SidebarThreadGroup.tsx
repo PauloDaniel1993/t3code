@@ -18,6 +18,10 @@ import {
   threadWaitsOnUser,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
+import {
+  sidebarTaskOutcomes,
+  sidebarTaskSeenAt,
+} from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -65,6 +69,8 @@ import {
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { EMPTY_SIDEBAR_TASKS } from "../SidebarTaskGroup";
+import { SidebarTaskOutcomeCounts } from "../SidebarTaskMark";
 import {
   Menu,
   MenuItem,
@@ -263,6 +269,8 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  /** Each member's task threads, by scoped thread key. */
+  tasksByParent: ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>>;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -329,16 +337,18 @@ export function SidebarThreadGroup(props: {
     if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
   };
   const sharedWake = props.outline.sharedWakeAt;
-  const localLastVisitedAtById = useUiStateStore((state) =>
-    collapsed ? state.threadLastVisitedAtById : null,
-  );
-  const headingStatus = localLastVisitedAtById
-    ? resolveHeadingStatus(members, localLastVisitedAtById)
-    : null;
+  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const headingStatus = collapsed ? resolveHeadingStatus(members, localLastVisitedAtById) : null;
   const status = headingStatus
     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
     : null;
-  const activity = threadGroupActivity(members);
+  const activity = threadGroupActivity(members, (thread) => {
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    return sidebarTaskOutcomes(
+      props.tasksByParent.get(key) ?? EMPTY_SIDEBAR_TASKS,
+      sidebarTaskSeenAt(thread, localLastVisitedAtById[key]),
+    );
+  });
   const waitingStatus = activity.waitingFor
     ? resolveThreadStatusPresentation(gt, {
         status: activity.waitingFor,
@@ -477,6 +487,7 @@ export function SidebarThreadGroup(props: {
             </span>
           </span>
         ) : null}
+        <SidebarTaskOutcomeCounts finished={activity.finishedTasks} failed={activity.failedTasks} />
         {collapsed ? null : waitingCount}
         <span
           className={cn(

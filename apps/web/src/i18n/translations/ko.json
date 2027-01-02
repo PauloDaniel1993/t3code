@@ -3086,6 +3086,8 @@
   "19df05d390e2c3ae": "모든 프로젝트 표시",
   "2c9a9539e606d4fd": "선택한 환경에 스레드가 없습니다",
   "84fa7d3765db7e84": "아직 스레드가 없습니다",
+  "1c09b2b557013312": ["실패한 작업: ", ["count"]],
+  "2537ed442199b38d": ["완료된 작업: ", ["count"]],
   "1022d7887f5a9b7c": "New task results",
   "8c9cb16d4379ff01": ["Tasks for ", ["title"]],
   "1d2db72578f8a804": "Provider-owned agents",

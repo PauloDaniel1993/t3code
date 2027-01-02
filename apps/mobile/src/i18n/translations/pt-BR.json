@@ -7410,6 +7410,8 @@
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " subagente em execução"], "other": [["count"], " subagentes em execução"] }]],
+  "1c09b2b557013312": ["Tarefas com falha: ", ["count"]],
+  "2537ed442199b38d": ["Tarefas concluídas: ", ["count"]],
   "efaf8b561247d789": ["Aguardando você: ", ["count"]],
   "3e9a8eef15d24479": "Mostra as threads do grupo.",
   "5de57696f3ecc2e5": "Oculta as threads do grupo.",

@@ -3696,6 +3696,8 @@
   "19df05d390e2c3ae": "Mostrar todos os projetos",
   "2c9a9539e606d4fd": "Nenhuma thread nos ambientes selecionados",
   "84fa7d3765db7e84": "Nenhuma thread ainda",
+  "1c09b2b557013312": ["Tarefas com falha: ", ["count"]],
+  "2537ed442199b38d": ["Tarefas concluídas: ", ["count"]],
   "1022d7887f5a9b7c": "New task results",
   "8c9cb16d4379ff01": ["Tasks for ", ["title"]],
   "1d2db72578f8a804": "Provider-owned agents",

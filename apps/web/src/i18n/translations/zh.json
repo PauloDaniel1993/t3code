@@ -2883,6 +2883,8 @@
   "19df05d390e2c3ae": "显示所有项目",
   "2c9a9539e606d4fd": "所选环境中暂无会话",
   "84fa7d3765db7e84": "暂无会话",
+  "1c09b2b557013312": ["失败的任务：", ["count"]],
+  "2537ed442199b38d": ["已完成的任务：", ["count"]],
   "1022d7887f5a9b7c": "New task results",
   "8c9cb16d4379ff01": ["Tasks for ", ["title"]],
   "1d2db72578f8a804": "Provider-owned agents",

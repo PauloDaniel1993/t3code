@@ -371,6 +371,14 @@ describe("v2 thread shell lists", () => {
     expect(requestWith({ status: "completed", latestRunRequestedAt: before })).toBeNull();
     expect(requestWith({ status: "queued", latestRunRequestedAt: v2Now })).toBeNull();
     expect(requestWith({ status: "completed", latestRunRequestedAt: v2Now })).toBe("user_input");
+    // A coordinator that was still running got the question inside that run.
+    expect(
+      requestWith({
+        status: "completed",
+        latestRunRequestedAt: before,
+        latestRunCompletedAt: v2Now,
+      }),
+    ).toBe("user_input");
     expect(
       requestWith({
         status: "interrupted",

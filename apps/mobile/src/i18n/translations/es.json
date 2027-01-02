@@ -7444,6 +7444,8 @@
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " hilo"], "other": [["shown"], " hilos"] }]],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3c63a2b469ed60dc": [["count", "plural", { "one": [["count"], " subagente en ejecución"], "other": [["count"], " subagentes en ejecución"] }]],
+  "1c09b2b557013312": ["Tareas fallidas: ", ["count"]],
+  "2537ed442199b38d": ["Tareas terminadas: ", ["count"]],
   "efaf8b561247d789": ["Esperándote: ", ["count"]],
   "3e9a8eef15d24479": "Muestra los hilos del grupo.",
   "5de57696f3ecc2e5": "Oculta los hilos del grupo.",

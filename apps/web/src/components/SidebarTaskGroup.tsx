@@ -5,7 +5,9 @@ import {
   formatSidebarTaskElapsed,
   formatSidebarTaskDuration,
   resolveSidebarTaskState,
+  sidebarTaskOutcomes,
   sidebarTaskRequest,
+  sidebarTaskSeenAt,
   sidebarTaskWasReturned,
   sidebarTaskCountLabel,
 } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
@@ -31,7 +33,8 @@ import { useThreadFamily } from "../state/threads";
 import { cn } from "../lib/utils";
 import { useSidebarTaskClock } from "./sidebarTaskClock";
 import { useSidebarTaskVisibility } from "./sidebarTaskVisibility";
-import { SidebarTaskMark } from "./SidebarTaskMark";
+import { SidebarTaskMark, SidebarTaskOutcomeCounts } from "./SidebarTaskMark";
+import { SidebarProviderStack, type SidebarProviderEntry } from "./sidebar/SidebarProviderStack";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { closeSidebarTaskPeek, leaveSidebarTaskPeek, openSidebarTaskPeek } from "./SidebarTaskPeek";
 
@@ -79,16 +82,9 @@ function useTaskGroup({
     -Infinity,
   );
   const delivered = Math.max(knownDeliveredAt, taskTimestamp(parent.source.latestTaskDeliveredAt));
-  // Read the same server visit watermark as the parent row, alongside local
-  // navigation. Imported history predating shell import starts seen.
-  const seen = Math.max(
-    taskTimestamp(visitedAt),
-    taskTimestamp(parent.lastVisitedAt),
-    taskTimestamp(
-      parent.source.historyOrigin === "v1_import" ? parent.source.legacyImportedAt : undefined,
-    ),
-  );
+  const seen = sidebarTaskSeenAt(parent, visitedAt);
   const unread = Number.isFinite(delivered) && delivered > seen;
+  const outcomes = sidebarTaskOutcomes(tasks, seen);
   const hasOpenTask =
     openThreadKey !== null && tasks.some((t) => taskThreadKey(t) === openThreadKey);
   const defaultOpen =
@@ -130,6 +126,7 @@ function useTaskGroup({
     rollup,
     agentCount,
     unread,
+    outcomes,
     expanded: override ?? (defaultOpen && !startsClosed),
     setExpanded,
   };
@@ -138,14 +135,20 @@ function useTaskGroup({
 export const SidebarTaskDisclosure = memo(
   function SidebarTaskDisclosure(props: GroupProps) {
     const gt = useGT();
-    const { agentCount, expanded, key, setExpanded, unread } = useTaskGroup(props);
+    const { agentCount, expanded, key, outcomes, setExpanded, unread } = useTaskGroup(props);
     const label = sidebarTaskCountLabel(props.tasks.length, agentCount);
     if (label === "") return null;
+    const counted = outcomes.finished > 0 || outcomes.failed > 0;
     return (
       <button
         type="button"
         aria-expanded={expanded}
-        aria-label={`${expanded ? "Hide" : "Show"} ${label}${unread ? ", New task results" : ""}`}
+        aria-label={[
+          `${expanded ? "Hide" : "Show"} ${label}`,
+          ...(outcomes.failed > 0 ? [gt`Tasks failed: ${{ count: outcomes.failed }}`] : []),
+          ...(outcomes.finished > 0 ? [gt`Tasks finished: ${{ count: outcomes.finished }}`] : []),
+          ...(unread && !counted ? ["New task results"] : []),
+        ].join(", ")}
         onClick={(event) => {
           event.stopPropagation();
           event.preventDefault();
@@ -157,7 +160,9 @@ export const SidebarTaskDisclosure = memo(
       >
         <ChevronDownIcon aria-hidden className={cn("size-3", !expanded && "-rotate-90")} />
         {label}
-        {unread ? (
+        <SidebarTaskOutcomeCounts {...outcomes} />
+        {/* A result the counts leave out, like a cancelled task's. */}
+        {unread && !counted ? (
           <span
             role="img"
             aria-label={gt`New task results`}
@@ -176,6 +181,7 @@ export const SidebarTaskDisclosure = memo(
 );
 
 export type TaskGroupProps = GroupProps & {
+  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   onOpenThread: (ref: ScopedThreadRef) => void;
   onContextMenu: (
     ref: ScopedThreadRef,
@@ -273,6 +279,7 @@ export const SidebarTaskGroup = memo(
                 stuck={index < Math.min(asking.length, 2) ? index : null}
                 isActive={props.openThreadKey === key}
                 elapsed={formatSidebarTaskElapsed(thread, task, taskNow)}
+                providerEntryByInstanceId={props.providerEntryByInstanceId}
                 onOpenThread={props.onOpenThread}
                 onContextMenu={props.onContextMenu}
                 onCommitRename={props.onCommitRename}
@@ -391,6 +398,7 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
   thread: EnvironmentThreadShell;
   task: OrchestrationV2Subagent | undefined;
   elapsed: string;
+  providerEntryByInstanceId: TaskGroupProps["providerEntryByInstanceId"];
   animate: boolean;
   /** Its place among the rows that stay in view while the list scrolls, or null. */
   stuck: number | null;
@@ -509,6 +517,10 @@ const SidebarTaskRow = memo(function SidebarTaskRow(props: {
             </TooltipPopup>
           </Tooltip>
         ) : null}
+        <SidebarProviderStack
+          thread={thread}
+          providerEntryByInstanceId={props.providerEntryByInstanceId}
+        />
         <span className="shrink-0 text-3xs text-muted-foreground tabular-nums">
           {props.elapsed}
         </span>

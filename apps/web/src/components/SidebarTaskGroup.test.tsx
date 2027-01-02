@@ -74,7 +74,9 @@ vi.mock("./SidebarTaskMark", () => ({
     marks(state);
     return <span>{state}</span>;
   },
+  SidebarTaskOutcomeCounts: () => null,
 }));
+import type { SidebarProviderEntry } from "./sidebar/SidebarProviderStack";
 import { SidebarTaskDisclosure, SidebarTaskGroup } from "./SidebarTaskGroup";
 import { SidebarTaskVisits } from "./SidebarTaskVisits";
 import { useSidebarTaskPresentationStore } from "./sidebarTaskPresentation";
@@ -114,6 +116,7 @@ const callbacks = {
   onCancelRename: vi.fn(),
   onRenameTitleChange: vi.fn(),
   onNewTask: vi.fn(),
+  providerEntryByInstanceId: new Map<string, SidebarProviderEntry>(),
 };
 let renderer: ReactTestRenderer | undefined;
 const render = (tasks: ReadonlyArray<EnvironmentThreadShell>) => (

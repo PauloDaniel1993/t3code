@@ -78,11 +78,13 @@ const record = (thread: EnvironmentThreadShell): OrchestrationV2Subagent => ({
   completedAt: null,
   updatedAt: DateTime.makeUnsafe("2026-09-29T00:00:00Z"),
 });
+const noProviders = new Map<string, never>();
 const view = (tasks: ReadonlyArray<EnvironmentThreadShell>) => (
   <GTProvider locale="en" translations={translations}>
     <SidebarTaskGroup
       parent={parent}
       tasks={tasks}
+      providerEntryByInstanceId={noProviders}
       onOpenThread={() => {}}
       onContextMenu={() => {}}
       onCommitRename={() => {}}

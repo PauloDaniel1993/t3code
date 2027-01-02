@@ -300,11 +300,8 @@ import {
   SidebarRecentSearches,
   SidebarThreadSearchResults,
 } from "./sidebar/SidebarSearchResults";
-import {
-  SortableThreadRow,
-  type SidebarProviderEntry,
-  type SidebarSweepAction,
-} from "./sidebar/SidebarThreadRow";
+import { SortableThreadRow, type SidebarSweepAction } from "./sidebar/SidebarThreadRow";
+import type { SidebarProviderEntry } from "./sidebar/SidebarProviderStack";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -4467,6 +4464,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
+                            tasksByParent={tasksByParent}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
                             canPin={

@@ -49,10 +49,9 @@ import { resolveThreadLastVisitedAt, threadShortcutContext } from "../Sidebar.lo
 import {
   RelativeTimeLabel,
   resolveSidebarThreadStatus,
-  SidebarProviderStack,
   ThreadTopStatusLabel,
-  type SidebarProviderEntry,
 } from "../sidebar/SidebarThreadRow";
+import { SidebarProviderStack, type SidebarProviderEntry } from "../sidebar/SidebarProviderStack";
 import { CommandFooter, CommandListHeading, CommandOverlayPopup } from "../ui/command";
 import { Kbd, KbdGroup } from "../ui/kbd";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";

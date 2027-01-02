@@ -7961,6 +7961,8 @@
   "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " wątek"], "few": [["shown"], " wątki"], "many": [["shown"], " wątków"], "other": [["shown"], " wątku"] }]],
   "5ca008b1629ffacb": ["Pull requesty: ", ["count"]],
   "3c63a2b469ed60dc": [["count", "plural", { "few": [["count"], " podagenty działają"], "many": [["count"], " podagentów działa"], "one": [["count"], " podagent działa"], "other": [["count"], " podagenta działa"] }]],
+  "1c09b2b557013312": ["Zadania nieudane: ", ["count"]],
+  "2537ed442199b38d": ["Zadania ukończone: ", ["count"]],
   "efaf8b561247d789": ["Czeka na ciebie: ", ["count"]],
   "3e9a8eef15d24479": "Pokazuje wątki grupy.",
   "5de57696f3ecc2e5": "Ukrywa wątki grupy.",
