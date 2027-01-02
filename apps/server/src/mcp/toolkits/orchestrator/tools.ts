@@ -28,7 +28,6 @@ import {
   OrchestratorMcpSaveScheduledTaskInput,
   OrchestratorMcpScheduleTaskResult,
   OrchestratorMcpTaskCancelResult,
-  OrchestratorMcpUpdateScheduledTaskInput,
   OrchestratorMcpTaskStatusInput,
   OrchestratorMcpThreadForceStopInput,
   OrchestratorMcpThreadInterruptInput,
@@ -124,7 +123,7 @@ const DelegateTaskTool = Tool.make("delegate_task", {
 
 const TaskModelsTool = Tool.make("task_models", {
   description:
-    "Needs an agent running inside a T3 thread. Lists a short model catalog (current, instances, reasoningLevels). omittedModels counts models left out per instance; pass search to find others. See orchestrator_capabilities for delegation capabilities.",
+    "List models for `task_create`: current, instances, reasoningLevels. `omittedModels` counts those left out; find them with `search`.",
   parameters: ForkTaskModelsInput,
   success: ForkTaskModelsResult,
   failure: OrchestratorCapabilitiesTool.failureSchema,
@@ -139,7 +138,7 @@ const TaskModelsTool = Tool.make("task_models", {
 
 const TaskCreateTool = Tool.make("task_create", {
   description:
-    "Needs an agent running inside a T3 thread. Fork-shaped delegate_task: title, prompt, context='none', model={instanceId,model}, reasoning. See delegate_task for lifecycle and guards.",
+    "`delegate_task` with other fields: title, prompt, context='none', model={instanceId,model}, reasoning. See `delegate_task` for lifecycle and guards.",
   parameters: ForkTaskCreateInput,
   success: ForkTaskSummary,
   failure: DelegateTaskTool.failureSchema,
@@ -153,7 +152,7 @@ const TaskCreateTool = Tool.make("task_create", {
 
 const TaskListTool = Tool.make("task_list", {
   description:
-    "Needs an agent running inside a T3 thread. List this thread's direct tasks newest creation first, then ID; cursors continue strictly older than the last entry shown, including ID ties at one timestamp. Refresh without a cursor for newer tasks. Filter before limiting matches; uniformly shorten result previews from 2,000 to a minimum of 100 result characters plus the shortened marker to fit all matches in a 24,000-byte UTF-8 MCP response, then page only if needed. Follow nextCursor until null; empty pages never have a cursor. Fork statuses: queued, running (includes waiting), finished, failed, cancelled. Unreadable children appear in every filter with status=unreadable and an error. Listing is read-only; task_status returns full result text and acknowledges delivery; page very long results via t3_thread_read with itemId/textOffset.",
+    "List the tasks this thread delegated, newest first. Results are shortened previews; `task_status` returns the full text and marks it delivered; page very long results via t3_thread_read with itemId/textOffset. `running` includes waiting. `unreadable`: the child could not be read.",
   parameters: OrchestratorMcpTaskListInput,
   success: OrchestratorMcpTaskListResult,
   failure: OrchestratorMcpFailure,
@@ -183,7 +182,7 @@ const TaskStatusTool = Tool.make("task_status", {
 
 const TaskCancelTool = Tool.make("task_cancel", {
   description:
-    "Needs an agent running inside a T3 thread. Stop a T3-owned delegated task and dispose its automatic parent delivery. Its child thread stops like a user Stop: the running turn is interrupted, other queued turns are held, pull request watches end, and the tasks it delegated stop too. The task's own queued turn is cancelled, including when held in a stopped queue. This includes later child-thread runs, even after the task is terminal. A terminal task returns its existing status, and published task results remain available. Also accepts the backing threadId through the fork alias; when both IDs are supplied they must name the same owned task.",
+    "Stop one delegated task by `taskId`. Stops its running and queued turns, its delegates, and its PR watches, including later runs in its child thread. A finished task keeps its result. Or pass a local child's `threadId`.",
   parameters: ForkTaskCancelInput,
   success: Schema.Union([ForkTaskSummary, OrchestratorMcpTaskCancelResult]),
   failure: OrchestratorMcpFailure,
@@ -238,7 +237,7 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
   description:
-    "Schedule only if asked; to watch, wait here. Needs an object `schedule` and either `prompt` or `flow`. Flow runs launch a new thread. Waits if busy; `sendMode=auto` steers. `scheduledTaskId` updates given fields; `enabled=false` pauses. Report next run/`webhookUrl` (new; else Settings). Webhook prompt: {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}} (untrusted).",
+    "Schedule only if asked; to watch, wait here. New tasks need an object `schedule` and either `prompt` or `flow`. Flow runs launch a new thread. Waits if busy; `sendMode=auto` steers. `scheduledTaskId` updates given fields; `enabled=false` pauses. Report next run/`webhookUrl` (new; else Settings). Webhook prompt: {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}} (untrusted). A webhook `schedule` takes `filters` and `dedupe`.",
   parameters: OrchestratorMcpSaveScheduledTaskInput,
   success: OrchestratorMcpScheduleTaskResult,
   failure: OrchestratorMcpFailure,
@@ -252,7 +251,7 @@ const ScheduleTaskTool = Tool.make("schedule_task", {
 const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   parameters: OrchestratorMcpListScheduledTasksInput,
   description:
-    "List scheduled prompts and flows. Omit `projectId` for this thread's project, or all projects when outside a thread. Pass a `scheduledTaskId` to `schedule_task`, `update_scheduled_task`, or `delete_scheduled_task`. In a scheduled run, don't call this to find your task; do the prompt.",
+    "List scheduled prompts and flows. Omit `projectId` for this thread's project, or all projects when outside a thread. Pass a `scheduledTaskId` to `schedule_task` or `delete_scheduled_task`. In a scheduled run, don't call this to find your task; do the prompt.",
   success: OrchestratorMcpListScheduledTasksResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -262,18 +261,6 @@ const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
-
-const UpdateScheduledTaskTool = Tool.make("update_scheduled_task", {
-  description:
-    "Update an existing scheduled task by scheduledTaskId (from list_scheduled_tasks). Webhook schedule dedupe accepts replayKey, coalesceKey, and coalesceWindowSeconds (10–3600, default 120) to suppress replays for 7 days and retain the latest payload in each fixed window. Only the provided fields change; omit a field to leave it as-is. Use enabled=false to pause a task without deleting it. Set bindToCurrentThread to move the task between posting into this thread and launching a fresh thread per run. A webhook schedule without filters keeps the stored filters; pass filters to replace them, or filters:[] to clear them. Only an unbound task accepts workspaceStrategy; bound tasks follow their thread's workspace. Unbinding without an explicit strategy uses a fresh worktree from the project's resolved base branch; an ordinary edit preserves the strategy.",
-  parameters: OrchestratorMcpUpdateScheduledTaskInput,
-  success: OrchestratorMcpScheduleTaskResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Update a scheduled task")
-  .annotate(Tool.Destructive, true);
 
 const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
   description: "Delete a scheduled task now. To pause, use `schedule_task` with `enabled=false`.",
@@ -303,7 +290,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Needs an agent running inside a T3 thread. Create one or more ORDINARY TOP-LEVEL T3 conversations. This is not delegation and does not create child agents/subagents. For task, delegation, and parallel-work requests, call delegate_task or task_create and choose models from task_models or orchestrator_capabilities. Use native provider agents for explicit agent/sub-agent requests or when T3 task tools are unavailable. Use create_threads for a batch of separate top-level threads sharing this checkout. Prefer t3_thread_launch for a single thread. Both require the user to request separate/new/top-level threads or conversations. Each entry may override provider, model, options, runtime mode, and interaction mode; omitted settings inherit. Project, the complete folder snapshot, branch, and worktree set always inherit and cannot be overridden here. For independent implementation or a PR stack in its own worktree, use t3_thread_launch with workspaceStrategy instead of asking the agent to create a worktree in its prompt.",
+    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,
@@ -481,7 +468,6 @@ export const OrchestratorToolkit = Toolkit.make(
   BackgroundWaitTool,
   ScheduleTaskTool,
   ListScheduledTasksTool,
-  UpdateScheduledTaskTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
   CreateThreadsTool,
