@@ -1116,7 +1116,7 @@ it("sends a task to every model, and never one from another project's list", asy
   // Finished by the other model of this send, then by someone else.
   const byOther = { ...done, text: "Fix the export now", shared };
   lists[0].resolve({ todos: [byOther], completedCount: 1 });
-  await expect.element(chip).toHaveAccessibleName(`Task, ${byOther.text}`);
+  await expect.element(chip).toHaveAccessibleName(`Task, ${byOther.text}. Show details`);
   lists[1].resolve({ todos: [done], completedCount: 1 });
   await expect.element(chip).toHaveAccessibleName(/Left out: already complete/);
   await userEvent.click(editor);

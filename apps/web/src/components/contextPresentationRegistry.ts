@@ -57,7 +57,7 @@ const DEFINITIONS = [
   },
   {
     kind: "todo",
-    capabilities: { details: "tooltip", expanded: "none", defaultDraftView: "compact" },
+    capabilities: { details: "popover", expanded: "none", defaultDraftView: "compact" },
   },
   {
     kind: "response",

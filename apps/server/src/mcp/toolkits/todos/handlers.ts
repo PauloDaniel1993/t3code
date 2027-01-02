@@ -55,7 +55,11 @@ export const lastSent = Effect.fnUntraced(function* (threadId: ThreadId, todoId:
       // A pending one is a steer that its agent is yet to read. One that never reached it is
       // cancelled, and stays so when Resume sends it again.
       item.type === "user_message" && item.status !== "pending" && !rewound.has(item.runId)
-        ? sentTodoContexts(item.text, item.context?.records ?? [])
+        ? sentTodoContexts(item.text, item.context?.records ?? []).map((record) => ({
+            ...record,
+            messageId: item.messageId,
+            runId: item.runId,
+          }))
         : [],
     )
     .findLast((sent) => sent.todoId === todoId);
@@ -136,16 +140,7 @@ export const layer = McpToolAccess.toLayer(TodosToolkit, {
             );
         const sent = own ? undefined : yield* lastSent(caller.threadId, todoId);
         return yield* todos
-          .complete(
-            todoId,
-            {
-              ...caller,
-              idle,
-              redoes: sent?.completedAt,
-              shared: sent?.shared,
-            },
-            revision,
-          )
+          .complete(todoId, { ...caller, idle, sent }, revision)
           .pipe(Effect.mapError(toFailure));
       }),
     { linkedCallers },

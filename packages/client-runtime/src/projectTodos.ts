@@ -146,6 +146,8 @@ export interface TodoSection {
   readonly count: number;
   /** Rows the next "Show more" adds; 0 when there is nothing more to show. */
   readonly more: number;
+  /** "Show less" would take rows away. */
+  readonly less: boolean;
   /** Rows on screen only for their edit: they leave this section when it ends. */
   readonly held: ReadonlySet<Todo["id"]>;
 }
@@ -170,22 +172,29 @@ export function todoSections(
   const settled = editing.length === 0 ? null : todoSections(list, shown, [], waiting);
   const section = (status: TodoStatus): TodoSection => {
     const all = inSection(status);
-    // The page is the list's own; a row kept for its edit is added to it, not counted in it.
-    const rows = all.filter((todo, index) =>
-      settled === null
-        ? index < shown[status] || (status === "doing" && waiting.includes(todo.id))
-        : opened.has(todo.id) || settled[status].rows.some((row) => row.id === todo.id),
-    );
     if (settled !== null) {
+      // The page is the list's own; a row kept for its edit is added to it, not counted in it.
       const page = new Set(settled[status].rows.map((row) => row.id));
+      const rows = all.filter(({ id }) => opened.has(id) || page.has(id));
       const held = rows.flatMap(({ id }) => (page.has(id) ? [] : [id]));
       return { ...settled[status], rows, held: new Set(held) };
     }
+    const pageOf = (limit: number) =>
+      all.filter(
+        (todo, index) => index < limit || (status === "doing" && waiting.includes(todo.id)),
+      );
     // Only the latest completed ones are sent, and none while their section is closed.
     const count = status === "done" ? Math.max(list.completedCount, all.length) : all.length;
-    const left = status === "done" ? TODO_COMPLETED_LIMIT_MAX - shown.done : count;
-    const more = Math.max(0, Math.min(TODO_PAGE, count - rows.length, left));
-    return { rows, count, more, held: new Set() };
+    const size = (limit: number) =>
+      status === "done" ? Math.min(limit, count, TODO_COMPLETED_LIMIT_MAX) : pageOf(limit).length;
+    const limit = shown[status];
+    return {
+      rows: pageOf(limit),
+      count,
+      more: size(limit + TODO_PAGE) - size(limit),
+      less: size(limit) > size(TODO_FIRST_PAGE),
+      held: new Set(),
+    };
   };
   return { todo: section("todo"), doing: section("doing"), done: section("done") };
 }

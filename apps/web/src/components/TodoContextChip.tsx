@@ -10,8 +10,8 @@ import { ListRestartIcon, ListTodoIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useTodoActivities } from "../state/threads";
-import { ContextChip, ContextChipLabel } from "./ContextChip";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { textDirection } from "../textDirection";
+import { ContextChipPopover } from "./contextChipParts";
 
 /** Inline chip for an item of the project's to-do list, in the composer and in sent messages. */
 export function TodoContextChip(props: {
@@ -33,30 +33,26 @@ export function TodoContextChip(props: {
   const reason = props.gone ? leftOut[props.gone] : null;
   const name = redo ? gt`Completed task to redo, ${{ label }}` : gt`Task, ${{ label }}`;
   return (
-    <SharedTooltipTrigger
-      render={
-        <ContextChip
-          kind="todo"
-          tabIndex={0}
-          aria-label={reason ? `${name}. ${reason}` : name}
-          data-markdown-copy={props.copyMarkdown}
+    <ContextChipPopover
+      kind="todo"
+      icon={redo ? <ListRestartIcon /> : <ListTodoIcon />}
+      label={redo ? gt`Redo: ${{ label }}` : label}
+      labelClassName={reason ? "text-muted-foreground line-through decoration-current" : undefined}
+      accessibleLabel={reason ? `${name}. ${reason}` : name}
+      copyMarkdown={props.copyMarkdown}
+      openOnHover
+    >
+      <div className="text-xs/5">
+        {redo ? <p className="text-muted-foreground">{gt`Completed task to redo`}</p> : null}
+        {reason ? <p className="text-muted-foreground">{reason}</p> : null}
+        <p
+          className="max-h-80 overflow-y-auto whitespace-pre-wrap wrap-anywhere"
+          dir={textDirection(text)}
         >
-          {redo ? <ListRestartIcon /> : <ListTodoIcon />}
-          <ContextChipLabel
-            className={reason ? "text-muted-foreground line-through decoration-current" : undefined}
-          >
-            {redo ? gt`Redo: ${{ label }}` : label}
-          </ContextChipLabel>
-        </ContextChip>
-      }
-      label={
-        <>
-          {redo ? <span className="block opacity-70">{gt`Completed task to redo`}</span> : null}
-          {reason ? <span className="block opacity-70">{reason}</span> : null}
-          <span className="line-clamp-12 whitespace-pre-wrap">{text}</span>
-        </>
-      }
-    />
+          {text}
+        </p>
+      </div>
+    </ContextChipPopover>
   );
 }
 

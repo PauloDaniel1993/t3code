@@ -17,7 +17,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
@@ -426,7 +426,8 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
   ] as const) {
     state.todos = todos;
     await using _screen = await renderQueue();
-    await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
+    const chip = page.getByRole("button", { name: `${name}. Show details`, exact: true });
+    await expect.element(chip).toBeVisible();
     await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
   }
   // Until the threads are here, one that is missing may be at work.
@@ -440,11 +441,22 @@ it("shows a task in a queued message as a chip, in the words it has now", async 
   records[0] = { ...record, ...shared };
   state.todos = [{ ...task, ...shared, status: "done", completedAt: at }];
   await using _shared = await renderQueue();
-  await expect.element(page.getByLabelText("Task, Fix the sidebar", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByLabelText("Task, Fix the sidebar. Show details", { exact: true }))
+    .toBeVisible();
   // Its thread was moved to another project, whose agent has another list.
   state.todos = [{ ...task, status: "todo" }];
   state.threadProject = "project:two";
   onTestFinished(() => void (state.threadProject = "project:one"));
   await using _screen = await renderQueue();
-  await expect.element(page.getByLabelText(/Left out: it is on another project/)).toBeVisible();
+  const moved = page.getByRole("button", { name: /Left out: it is on another project/ });
+  // A tap says why, and has all the words of a task that is cut in its chip.
+  await moved.click();
+  const details = page.getByRole("dialog", { name: /^Task, Fix the sidebar/ });
+  await expect
+    .element(details.getByText("Left out: it is on another project's list"))
+    .toBeVisible();
+  await expect.element(details.getByText("Fix the sidebar", { exact: true })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(details).not.toBeInTheDocument();
 });

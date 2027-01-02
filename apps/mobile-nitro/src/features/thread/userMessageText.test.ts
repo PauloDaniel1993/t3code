@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { ProjectId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 
-import { userMessageMarkdown, withoutAssistantCitations } from "./userMessageText.ts";
+import {
+  userMessageMarkdown,
+  withoutAssistantCitations,
+  withoutContextReferences,
+} from "./userMessageText.ts";
 
 const markdown = (text: string) => userMessageMarkdown(text, text);
 
@@ -42,6 +51,18 @@ describe("withoutAssistantCitations", () => {
     const source = `${citation("fixture")} see https://example.com`;
     expect(userMessageMarkdown(source, "see https://example.com")).toBe("see https://example.com");
   });
+});
+
+it("shows a task as all its words, and another chip as its label", () => {
+  const words = "Fix the sidebar on a narrow screen. ".repeat(10).trim();
+  const task = todoContextRecord({
+    id: TodoId.make("todo:1"),
+    projectId: ProjectId.make("project"),
+    text: words,
+  });
+  expect(task.label.length).toBeLessThan(words.length);
+  const text = `Do ${formatComposerContextReference(task)} in [app.ts](t3-context://v1/mention/a)`;
+  expect(withoutContextReferences(text, [task])).toBe(`Do ${words} in app.ts`);
 });
 
 describe("userMessageMarkdown", () => {

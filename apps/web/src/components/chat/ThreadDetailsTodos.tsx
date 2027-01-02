@@ -263,6 +263,8 @@ function TodoThreadLink(props: {
   current: boolean;
   /** Unset when it is not at the task, but finished it or gave it back. */
   state: TodoActivity["state"] | undefined;
+  /** It gave the task back: what it did so far is there. */
+  gaveBack: boolean;
   /** One of several models that are doing the task: named by its model, as they share their title. */
   several: boolean;
 }) {
@@ -297,7 +299,7 @@ function TodoThreadLink(props: {
     return (
       <span className={className}>
         {icon}
-        {gt`In this thread`}
+        {props.gaveBack ? gt`Started in this thread` : gt`In this thread`}
         {note}
       </span>
     );
@@ -317,16 +319,14 @@ function TodoThreadLink(props: {
   const agent = [providerName, modelName].filter(Boolean).join(" · ");
   const name = title || gt`Another thread`;
   const byModel = props.several && modelName !== null;
-  const label = byModel ? (
+  const label = (
     <>
-      <span className="block opacity-70">{agent}</span>
+      {agent === "" ? null : <span className="block opacity-70">{agent}</span>}
       {name}
     </>
-  ) : (
-    agent
   );
   return (
-    <SharedTooltipTrigger render={link} side="bottom" label={label} disabled={agent === ""}>
+    <SharedTooltipTrigger render={link} side="bottom" label={label}>
       {provider && providerName ? (
         <ProviderInstanceIcon
           driverKind={provider.driver}
@@ -343,9 +343,9 @@ function TodoThreadLink(props: {
       <span
         aria-hidden={byModel}
         className="min-w-0 truncate"
-        dir={title && !byModel ? textDirection(title) : undefined}
+        dir={title && !byModel && !props.gaveBack ? textDirection(title) : undefined}
       >
-        {byModel ? modelName : name}
+        {byModel ? modelName : props.gaveBack ? gt`Started in ${{ title: name }}` : name}
       </span>
       {note}
     </SharedTooltipTrigger>
@@ -572,11 +572,18 @@ function TodoRow(props: {
         dragging && "opacity-50",
       )}
     >
-      {/* Says the row can be dragged; the whole row is the handle. */}
-      <GripVerticalIcon
-        aria-hidden
-        className="pointer-events-none absolute -start-0.5 top-2 size-3 text-muted-foreground/70 opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 pointer-coarse:hidden"
-      />
+      {/* Says the row can be dragged, and where to; the whole row is the handle. */}
+      <SharedTooltipTrigger
+        render={
+          <span
+            aria-hidden
+            className="absolute inset-y-0 -start-0.5 pt-2 text-muted-foreground/70 opacity-0 group-hover/todo:opacity-100 group-has-focus-visible/todo:opacity-100 pointer-coarse:hidden"
+          />
+        }
+        label={gt`Drag into a message`}
+      >
+        <GripVerticalIcon className="size-3" />
+      </SharedTooltipTrigger>
       <TodoStatusMark
         status={todo.status}
         idle={activity?.state === "idle"}
@@ -623,6 +630,7 @@ function TodoRow(props: {
                 listedTitle={threadId === todo.threadId ? todo.threadTitle : undefined}
                 current={threadId === props.threadId}
                 state={state}
+                gaveBack={todo.status === "todo"}
                 several={threads.length > 1}
               />
             ))}
@@ -947,8 +955,7 @@ export function ThreadDetailsTodos(props: {
         {total === 0 && editing.length === 0
           ? null
           : SECTIONS.map(({ status, label }) => {
-              const { count, more } = sections[status];
-              const long = limits[status] > TODO_FIRST_PAGE && count > TODO_FIRST_PAGE;
+              const { count, more, less } = sections[status];
               // A closed section, or list, only holds the rows being edited, so their text is kept.
               const rows =
                 shown && open[status]
@@ -992,9 +999,9 @@ export function ThreadDetailsTodos(props: {
                           />
                         );
                       })}
-                      {open[status] && (more > 0 || long) ? (
+                      {open[status] && (more > 0 || less) ? (
                         <li className="flex gap-3 py-1 ps-8.25 pe-2.5 text-2xs/4">
-                          {long ? (
+                          {less ? (
                             <InlineButton
                               key="less"
                               tone="muted"

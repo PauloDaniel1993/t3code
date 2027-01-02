@@ -1,9 +1,13 @@
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
-import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
+  todoReferenceText,
 } from "@t3tools/shared/composerContextReferences";
 
 // Anything markdown would draw differently from plain text: inline syntax, links and bare URLs,
@@ -48,6 +52,16 @@ export function withSecretNames(text: string): string {
   }
   return named;
 }
+
+/** Context chips, such as review comments, read as their labels, and a task as all its words. */
+export const withoutContextReferences = (
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord> = [],
+) =>
+  replaceComposerContextReferences(
+    text,
+    (reference) => todoReferenceText(reference, records) || reference.kind,
+  );
 
 /**
  * A user message without its citations: the bubble draws each as a chip above the text, where

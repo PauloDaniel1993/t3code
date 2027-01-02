@@ -1,5 +1,5 @@
 import { ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
-import type { Todo, TodoStatus } from "@t3tools/contracts/todo";
+import { type Todo, TODO_COMPLETED_LIMIT_MAX, type TodoStatus } from "@t3tools/contracts/todo";
 import { todoContextRecord } from "@t3tools/shared/composerContextReferences";
 import { expect, it } from "vite-plus/test";
 
@@ -138,11 +138,11 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
   const doing = task("doing", "doing", here);
   const shown = { todo: TODO_PAGE, doing: TODO_PAGE, done: TODO_PAGE };
   const sections = todoSections({ todos: [...open, doing], completedCount: 150 }, shown, [], []);
-  expect(sections.todo).toMatchObject({ count: TODO_PAGE + 5, more: 5 });
+  expect(sections.todo).toMatchObject({ count: TODO_PAGE + 5, more: 5, less: true });
   expect(sections.todo.rows).toHaveLength(TODO_PAGE);
   expect(sections.doing.rows).toEqual([doing]);
   // Completed tasks were not asked for, but their count and the next page are known.
-  expect(sections.done).toEqual({ rows: [], count: 150, more: TODO_PAGE, held: new Set() });
+  expect(sections.done).toMatchObject({ rows: [], count: 150, more: 50, less: true });
 
   // Fewer are asked for now, and the longer list is still the one that is here.
   const finishedOnes = Array.from({ length: 9 }, (_, index) => task(`done-${index}`, "done"));
@@ -151,7 +151,12 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
     rows: finishedOnes.slice(0, 5),
     count: 9,
     more: 4,
+    less: false,
   });
+  // No more than that many are ever sent.
+  const most = { ...shown, done: TODO_COMPLETED_LIMIT_MAX - 10 };
+  const endless = { todos: finishedOnes, completedCount: TODO_COMPLETED_LIMIT_MAX + 50 };
+  expect(todoSections(endless, most, [], []).done.more).toBe(10);
 
   // One whose thread waits for the user is on screen past its page, where it was.
   const stopped = Array.from({ length: 3 }, (_, index) =>
@@ -164,6 +169,21 @@ it("pages the sections and keeps a row being edited where it was opened", () => 
     [stopped[2]!.id],
   );
   expect(asks.doing).toMatchObject({ rows: [stopped[0], stopped[2]], count: 3, more: 1 });
+  // It is not counted as one of those the next page adds, or as one that "Show less" takes away.
+  const busy = Array.from({ length: 150 }, (_, index) => task(`busy-${index}`, "doing"));
+  const long = { todos: busy, completedCount: 0 };
+  const paged = (doing: number, asking: ReadonlyArray<number>) =>
+    todoSections(
+      long,
+      { ...shown, doing },
+      [],
+      asking.map((index) => busy[index]!.id),
+    ).doing;
+  expect(paged(5, [7, 120])).toMatchObject({ more: TODO_PAGE - 1, less: false });
+  expect(paged(5 + TODO_PAGE, [7, 120])).toMatchObject({ more: 44, less: true });
+  const six = { todos: busy.slice(0, 6), completedCount: 0 };
+  const whole = todoSections(six, { ...shown, doing: 105 }, [], [busy[5]!.id]).doing;
+  expect(whole).toMatchObject({ more: 0, less: false });
 
   // The agent finished the task while the user was rewording it, and Complete is closed.
   const finished = todoSections({ todos: open, completedCount: 151 }, shown, [doing], []);

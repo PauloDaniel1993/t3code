@@ -1218,6 +1218,9 @@ it("says when the thread that holds a Doing task stopped, and lets another take 
   const old = { threadTitle: "Fix the old build" };
   appAtomRegistry.set(held, { ...doing, ...old });
   await expect.element(link("Fix the old build · Idle")).toBeVisible();
+  // One that gave the task back is where it was started.
+  appAtomRegistry.set(held, { ...doing, ...old, status: "todo" });
+  await expect.element(link("Started in Fix the old build")).toBeVisible();
   // One that finished the task is named too, and one that was deleted is not with the task.
   appAtomRegistry.set(held, { ...doing, ...old, status: "done" });
   await expect.element(page.getByRole("button", { name: /^Complete/ })).toBeVisible();

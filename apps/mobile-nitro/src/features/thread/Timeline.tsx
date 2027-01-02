@@ -63,7 +63,6 @@ import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
 } from "@t3tools/shared/assistantCitations";
-import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
 import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
@@ -124,6 +123,7 @@ import {
   inlineReferencedAttachmentIds,
   userMessageMarkdown,
   withoutAssistantCitations,
+  withoutContextReferences,
   withSecretNames,
 } from "./userMessageText.ts";
 import { HomeWidgetCard } from "./HomeWidgetCard.tsx";
@@ -694,10 +694,7 @@ const AutomationMessage = memo(function AutomationMessage(props: {
     message.context?.records,
   );
   const citations = collectAssistantCitations(body.text);
-  const withoutRefs = replaceComposerContextReferences(
-    body.text,
-    (reference) => reference.label || reference.kind,
-  );
+  const withoutRefs = withoutContextReferences(body.text, message.context?.records);
   // Copy takes the quoted text along; the bubble shows it as a chip instead.
   const copied = citations.length > 0 ? assistantCitationsToPlainText(withoutRefs) : withoutRefs;
   const shown = citations.length > 0 ? withoutAssistantCitations(withoutRefs) : withoutRefs;
@@ -838,11 +835,7 @@ const UserMessage = memo(function UserMessage(props: {
     message.context?.records,
   );
   const citations = collectAssistantCitations(body.text);
-  // Context chips, such as review comments, read as their labels.
-  const withoutRefs = replaceComposerContextReferences(
-    body.text,
-    (reference) => reference.label || reference.kind,
-  );
+  const withoutRefs = withoutContextReferences(body.text, message.context?.records);
   // Copy takes the quoted text along; the bubble shows it as a chip instead.
   const copied = citations.length > 0 ? assistantCitationsToPlainText(withoutRefs) : withoutRefs;
   const shown = citations.length > 0 ? withoutAssistantCitations(withoutRefs) : withoutRefs;
