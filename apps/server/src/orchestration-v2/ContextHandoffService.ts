@@ -37,6 +37,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   collectComposerContextReferences,
   formatComposerContextProviderPayload,
+  formatTodoContextWords,
 } from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
@@ -499,6 +500,8 @@ const ATTACHED_KINDS = {
   "preview-annotation": "Preview annotation",
   element: "Element",
   terminal: "Terminal",
+  // Its chip keeps only a cut label, and a thread's next machine has no list to read it from.
+  todo: "Project task",
 } as const;
 
 const withoutCapture = <Element extends ElementContextDetails>(element: Element): Element => ({
@@ -557,6 +560,12 @@ export function attachedContext(
         break;
       case "terminal":
         excerpt(`${record.terminalLabel} lines ${record.lineStart}-${record.lineEnd}`, record.text);
+        break;
+      case "todo":
+        // The words alone: whether it is still open, and whose it is, the list says on completing.
+        comments.push(
+          `[${name}]\n${formatTodoContextWords(record)}\nThese are its words as sent; the user may have changed it since. If your work finishes it, call list_todos with this todoId for its revision, then update_todo with status done. Without those tools, or if the task is not on their list, say in your reply that the task is done.`,
+        );
         break;
     }
   }

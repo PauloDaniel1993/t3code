@@ -29,7 +29,6 @@ import {
   ResponseContextRecord,
   ElementContextDetails,
   ThreadContextRecord,
-  EnvironmentContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -110,6 +109,7 @@ import {
   removeInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  DraftIdentityRecord,
   fileContextReference,
   previewAnnotationContextId,
   previewAnnotationContextReference,
@@ -128,6 +128,7 @@ import { createDeferredStorage, createMemoryStorage, mergeTabRecord } from "./li
 import { getDefaultServerModel } from "./providerModels";
 import {
   replaceComposerContextReferences,
+  sentTodoContexts,
   toComposerContextId,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -139,7 +140,7 @@ const isRuntimeMode = Schema.is(RuntimeMode);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
-const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
+const isDraftIdentityRecord = Schema.is(DraftIdentityRecord);
 const isSnapShotSource = Schema.is(SnapShotSource);
 const isPreviewAnnotationPayload = Schema.is(PreviewAnnotationPayloadSchema);
 const isResponseContextRecord = Schema.is(ResponseContextRecord);
@@ -428,7 +429,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   previewAnnotations: Schema.optionalKey(Schema.Array(PreviewAnnotationPayloadSchema)),
   reviewComments: Schema.optionalKey(Schema.Array(ReviewCommentContextSchema)),
   threadContexts: Schema.optionalKey(Schema.Array(ThreadContextRecord)),
-  environmentContexts: Schema.optionalKey(Schema.Array(EnvironmentContextRecord)),
+  environmentContexts: Schema.optionalKey(Schema.Array(DraftIdentityRecord)),
   replyTo: Schema.optionalKey(ResponseContextRecord),
   modelSelectionByProvider: Schema.optionalKey(Schema.Record(ProviderInstanceId, ModelSelection)),
   activeProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
@@ -555,7 +556,7 @@ export interface ComposerThreadDraftState {
   previewAnnotations: PreviewAnnotationPayload[];
   reviewComments: ReviewCommentContext[];
   threadContexts: ThreadContextRecord[];
-  environmentContexts: EnvironmentContextRecord[];
+  environmentContexts: DraftIdentityRecord[];
   /** The response this message replies to. It becomes a context record when the message is sent. */
   replyTo: ResponseContextRecord | null;
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
@@ -581,6 +582,20 @@ export function composerDraftHasNonPromptContent(
     draft.threadContexts.length > 0 ||
     draft.environmentContexts.length > 0 ||
     draft.replyTo !== null
+  );
+}
+
+/**
+ * Whether a new-thread draft holds something that lives on its machine, so automatic routing
+ * leaves it there: an upload, or a task, which is on that machine's list of the project.
+ */
+export function composerDraftStaysOnMachine(
+  draft: Pick<ComposerThreadDraftState, "images" | "files" | "prompt" | "environmentContexts">,
+): boolean {
+  return (
+    draft.images.length > 0 ||
+    draft.files.length > 0 ||
+    sentTodoContexts(draft.prompt, draft.environmentContexts).length > 0
   );
 }
 
@@ -873,15 +888,18 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     records: ReadonlyArray<ThreadContextRecord>,
   ) => void;
-  /** Mentions machines as context; already-mentioned machines are skipped. */
+  /**
+   * Mentions machines, and tasks from the project's list, as context. Ones already mentioned are
+   * skipped. The draft keeps both in `environmentContexts`.
+   */
   addEnvironmentContexts: (
     threadRef: ComposerThreadTarget,
-    records: ReadonlyArray<EnvironmentContextRecord>,
+    records: ReadonlyArray<DraftIdentityRecord>,
     options?: ComposerContextAddOptions,
   ) => void;
   setEnvironmentContexts: (
     threadRef: ComposerThreadTarget,
-    records: ReadonlyArray<EnvironmentContextRecord>,
+    records: ReadonlyArray<DraftIdentityRecord>,
   ) => void;
   clearPersistedAttachments: (threadRef: ComposerThreadTarget) => void;
   /** Resolves false when the write was deferred, so storage could not confirm the records yet. */
@@ -1004,7 +1022,7 @@ const EMPTY_TERMINAL_CONTEXTS: TerminalContextDraft[] = [];
 const EMPTY_PREVIEW_ANNOTATIONS: PreviewAnnotationPayload[] = [];
 const EMPTY_REVIEW_COMMENTS: ReviewCommentContext[] = [];
 const EMPTY_THREAD_CONTEXTS: ThreadContextRecord[] = [];
-const EMPTY_ENVIRONMENT_CONTEXTS: EnvironmentContextRecord[] = [];
+const EMPTY_ENVIRONMENT_CONTEXTS: DraftIdentityRecord[] = [];
 Object.freeze(EMPTY_IMAGES);
 Object.freeze(EMPTY_FILES);
 Object.freeze(EMPTY_IDS);
@@ -2330,7 +2348,7 @@ function normalizePersistedDraftsByThreadId(
       ? draftCandidate.threadContexts.filter(isThreadContextRecord)
       : [];
     const environmentContexts = Array.isArray(draftCandidate.environmentContexts)
-      ? draftCandidate.environmentContexts.filter(isEnvironmentContextRecord)
+      ? draftCandidate.environmentContexts.filter(isDraftIdentityRecord)
       : [];
     const previewAnnotations = Array.isArray(draftCandidate.previewAnnotations)
       ? draftCandidate.previewAnnotations.filter(isPreviewAnnotationPayload)
@@ -4640,11 +4658,45 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         addEnvironmentContexts: (threadRef, records, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
-          const existingIds = new Set(
-            (get().draftsByThreadKey[threadKey]?.environmentContexts ?? []).map(
-              (record) => record.contextId,
+          const attached = get().draftsByThreadKey[threadKey]?.environmentContexts ?? [];
+          // A task reworded since it was attached, or attached again once it was finished.
+          const changed = new Map(
+            records.flatMap((record) =>
+              record.kind === "todo" &&
+              attached.some(
+                (previous) =>
+                  previous.contextId === record.contextId &&
+                  previous.kind === "todo" &&
+                  (previous.text !== record.text || previous.completedAt !== record.completedAt),
+              )
+                ? [[record.contextId as string, record] as const]
+                : [],
             ),
           );
+          if (changed.size > 0) {
+            set((state) => {
+              const existing = state.draftsByThreadKey[threadKey];
+              if (!existing) return state;
+              return {
+                draftsByThreadKey: {
+                  ...state.draftsByThreadKey,
+                  [threadKey]: {
+                    ...existing,
+                    prompt: replaceComposerContextReferences(existing.prompt, (reference) => {
+                      const label = changed.get(reference.contextId)?.label;
+                      return label === undefined
+                        ? reference.source
+                        : formatInlineContextReference({ ...reference, label });
+                    }),
+                    environmentContexts: existing.environmentContexts.map(
+                      (record) => changed.get(record.contextId) ?? record,
+                    ),
+                  },
+                },
+              };
+            });
+          }
+          const existingIds = new Set(attached.map((record) => record.contextId));
           const incoming = records.filter((record) => {
             if (existingIds.has(record.contextId)) return false;
             existingIds.add(record.contextId);
@@ -4683,7 +4735,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
           const environmentContexts = records
-            .filter(isEnvironmentContextRecord)
+            .filter(isDraftIdentityRecord)
             .map((record) => ({ ...record }));
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();

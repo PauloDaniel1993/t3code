@@ -1,3 +1,4 @@
+import { todoActivity } from "@t3tools/client-runtime/project-todos";
 import { createGroupedTaskFamiliesAtom } from "@t3tools/client-runtime/state/sidebar-task-subthreads";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
@@ -22,6 +23,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { Todo, TodoThread } from "@t3tools/contracts/todo";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -98,6 +100,22 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
+const todoActivitiesAtom = Atom.family((key: string) => {
+  const tasks = JSON.parse(key) as ReadonlyArray<Pick<Todo, "id" | "status" | "threads">>;
+  const shellAtom = ({ environmentId, threadId }: TodoThread) =>
+    environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+  return Atom.make(
+    (get) =>
+      new Map(tasks.map((todo) => [todo.id, todoActivity(todo, (one) => get(shellAtom(one)))])),
+  );
+});
+/** What the threads of each of these tasks that is in Doing are at, by task. */
+export function useTodoActivities(todos: ReadonlyArray<Todo>) {
+  const doing = todos.flatMap(({ id, status, threads }) =>
+    status === "doing" ? [{ id, status, threads }] : [],
+  );
+  return useAtomValue(todoActivitiesAtom(JSON.stringify(doing)));
+}
 export const groupedTaskFamiliesAtom = createGroupedTaskFamiliesAtom({
   ...environmentThreadShells,
   threadFamilies,

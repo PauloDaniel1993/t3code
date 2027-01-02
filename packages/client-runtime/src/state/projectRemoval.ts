@@ -24,6 +24,8 @@ export function planProjectRemoval<
     readonly unloadedThreadCount?: number;
     /** The shell sequence `threads` were read at, per environment. */
     readonly snapshotSequence?: (environmentId: EnvironmentId) => number | undefined;
+    /** Whether an environment's server keeps project tasks, which go with the project. */
+    readonly keepsTasks?: (environmentId: EnvironmentId) => boolean;
   },
   resolve: M = mSource,
 ) {
@@ -85,6 +87,9 @@ export function planProjectRemoval<
             msg("Any archived threads are deleted from T3 Code. Provider sessions are kept."),
           ),
         ]),
+    ...(members.some((member) => options.keepsTasks?.(member.environmentId))
+      ? [resolve(msg("Any project tasks kept there are deleted too."))]
+      : []),
     isWholeGroup && !hasOtherMembers
       ? resolve(msg("This removes only the project entries, not the files on disk."))
       : resolve(msg("Other entries in this grouped project are unaffected.")),

@@ -283,6 +283,8 @@ export interface EventSinkV2Shape {
     readonly event: UnsequencedProjectEvent;
     /** Runs before a new command commits, outside the transaction; a failure commits nothing. */
     readonly beforeCommit?: Effect.Effect<void, unknown>;
+    /** Runs in the transaction of a new command; a failure commits nothing. */
+    readonly withinCommit?: Effect.Effect<void, unknown>;
   }) => Effect.Effect<
     { readonly receipt: CommandReceiptStore.ProjectCommandReceiptV2; readonly committed: boolean },
     EventSinkV2Error
@@ -1629,6 +1631,7 @@ const layerBase: Layer.Layer<
           if (!(yield* commandReceipts.insertIfAbsent(reserved))) {
             return { receipt: yield* existingProjectReceipt(input.commandId), event: undefined };
           }
+          if (input.withinCommit !== undefined) yield* input.withinCommit;
           const event = yield* eventStore.appendProjectEvent(input.event);
           yield* projectStore.apply(event);
           const receipt = { ...reserved, resultSequence: event.sequence };

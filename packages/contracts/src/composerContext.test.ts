@@ -112,6 +112,14 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
     threadId: "thread-1",
     title: "Fix login flow",
   },
+  todo: {
+    ...base,
+    kind: "todo",
+    label: "Fix the sidebar",
+    todoId: "todo:1",
+    projectId: "project-1",
+    text: "Fix the sidebar",
+  },
   environment: {
     ...base,
     kind: "environment",
@@ -142,6 +150,11 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
 };
 
 describe("ComposerContextRecord", () => {
+  it("decodes every known kind with its own fields", () => {
+    for (const kind of COMPOSER_CONTEXT_KINDS) {
+      expect(Option.getOrThrow(decodeRecord(knownRecords[kind]))).toMatchObject(knownRecords[kind]);
+    }
+  });
   it("keeps unknown kinds with their payload", () => {
     const decoded = decodeRecord({
       ...base,

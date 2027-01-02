@@ -1725,6 +1725,75 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "list-todos": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Listed project tasks ${{ count }} time`,
+                other: part`Listed project tasks ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to list project tasks ${{ count }} time`,
+                other: part`Tried to list project tasks ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "add-todo": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Added ${{ count }} project task`,
+                other: part`Added ${{ count }} project tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to add ${{ count }} project task`,
+                other: part`Tried to add ${{ count }} project tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "update-todo": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Updated ${{ count }} project task`,
+                other: part`Updated ${{ count }} project tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to update ${{ count }} project task`,
+                other: part`Tried to update ${{ count }} project tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "theme-set": {
       const count = selected.length;
       label = done

@@ -70,6 +70,8 @@ const PRESENTATIONS = {
   environment: { accent: "#3f9a4f", symbol: "server.rack", icon: "server" },
   secret: { accent: "#009f6e", symbol: "lock", icon: "lock" },
   response: { accent: "#7f8793", symbol: "", icon: null },
+  // A task from the project's list, in web's color for it.
+  todo: { accent: "#0096af", symbol: "checklist", icon: null },
 } as const satisfies Record<string, Look>;
 
 const PULL_REQUEST_PRESENTATIONS = {
@@ -136,11 +138,15 @@ function chipColor(theme: Theme, accent: string): string {
   return color;
 }
 
-function sizeDetail(
+/** What follows a chip's label: a file's size, or that a finished task is asked for again. */
+function chipDetail(
   record: KnownRecord | undefined,
   resolve: MessageResolver,
   locale: string,
 ): string {
+  if (record?.kind === "todo" && record.completedAt !== undefined) {
+    return resolve(msg({ context: "a completed task that is asked for again" })`Redo`);
+  }
   return record !== undefined && (record.kind === "file" || record.kind === "image")
     ? formatAttachmentSize(record.sizeBytes, resolve, locale)
     : "";
@@ -247,7 +253,7 @@ export function composerChips(input: ComposerChipInputs): {
             )
           : reference.label,
         presentation(reference.kind, known),
-        sizeDetail(known, resolve, locale),
+        chipDetail(known, resolve, locale),
         known !== undefined && "path" in known && typeof known.path === "string"
           ? known.path
           : known !== undefined && "name" in known && typeof known.name === "string"

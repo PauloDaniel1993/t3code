@@ -16,7 +16,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -111,6 +111,7 @@ export function useComposerContextImport(input: {
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly activeThread: ChatComposerProps["activeThread"];
   readonly activeThreadId: ChatComposerProps["activeThreadId"];
+  readonly activeProjectId: ProjectId | null;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly attachmentDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly attachmentTargetKey: string;
@@ -134,6 +135,7 @@ export function useComposerContextImport(input: {
     linkedEnvironments,
     activeThread,
     activeThreadId,
+    activeProjectId,
     composerDraftTarget,
     attachmentDraftTarget,
     attachmentTargetKey,
@@ -407,6 +409,12 @@ export function useComposerContextImport(input: {
     threadDraftTarget = attachmentDraftTarget,
   ): ReadonlyMap<string, string> => {
     const rewritten = new Map<string, string>();
+    // A task stays on its own machine's and project's list, and an answer to a question carries
+    // none.
+    const acceptsTodo = (record: { readonly projectId: ProjectId }) =>
+      questionAttachmentTarget === null &&
+      record.projectId === activeProjectId &&
+      (sourceEnvironmentId === null || sourceEnvironmentId === environmentId);
     const dependentAttachmentLocalIds = new Map<string, string>();
     const skippedDependentAttachmentIds = new Set<string>();
     // Resolve annotations before their dependent screenshot records even if a foreign
@@ -454,7 +462,9 @@ export function useComposerContextImport(input: {
                     ? existing.record.id
                     : undefined,
                 })
-              : existing?.kind === "thread" || existing?.kind === "environment"
+              : existing?.kind === "thread" ||
+                  existing?.kind === "environment" ||
+                  existing?.kind === "todo"
                 ? existing.record
                 : existing
                   ? (uploadedContextRecordFromDraft(existing) ?? undefined)
@@ -466,6 +476,10 @@ export function useComposerContextImport(input: {
       ) {
         if (record.kind === "preview-annotation" && record.screenshotContextId) {
           skippedDependentAttachmentIds.add(record.screenshotContextId);
+        }
+        // A task the draft already holds is kept as a chip; an unaccepted one becomes its words.
+        if (record.kind === "todo" && acceptsTodo(record)) {
+          rewritten.set(record.contextId, record.contextId);
         }
         continue;
       }
@@ -544,6 +558,18 @@ export function useComposerContextImport(input: {
           addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
             appendReference: false,
           });
+          rewritten.set(record.contextId, record.contextId);
+          break;
+        }
+        case "todo": {
+          if (!acceptsTodo(record)) break;
+          // The draft's own copy of a task is the newer one: a pasted chip may be from an old
+          // message, and would put the old words back.
+          if (existing?.kind !== "todo") {
+            addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+              appendReference: false,
+            });
+          }
           rewritten.set(record.contextId, record.contextId);
           break;
         }

@@ -39,6 +39,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadDetailsTodos } from "./ThreadDetailsTodos";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -113,6 +114,8 @@ interface ThreadDetailsPanelProps extends Pick<
   onStartFromOriginChange: (startFromOrigin: boolean) => void;
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
+  /** The composer holds an answer to an agent's question. */
+  answeringQuestion?: boolean;
   onOpenChanges?: (repositoryPath: string | null, scope: "branch" | "unstaged") => void;
   onRunProjectScript: (script: ProjectScript) => void;
   onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
@@ -166,6 +169,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
+  const keepsTodos = useAtomValue(
+    serverEnvironment.configValueAtom(props.environmentId),
+    (config) => config?.environment.capabilities.projectTodos === true,
+  );
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
@@ -449,6 +456,20 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               showActions={visible.gitActions}
             />
           ) : null,
+          todos:
+            visible.todos && keepsTodos && project !== null ? (
+              <ThreadDetailsTodos
+                // Each project of each machine has its own list, so nothing carries over.
+                key={`${props.environmentId}:${props.projectId}`}
+                compact={density !== "full"}
+                answeringQuestion={props.answeringQuestion ?? false}
+                environmentId={props.environmentId}
+                projectId={props.projectId}
+                threadId={props.threadId}
+                composerTarget={props.composerDraftTarget}
+                onComposerFocusRequest={props.onComposerFocusRequest}
+              />
+            ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />

@@ -1,14 +1,14 @@
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
-import type {
-  ComposerContextId,
-  EnvironmentContextRecord,
-  ThreadContextRecord,
-} from "@t3tools/contracts/composerContext";
+import type { ComposerContextId, ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { useEffect, useState } from "react";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
-import { fileContextReference, previewAnnotationContextId } from "../../lib/composerContextRecords";
+import {
+  type DraftIdentityRecord,
+  fileContextReference,
+  previewAnnotationContextId,
+} from "../../lib/composerContextRecords";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import {
@@ -38,7 +38,7 @@ export interface RetainedContextPayloads extends RetainedAttachmentContextPayloa
   terminals: Map<string, TerminalContextDraft>;
   reviewComments: Map<string, ReviewCommentContext>;
   threads: Map<string, ThreadContextRecord>;
-  environments: Map<string, EnvironmentContextRecord>;
+  environments: Map<string, DraftIdentityRecord>;
 }
 
 function createRetainedContextPayloads(): RetainedContextPayloads {

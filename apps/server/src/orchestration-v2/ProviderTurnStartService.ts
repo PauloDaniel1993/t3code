@@ -88,6 +88,7 @@ import {
 } from "./BackgroundCompaction.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
+import * as ProjectTodos from "../todos/ProjectTodos.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
@@ -571,6 +572,7 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     // Optional so the orchestration core keeps running without the provider registry in tests.
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    const projectTodos = yield* Effect.serviceOption(ProjectTodos.ProjectTodos);
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -2447,7 +2449,11 @@ export const layer: Layer.Layer<
         !projection.attempts.some(
           (candidate) => candidate.runId === followUp.id && candidate.reason === "steering_restart",
         );
-      const promptMessage = withMessageReferences(providerMessage, session, opensThread);
+      const promptMessage = yield* ProjectTodos.withCurrentTodos(
+        projectTodos,
+        session,
+        withMessageReferences(providerMessage, session, opensThread),
+      );
       // Keep the item ID in the handoff so the next turn knows the retry delivered it.
       const historyWithPromptReference = (
         items: ReadonlyArray<ProjectionStore.ProviderSwitchHistoryItem>,
@@ -2467,6 +2473,7 @@ export const layer: Layer.Layer<
         providerMessage: promptMessage,
         manualResume,
         session,
+        projectTodos,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const request =
@@ -4372,6 +4379,7 @@ export const layer: Layer.Layer<
               promptText: userText,
               attachments: promptAttachments,
               session,
+              projectTodos,
             }).pipe(
               Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
               // The run is already running; left queued, they are steered in once its turn starts.

@@ -8,8 +8,10 @@ import {
   type KnownComposerContextRecord,
   type EnvironmentContextRecord,
   type ThreadContextRecord,
+  type TodoContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type Todo, todoRevision } from "@t3tools/contracts/todo";
 
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
@@ -103,6 +105,22 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
     environmentId: ref.environmentId,
     threadId: ref.threadId,
     title: label,
+  };
+}
+
+/** One record per to-do, so dragging the same item in twice reuses its chip. */
+export function todoContextRecord(
+  todo: Pick<Todo, "id" | "projectId" | "text" | "completedAt">,
+): TodoContextRecord {
+  return {
+    version: 1,
+    kind: "todo",
+    contextId: toKindScopedComposerContextId("todo", todo.id),
+    label: sanitizeComposerContextLabel(todo.text, "todo"),
+    todoId: todo.id,
+    projectId: todo.projectId,
+    text: todo.text,
+    ...(todo.completedAt === undefined ? {} : { completedAt: todo.completedAt }),
   };
 }
 
@@ -361,10 +379,18 @@ export function replaceComposerContextReferences(
   return result + text.slice(cursor);
 }
 
+/** A message's text for a preview with no chips. A task's label is a sentence, so it is quoted. */
+export const composerContextReferencesToPlainText = (text: string): string =>
+  replaceComposerContextReferences(text, ({ kind, label }) =>
+    kind === "todo" ? `“${label}”` : label,
+  );
+
 const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
 
 function kindDisplayName(kind: ComposerContextKind): string {
+  // Agents repeat this word to the user, who knows it by the list's name.
+  if (kind === "todo") return "Project task";
   const spaced = kind.replace(/-/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
@@ -385,7 +411,9 @@ function formatComposerContextProviderMarker(
     .replace(/[\r\n;\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const providerLabel = kind === "response" ? separateSkillSigils(cleanLabel) : cleanLabel;
+  // Quoted words, not the user's own prompt: a `$name` in them must not start a skill.
+  const providerLabel =
+    kind === "response" || kind === "todo" ? separateSkillSigils(cleanLabel) : cleanLabel;
   return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(providerLabel)}; ref=${contextId}]`;
 }
 
@@ -438,7 +466,42 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
-export function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
+/** Why an agent that gets a task's message late must leave the task out: where it is now, and why. */
+const GONE_TODOS = {
+  finished: [
+    "for this project, where it was completed after this message was sent",
+    "it was already complete",
+  ],
+  deleted: [
+    "for this project, where it was deleted after this message was sent",
+    "it was already deleted",
+  ],
+} as const;
+
+export type GoneTodo = keyof typeof GONE_TODOS;
+
+/** A task as its message is delivered. */
+export type DeliveredTodoRecord = TodoContextRecord & {
+  readonly gone?: GoneTodo;
+  /** Its agent has no tools of T3 Code, so the user ticks it. */
+  readonly toolless?: true;
+};
+
+/**
+ * Why a message will leave a task out, from the task as it is now. The client that shows the
+ * message and the server that delivers it both ask here, so what is shown is what happens.
+ */
+export const goneTodo = (
+  record: Pick<TodoContextRecord, "completedAt">,
+  todo: Pick<Todo, "status" | "completedAt"> | null,
+): GoneTodo | null => {
+  if (todo === null) return "deleted";
+  return todo.status === "done" && todo.completedAt !== record.completedAt ? "finished" : null;
+};
+
+export function formatComposerContextProviderPayload(
+  record: KnownComposerContextRecord | DeliveredTodoRecord,
+): string {
   switch (record.kind) {
     case "image":
     case "file":
@@ -528,6 +591,18 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
       );
       return lines.join("\n");
     }
+    case "todo":
+      if ("gone" in record) {
+        const [list, reason] = GONE_TODOS[record.gone];
+        return [
+          formatTodoContextWords(record),
+          `From the user's Project tasks list ${list}. Do not do it. Do what else the message asks, and say in your reply that you left this out because ${reason}.`,
+        ].join("\n");
+      }
+      return [
+        formatTodoContextWords(record),
+        `From the user's Project tasks list for this project. ${record.completedAt === undefined ? "" : "It was completed before, and the user wants it done again. "}Do it as part of this message. ${"toolless" in record ? "You have no tool to mark it complete: once it is finished and checked, say so in your reply, and the user does." : `Once it is finished and checked, also if that is in a later turn, call update_todo(${JSON.stringify({ todoId: record.todoId, revision: todoRevision(record.text), status: "done" })}). If you do not see that tool, search your tools for it before you decide that you lack it; only without it, say in your reply that the task is finished. If it is unfinished, failing or waiting on the user, leave it open.`}`,
+      ].join("\n");
     case "environment":
       return [
         `label: ${record.label}`,
@@ -535,6 +610,17 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
   }
+}
+
+/** A sent task's words in full, without what to do once they are done: only its thread may. */
+export function formatTodoContextWords(record: TodoContextRecord): string {
+  const quoted = separateSkillSigils(record.text);
+  // The words are an instruction: what they name may be written into files as it reads here.
+  const note =
+    quoted === record.text
+      ? ""
+      : " (T3 Code added the invisible U+2060 after each currency sign; the task does not have it, so leave it out of what you write and do not mention it)";
+  return [`todoId: ${record.todoId}`, `text${note}:`, indent(quoted)].join("\n");
 }
 
 function formatEnvelopeEntry(
@@ -566,15 +652,17 @@ export function projectComposerContextForProvider(input: {
   const isExample = ({ contextId, start, end }: ComposerContextReferenceOccurrence) =>
     !recordsById.has(contextId) && inline.some((code) => code.start <= start && end <= code.end);
   const body = expandAssistantCitationsForProvider(
-    replaceComposerContextReferences(input.text, (occurrence) =>
-      isExample(occurrence)
-        ? occurrence.source
-        : formatComposerContextProviderMarker(
-            recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
-            occurrence.label,
-            occurrence.contextId,
-          ),
-    ),
+    replaceComposerContextReferences(input.text, (occurrence) => {
+      if (isExample(occurrence)) return occurrence.source;
+      const { contextId } = occurrence;
+      const record = recordsById.get(contextId);
+      return formatComposerContextProviderMarker(
+        record?.kind ?? occurrence.kind,
+        // A task reworded since its message was sent is named in its words of now.
+        record?.kind === "todo" ? record.label : occurrence.label,
+        contextId,
+      );
+    }),
   );
   const seen = new Set<ComposerContextId>();
   const entries: string[] = [];
@@ -644,6 +732,50 @@ export function threadContextsOutsideEnvironment(input: {
       referenced.has(record.contextId) &&
       record.environmentId !== input.environmentId &&
       !input.linkedEnvironments.has(record.environmentId),
+  );
+}
+
+/**
+ * A task that cannot go where its chip is going reads there as its own words, in full and as
+ * they are: they join the user's own prompt, so a `$name` in them starts a skill as if typed.
+ */
+export function todoReferenceText(
+  reference: { readonly contextId: string; readonly label: string },
+  records: ReadonlyArray<ComposerContextRecord>,
+): string {
+  const record = records.find((candidate) => candidate.contextId === reference.contextId);
+  return record?.kind === "todo" && "todoId" in record ? record.text : reference.label;
+}
+
+/**
+ * A message without its linked tasks, each chip replaced by the task's words, for a composer that
+ * cannot send tasks.
+ */
+export function unlinkTodoContexts<Record extends ComposerContextRecord>(
+  text: string,
+  records: ReadonlyArray<Record>,
+): { text: string; records: Record[] } {
+  return {
+    text: replaceComposerContextReferences(text, (reference) =>
+      reference.kind === "todo" ? todoReferenceText(reference, records) : reference.source,
+    ),
+    records: records.filter((record) => record.kind !== "todo"),
+  };
+}
+
+/** The task records a message's text refers to: the tasks it is sent with. */
+export function sentTodoContexts(
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord>,
+): TodoContextRecord[] {
+  // Most drafts hold no task: their text is not read for references at all.
+  if (!records.some((record) => record.kind === "todo")) return [];
+  const referenced = new Set(
+    collectComposerContextReferences(text).map((occurrence) => occurrence.contextId),
+  );
+  return records.filter(
+    (record): record is TodoContextRecord =>
+      record.kind === "todo" && "todoId" in record && referenced.has(record.contextId),
   );
 }
 

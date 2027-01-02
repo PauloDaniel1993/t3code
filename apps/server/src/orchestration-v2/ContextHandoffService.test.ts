@@ -9,6 +9,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TodoId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
@@ -17,6 +18,10 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -316,6 +321,13 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         source: null,
         styles: "color: rgb(1, 2, 3);",
       };
+      // A task sent with the message, longer than the label its chip keeps.
+      const words = `Fix the export. ${"Check every format. ".repeat(20)}Then rename it to heading.`;
+      const task = todoContextRecord({
+        id: TodoId.make("todo:export"),
+        projectId: ProjectId.make("project:app"),
+        text: words,
+      });
       const records = [
         {
           version: 1,
@@ -373,14 +385,17 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
           lineEnd: 9,
           text: "removed from the message",
         },
+        task,
       ] as const;
       const commented = importedItem({
         role: "user",
         id: "commented",
-        text: "Fix [cart.ts L4](t3-context://v1/review-comment/comment) [Cart](t3-context://v1/preview-annotation/annotation) [button](t3-context://v1/element/picked) [zsh 1-2](t3-context://v1/terminal/terminal)",
+        text: `Fix [cart.ts L4](t3-context://v1/review-comment/comment) [Cart](t3-context://v1/preview-annotation/annotation) [button](t3-context://v1/element/picked) [zsh 1-2](t3-context://v1/terminal/terminal) ${formatComposerContextReference(task)}`,
         ordinal: 1,
       });
       if (commented.type !== "user_message") return assert.fail("Expected a user message");
+      // The message itself holds the chip's label, which loses the task's last instruction.
+      assert.notInclude(commented.text, "Then rename it to heading.");
       const items = [{ ...commented, context: { version: 1, records } as const }];
       const createdAt = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
       const route = {
@@ -439,6 +454,11 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
             "title: Cart",
             "selector: #checkout",
             "component: CheckoutButton",
+            `[Project task ${task.contextId}]`,
+            "todoId: todo:export",
+            "text:",
+            `  ${words}`,
+            "These are its words as sent; the user may have changed it since. If your work finishes it, call list_todos with this todoId for its revision, then update_todo with status done. Without those tools, or if the task is not on their list, say in your reply that the task is done.",
           ].join("\n"),
         );
         const excerpts = message?.attachedExcerpts ?? "";
@@ -452,7 +472,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
       assert.include(handoffs[0]!.summaryText, "Please rename this to grandTotal73");
       assert.deepEqual(
         ContextHandoffService.attachedContext(
-          { ...commented, context: { version: 1, records: records.slice(3) } },
+          { ...commented, context: { version: 1, records: records.slice(3, -1) } },
           8_000,
         ),
         { attachedExcerpts: "[Terminal terminal zsh lines 1-2]\n$ vp test\nFAIL cart.test.ts" },

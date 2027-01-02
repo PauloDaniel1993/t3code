@@ -29,6 +29,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
+import * as ProjectTodos from "../todos/ProjectTodos.ts";
 import * as FirebaseSender from "../notifications/FirebaseSender.ts";
 import * as PhoneNotifications from "../notifications/PhoneNotifications.ts";
 import * as GitManager from "../git/GitManager.ts";
@@ -276,6 +277,7 @@ const layerRepos = Layer.mergeAll(
   SourceControlRepositoryService.layer,
   IssueTrackerConnections.layer,
   TextGeneration.layer,
+  ProjectTodos.layer,
 ).pipe(Layer.provideMerge(layerSourceControl));
 
 const layerProjectsAndGit = Layer.mergeAll(

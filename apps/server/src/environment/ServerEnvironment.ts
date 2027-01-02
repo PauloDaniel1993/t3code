@@ -253,6 +253,7 @@ export const make = Effect.gen(function* () {
       worktreeLaunchWithoutBaseRef: true,
       threadSettlement: true,
       threadAutoSettlement: true,
+      projectTodos: true,
       storageCleanup: true,
       storageCleanupRun: true,
       deleteOldToolCalls: true,

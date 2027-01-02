@@ -20,6 +20,7 @@ import {
 import {
   threadContextsOutsideEnvironment,
   threadLinkContextReferences,
+  unlinkTodoContexts,
 } from "@t3tools/shared/composerContextReferences";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -139,7 +140,10 @@ export async function importComposerContextClipboard(
     version: 1,
     records: fragment.records,
   });
-  const imported = reidentifyComposerContext(threads.text, selected?.records ?? [], uuidv4);
+  const pasted = reidentifyComposerContext(threads.text, selected?.records ?? [], uuidv4);
+  // The phone has no task list to check a pasted task against, so a task pastes as its words.
+  const words = unlinkTodoContexts(pasted.text, pasted.context.records);
+  const imported = { text: words.text, context: { ...pasted.context, records: words.records } };
   const skippedThreads =
     destinationEnvironmentId === undefined
       ? []

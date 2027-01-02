@@ -51,8 +51,11 @@ export function ContextChipPopover(props: {
   kind: ContextChipKind;
   icon: ReactNode;
   label: string;
+  labelClassName?: string | undefined;
   copyMarkdown?: string | undefined;
   accessibleLabel: string;
+  /** Also while the pointer rests on it, as a tooltip would. */
+  openOnHover?: boolean | undefined;
   /** Overrides the kind's accent color. */
   accent?: string | undefined;
   onPreload?: (() => void) | undefined;
@@ -62,6 +65,7 @@ export function ContextChipPopover(props: {
   return (
     <Popover>
       <PopoverTrigger
+        openOnHover={props.openOnHover}
         render={
           <ContextChip
             kind={props.kind}
@@ -79,7 +83,7 @@ export function ContextChipPopover(props: {
         }
       >
         {props.icon}
-        <ContextChipLabel>{props.label}</ContextChipLabel>
+        <ContextChipLabel className={props.labelClassName}>{props.label}</ContextChipLabel>
       </PopoverTrigger>
       <PopoverPopup side="top" width="lg" padding="compact">
         <PopoverTitle className="sr-only">{props.accessibleLabel}</PopoverTitle>

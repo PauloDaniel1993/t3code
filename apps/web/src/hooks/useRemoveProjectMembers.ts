@@ -12,6 +12,7 @@ import type { SidebarProjectGroupMember, SidebarProjectSnapshot } from "../sideb
 import { readThreadShells, waitForProjectRemoval } from "../state/entities";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { projectEnvironment } from "../state/projects";
+import { serverEnvironment } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
@@ -56,6 +57,9 @@ export function useRemoveProjectMembers() {
             shellSnapshotSequence(
               appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
             ),
+          keepsTasks: (environmentId) =>
+            appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment
+              .capabilities.projectTodos === true,
         },
         resolveMessage,
       );

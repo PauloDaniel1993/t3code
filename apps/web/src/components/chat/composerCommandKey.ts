@@ -1,3 +1,4 @@
+import type { DraftIdentityRecord } from "~/lib/composerContextRecords";
 import type { ChatComposerProps } from "./ChatComposer";
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import {
@@ -9,6 +10,7 @@ import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryMentions,
   type ComposerPromptHistoryPosition,
+  isRecalledPrompt,
   stepComposerPromptHistory,
 } from "./composerPromptHistory";
 import {
@@ -19,10 +21,7 @@ import {
   isComposerMenuShown,
 } from "../../composer-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
-import type {
-  EnvironmentContextRecord,
-  ThreadContextRecord,
-} from "@t3tools/contracts/composerContext";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import { composerTargetKey } from "../../composerDraftStore";
 import {
   type ComposerListEdit,
@@ -74,7 +73,7 @@ export function composerCommandKeyHandler(input: {
   ) => void;
   readonly setComposerDraftEnvironmentContexts: (
     target: ChatComposerProps["composerDraftTarget"],
-    records: ReadonlyArray<EnvironmentContextRecord>,
+    records: ReadonlyArray<DraftIdentityRecord>,
   ) => void;
   readonly setComposerCursor: Dispatch<SetStateAction<number>>;
   readonly setComposerTrigger: (trigger: ComposerTrigger | null) => void;
@@ -167,7 +166,8 @@ export function composerCommandKeyHandler(input: {
     const currentPrompt = promptRef.current;
     const recalled = promptHistoryPositionRef.current;
     const position =
-      recalled?.targetKey === promptHistoryTargetKey && recalled.position.recalled === currentPrompt
+      recalled?.targetKey === promptHistoryTargetKey &&
+      isRecalledPrompt(recalled.position, currentPrompt)
         ? recalled.position
         : null;
     if (position === null && currentPrompt.length > 0) return false;

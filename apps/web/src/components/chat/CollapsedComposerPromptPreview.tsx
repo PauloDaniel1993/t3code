@@ -9,6 +9,7 @@ import { fileDisplayName } from "@t3tools/shared/path";
 import {
   CircleDashedIcon,
   ImageIcon,
+  ListTodoIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
   MonitorIcon,
@@ -44,6 +45,7 @@ const CONTEXT_REFERENCE_ICONS: Record<
   "review-comment": () => <MessageCircleIcon />,
   thread: () => <MessagesSquareIcon />,
   environment: () => <MonitorIcon />,
+  todo: () => <ListTodoIcon />,
 };
 
 // Mirrors the editor's chip: only a draft record of the same kind resolves a reference.

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   ComposerContextId,
@@ -8,6 +8,7 @@ import { encodeComposerContextFragment } from "@t3tools/shared/composerContextCl
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
+  todoContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 
 const mocks = vi.hoisted(() => ({
@@ -280,5 +281,30 @@ describe("mobile context clipboard imports", () => {
         new AbortController().signal,
       ),
     ).toBeNull();
+  });
+
+  it("pastes a task as its words, since it may be on another project's list", async () => {
+    const task = todoContextRecord({
+      id: TodoId.make("todo:1"),
+      projectId: ProjectId.make("project:other"),
+      text: "Fix the sidebar",
+    });
+    const result = await importComposerContextClipboard(
+      {
+        text: `Do ${formatComposerContextReference(task)} and ${formatComposerContextReference(terminal)}`,
+        fragment: encodeComposerContextFragment({
+          version: 1,
+          source: { environmentId: EnvironmentId.make("destination") },
+          records: [task, terminal],
+        })!,
+        html: "",
+      },
+      0,
+      new AbortController().signal,
+      0,
+      EnvironmentId.make("destination"),
+    );
+    expect(result!.context.records.map((record) => record.kind)).toEqual(["terminal"]);
+    expect(result!.text).toMatch(/^Do Fix the sidebar and \[Build\]\(t3-context:/);
   });
 });

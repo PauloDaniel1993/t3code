@@ -39,6 +39,8 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -72,6 +74,7 @@ import {
   projectFolders,
   sameProjectFolders,
 } from "../workspace/WorkspaceFolders.ts";
+import * as TodoStore from "../todos/TodoStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { allocateFolderLabels, isSamePath } from "@t3tools/shared/workspaceFolders";
@@ -354,6 +357,7 @@ const FOLDER_SYNC_INTERVAL_MS = 30_000;
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const taskFolders = yield* Effect.serviceOption(TaskFolderStore.TaskFolderStore);
+  const sql = yield* SqlClient.SqlClient;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const threadProjections = yield* ProjectionStore.ProjectionStoreV2;
@@ -606,6 +610,8 @@ export const make = Effect.gen(function* () {
     // Runs under the same lock just before the command first commits; a failure commits nothing,
     // so a retry runs it again, while a retry of a committed command skips it.
     beforeCommit?: Effect.Effect<void, ProjectOperationError>,
+    // Runs in the command's transaction, so it is committed or undone with it.
+    withinCommit?: Effect.Effect<void, ProjectNotEmptyError | SqlError.SqlError>,
   ) {
     const { projectId } = initial;
     const dispatchError = (cause: unknown) =>
@@ -651,6 +657,7 @@ export const make = Effect.gen(function* () {
               acceptedAt: now,
               event: planned.success,
               ...(beforeCommit === undefined ? {} : { beforeCommit }),
+              ...(withinCommit === undefined ? {} : { withinCommit }),
             });
             if (
               committedCommand.committed &&
@@ -1822,7 +1829,22 @@ export const make = Effect.gen(function* () {
       if (isFirstDelete) {
         yield* deleteChildThreads(input);
       }
-      yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
+      // The task list goes with the project, so without force a task keeps it, like a thread. In
+      // the same transaction: another window may be adding one now.
+      let hasTasks = false;
+      const removeTasks = Effect.gen(function* () {
+        hasTasks = input.force !== true && (yield* TodoStore.hasAny(projectId));
+        if (hasTasks) return yield* new ProjectNotEmptyError({ projectId });
+        yield* TodoStore.removeProject(projectId);
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      yield* commit(
+        { type: "project.delete", commandId: input.commandId, projectId },
+        undefined,
+        undefined,
+        removeTasks,
+      ).pipe(
+        Effect.mapError((error) => (hasTasks ? new ProjectNotEmptyError({ projectId }) : error)),
+      );
       // Read again under the sync lock: a link may have landed since the first read.
       yield* workspaceFileSyncLocks.withLock(
         projectId,

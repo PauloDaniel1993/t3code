@@ -122,6 +122,7 @@ import {
   parseComposerContextHref,
   collectComposerContextReferences,
   replaceComposerContextReferences,
+  todoReferenceText,
   formatComposerContextReference,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
@@ -564,6 +565,7 @@ const USER_MESSAGE_COPY_MENU_ACTIONS = [
 
 function UserMessageCopyButton(props: {
   readonly text: string;
+  readonly context?: OrchestrationMessageContext | undefined;
   readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
   readonly tintColor: ColorValue;
@@ -581,7 +583,9 @@ function UserMessageCopyButton(props: {
       iconSize={13}
     />
   );
-  const linkText = replaceComposerContextReferences(props.text, (reference) => reference.label);
+  const linkText = replaceComposerContextReferences(props.text, (reference) =>
+    todoReferenceText(reference, props.context?.records ?? []),
+  );
   if (
     linkText.length > PROMPT_LINK_MAX_PROMPT_LENGTH ||
     sanitizeLinkedPrompt(linkText).text.length === 0
@@ -3163,6 +3167,7 @@ function renderFeedEntry(
               {renderedText.trim().length > 0 ? (
                 <UserMessageCopyButton
                   text={renderedText}
+                  context={message.context}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={
                     message.context && presentation.attribution !== "guest"

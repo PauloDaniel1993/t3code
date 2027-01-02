@@ -1,22 +1,28 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import { CommandId, RunId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, RunId, TodoId } from "@t3tools/contracts/baseSchemas";
 import {
   SKILL_REQUIRES_NEW_TURN_CODE,
   OrchestrationV2DispatchCommandError,
 } from "@t3tools/contracts/orchestrationV2";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
   workflow: null as unknown,
+  todos: [] as ReadonlyArray<object>,
   command: vi.fn<() => Promise<unknown>>(),
 }));
 
@@ -43,7 +49,7 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
 vi.mock(import("../../state/query"), async (importOriginal) => ({
   ...(await importOriginal()),
   useEnvironmentQuery: (() => ({
-    data: { tasks: [{ id: "task:webhook", title: "PR dispatcher" }] },
+    data: { tasks: [{ id: "task:webhook", title: "PR dispatcher" }], todos: state.todos },
   })) as never,
 }));
 
@@ -340,4 +346,61 @@ it("shows model mentions in a queued message as chips", async () => {
   await expect
     .element(page.getByText("model:codex/gpt-6.1", { exact: false }))
     .not.toBeInTheDocument();
+});
+
+it("shows a task in a queued message as a chip, in the words it has now", async () => {
+  setup();
+  const task = {
+    id: TodoId.make("todo:one"),
+    projectId: ProjectId.make("project:one"),
+    text: "Fix the sidebar",
+  };
+  const record = todoContextRecord(task);
+  const text = `First ${formatComposerContextReference(record)} then tell me`;
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: false,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:task"), userMessageId: "message:task" },
+        text,
+        attachments: [],
+        message: {
+          role: "user",
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: DateTime.makeUnsafe("2027-01-01T10:00:00.000Z"),
+          text,
+          context: { version: 1, records: [record] },
+        },
+        stopBlocksPromotion: false,
+      },
+    ],
+  };
+  // The names say what its agent will be told: the words of now, or to leave it out and why.
+  const at = "2027-01-01T10:00:00.000Z";
+  for (const [todos, name] of [
+    [[{ ...task, status: "todo", text: "Fix the header" }], "Task, Fix the header"],
+    [
+      [{ ...task, status: "done", completedAt: at }],
+      "Task, Fix the sidebar. Left out: already complete",
+    ],
+    [[{ ...task, status: "doing" }], "Task, Fix the sidebar"],
+    [[], "Task, Fix the sidebar. Left out: deleted"],
+  ] as const) {
+    state.todos = todos;
+    await using _screen = await renderQueue();
+    const chip = page.getByRole("button", { name: `${name}. Show details`, exact: true });
+    await expect.element(chip).toBeVisible();
+    await expect.element(page.getByText("t3-context", { exact: false })).not.toBeInTheDocument();
+  }
+  await using _screen = await renderQueue();
+  const deleted = page.getByRole("button", { name: /Left out: deleted/ });
+  // A tap says why, and has all the words of a task that is cut in its chip.
+  await deleted.click();
+  const details = page.getByRole("dialog", { name: /^Task, Fix the sidebar/ });
+  await expect.element(details.getByText("Left out: deleted")).toBeVisible();
+  await expect.element(details.getByText("Fix the sidebar", { exact: true })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(details).not.toBeInTheDocument();
 });

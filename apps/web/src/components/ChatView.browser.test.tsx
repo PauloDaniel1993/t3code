@@ -19,8 +19,10 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TodoId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ProviderThread,
@@ -38,7 +40,11 @@ import {
   injectHtmlRenderBootstrap,
 } from "@t3tools/shared/htmlRender";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  todoContextRecord,
+} from "@t3tools/shared/composerContextReferences";
+import type { TodoListResult } from "@t3tools/contracts/todo";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -90,6 +96,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, fakeTimers, stubGlobal } from "../../test/render";
 
@@ -1008,6 +1015,111 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   );
   expect(dispatchedCommands().map((sent) => sent.type)).not.toContain("message.dispatch");
   expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
+});
+
+it("sends a task to every model, and never one from another project's list", async () => {
+  using _environment = installFakeEnvironment([]);
+  const task = todoContextRecord({
+    id: TodoId.make("todo:several-models"),
+    projectId: PROJECT_ID,
+    text: "/goal Fix the export",
+  });
+  // The list is slow to answer: a send does not wait for it.
+  const lists = [
+    Promise.withResolvers<TodoListResult>(),
+    Promise.withResolvers<TodoListResult>(),
+  ] as const;
+  using _list = answerRpc(WS_METHODS.todosSubscribe, () =>
+    Stream.concat(
+      Stream.fromIterable(lists).pipe(
+        Stream.mapEffect((list) => Effect.promise(() => list.promise)),
+      ),
+      Stream.never,
+    ),
+  );
+  // A worktree launch waits for the project's layout commands.
+  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
+    Effect.succeed({ commands: [] }),
+  );
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launches.push(input);
+      // The second model fails the first time.
+      return launches.length < 3 && input.modelSelection.model === "gpt-5.5"
+        ? Effect.fail(
+            new OrchestrationDispatchCommandError({
+              message: "No room for another worktree",
+              bootstrapThreadDisposition: "not-created",
+            }),
+          )
+        : Effect.succeed({ threadId: input.threadId, sequence: 1 });
+    },
+  );
+  const draftId = DraftId.make("draft-several-models");
+  const threadId = ThreadId.make("thread-several-models");
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId,
+    envMode: "worktree",
+    branch: "main",
+    workspaceExplicit: true,
+  });
+  await using _app = await openApp(`/draft/${draftId}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const foreign = todoContextRecord({
+    id: TodoId.make("todo:foreign"),
+    projectId: ProjectId.make("another-project"),
+    text: "Balance the dragon",
+  });
+  store.addEnvironmentContexts(draftId, [foreign]);
+  await expect.element(editor).toHaveTextContent(foreign.text);
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Attached task is on another list")).toBeVisible();
+  expect(launches).toEqual([]);
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+  store.addEnvironmentContexts(draftId, [task]);
+  await expect.element(editor).toHaveTextContent(task.text);
+  appAtomRegistry.set(
+    draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId))),
+    ["gpt-5.4", "gpt-5.5"].map((model) => ({
+      instanceId: ProviderInstanceId.make("codex"),
+      model,
+    })),
+  );
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+
+  // Every model gets the message with its chip, so the words cannot start a command or a skill.
+  await vi.waitFor(() => expect(launches).toHaveLength(2));
+  const sendOf = (index: number) => {
+    const [record] = launches[index]!.initialMessage!.context!.records;
+    expect(record).toEqual(task);
+  };
+  for (const { initialMessage } of launches) {
+    expect(initialMessage?.text.trim()).toBe(formatComposerContextReference(task));
+  }
+  for (const index of [0, 1]) sendOf(index);
+  // The draft is put back for the failed model.
+  const chip = editor.getByLabelText(/^Task, /);
+  await expect.element(chip).not.toHaveAccessibleName(/Left out/);
+  // What its agent would be told shows before it is sent, and never holds the message back.
+  const createdAt = "2027-01-01T10:00:00.000Z";
+  const todo = { ...task, id: task.todoId, threads: [], createdAt };
+  const done = { ...todo, status: "done" as const, completedAt: createdAt };
+  const doing = { ...todo, status: "doing" as const, text: "Fix the export now" };
+  lists[0].resolve({ todos: [doing], openCount: 1, completedCount: 0 });
+  await expect.element(chip).toHaveAccessibleName(`Task, ${doing.text}. Show details`);
+  lists[1].resolve({ todos: [done], openCount: 0, completedCount: 1 });
+  await expect.element(chip).toHaveAccessibleName(/Left out: already complete/);
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(3));
+  expect(launches[2]!.modelSelection.model).toBe("gpt-5.5");
+  sendOf(2);
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {

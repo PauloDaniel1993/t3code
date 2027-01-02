@@ -24,7 +24,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId, TodoId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
@@ -68,6 +68,7 @@ import { createMemoryStorage } from "./lib/storage";
 
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
+  composerDraftStaysOnMachine,
   subscribeComposerDraftModelReconciliation,
   deriveEffectiveComposerModelState,
   checkoutPullRequestUrlToLink,
@@ -98,6 +99,7 @@ import { insertInlineContextReference } from "@t3tools/client-runtime/composer-e
 import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
 import {
   environmentContextRecord,
+  todoContextRecord,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
@@ -988,6 +990,25 @@ describe("composerDraftStore environment contexts", () => {
       useComposerDraftStore.getInitialState(),
     );
     const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
+
+    // A task that is attached again with new words, or as finished, is refreshed, not kept.
+    const task = { id: TodoId.make("todo:1"), projectId: ProjectId.make("project-1") };
+    const attached = todoContextRecord({ ...task, text: "Fix it" });
+    store.addEnvironmentContexts(threadRef, [attached]);
+    const reworded = todoContextRecord({ ...task, text: "Fix the sidebar" });
+    store.addEnvironmentContexts(threadRef, [reworded]);
+    const finished = { ...reworded, completedAt: "2026-12-31T01:00:00.000Z" };
+    store.addEnvironmentContexts(threadRef, [finished]);
+    const refreshed = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(refreshed?.environmentContexts).toEqual([vps, finished]);
+    // A task is on its machine's list, so automatic routing must not move its draft away. A
+    // mentioned machine alone leaves the draft free to move.
+    expect([draft, refreshed].map((held) => composerDraftStaysOnMachine(held!))).toEqual([
+      false,
+      true,
+    ]);
+    expect(refreshed?.prompt).toContain("[Fix the sidebar](");
+    expect(refreshed?.prompt).not.toContain("[Fix it](");
     expect(restored?.environmentContexts).toEqual([vps]);
     expect(restored?.prompt).toBe(draft?.prompt);
 

@@ -12,9 +12,11 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type {
   ComposerContextId,
   EnvironmentContextRecord,
+  TodoContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import type { TodoListResult } from "@t3tools/contracts/todo";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -54,6 +56,8 @@ import type { ReviewCommentContext } from "~/reviewCommentContext";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./chat/queuedMessageEdit";
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
+import { PendingTodoChip } from "./TodoContextChip";
+import type { DraftIdentityRecord } from "~/lib/composerContextRecords";
 import { ThreadContextChip } from "./ThreadContextChip";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import {
@@ -98,7 +102,8 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
-  | { kind: "environment"; record: EnvironmentContextRecord };
+  | { kind: "environment"; record: EnvironmentContextRecord }
+  | { kind: "todo"; record: TodoContextRecord; list?: TodoListResult | null | undefined };
 
 export {
   ComposerContextActionsContext,
@@ -123,7 +128,9 @@ export function composerContextRecordsFromDraft(input: {
   reviewComments?: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
-  environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  environmentContexts?: ReadonlyArray<DraftIdentityRecord>;
+  /** The draft's tasks as they are now. */
+  todos?: TodoListResult | null | undefined;
   images?: ReadonlyArray<ComposerImageAttachment>;
   files?: ReadonlyArray<ComposerFileAttachment>;
   existingAttachments?:
@@ -196,7 +203,12 @@ export function composerContextRecordsFromDraft(input: {
     records.set(record.contextId, { kind: "thread", record });
   }
   for (const record of input.environmentContexts ?? []) {
-    records.set(record.contextId, { kind: "environment", record });
+    records.set(
+      record.contextId,
+      record.kind === "todo"
+        ? { kind: "todo", record, list: input.todos }
+        : { kind: "environment", record },
+    );
   }
   return records;
 }
@@ -608,6 +620,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "preview-annotation",
     "thread",
     "environment",
+    "todo",
   ],
   handlers: [
     {
@@ -694,6 +707,16 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       render: (entry, context) =>
         entry.kind === "thread" ? (
           <ComposerThreadContextChip record={entry.record} />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "todo",
+      canRender: (entry) => entry.kind === "todo",
+      render: (entry, context) =>
+        entry.kind === "todo" ? (
+          <PendingTodoChip record={entry.record} list={entry.list} />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

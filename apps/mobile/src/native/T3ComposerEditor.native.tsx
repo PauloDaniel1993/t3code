@@ -14,7 +14,7 @@ import type { NativeSyntheticEvent, ViewProps } from "react-native";
 import { Platform, StyleSheet } from "react-native";
 
 import {
-  composerChipSizeSuffix,
+  composerChipDetail,
   contextChipIcon,
   contextChipAccent,
   contextChipLabel,
@@ -203,7 +203,7 @@ export function ComposerEditor({
                   : token.type === "citation" || token.type === "secret"
                     ? token.value
                     : fileDisplayName(token.value),
-          detail: token.type === "context" ? composerChipSizeSuffix(record, messages, locale) : "",
+          detail: token.type === "context" ? composerChipDetail(record, messages, locale) : "",
           iconUri: model ? modelChipIconUri(model) : contextChipIconUri(icon),
           tintsIcon: model ? modelChipIcon(model).tintsIcon : icon.kind === "chip",
         };

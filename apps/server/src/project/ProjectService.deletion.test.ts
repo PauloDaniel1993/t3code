@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   NodeId,
   ProjectId,
@@ -9,11 +10,13 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { Todo } from "@t3tools/contracts/todo";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -37,6 +40,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as ProjectService from "./ProjectService.ts";
+import * as TodoStore from "../todos/TodoStore.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as WorkspaceFiles from "./WorkspaceFiles.ts";
 import * as WorkspaceFolderResolver from "./WorkspaceFolderResolver.ts";
@@ -441,13 +445,52 @@ it.effect("deletes a project without force once its imported threads were delete
       `;
       assert.deepEqual(legacy, [{ deleted_at: null }]);
 
+      // Its task list is deleted with it, so a task keeps it from counting as empty.
+      const run = yield* TodoStore.make(EnvironmentId.make("here"), () => Effect.void);
+      const add = (text: string) =>
+        Effect.map(run({ type: "add", projectId, text }), ({ todos }) => todos[0]!);
+      const task = yield* add("Ship it");
+      const withTask = yield* service
+        .delete({ commandId: CommandId.make("command:emptied:with-task"), projectId })
+        .pipe(Effect.flip);
+      assert.equal(withTask._tag, "ProjectNotEmptyError");
+      yield* run({ type: "delete", id: task.id });
+
+      // So does one that another window adds right before the removal commits.
+      const added = yield* Ref.make(Option.none<Todo>());
+      const racing = yield* ProjectService.make.pipe(
+        Effect.provideService(EventSink.EventSinkV2, {
+          ...eventSink,
+          commitProjectCommand: (input) =>
+            add("Just in time").pipe(
+              Effect.orDie,
+              Effect.flatMap((todo) => Ref.set(added, Option.some(todo))),
+              Effect.andThen(eventSink.commitProjectCommand(input)),
+            ),
+        }),
+      );
+      const raced = yield* racing
+        .delete({ commandId: CommandId.make("command:emptied:raced"), projectId })
+        .pipe(Effect.flip);
+      assert.equal(raced._tag, "ProjectNotEmptyError");
+      assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+      const kept = Option.getOrThrow(yield* Ref.get(added));
+      const list = Effect.map(run({ type: "list", projectId }), ({ todos }) => todos);
+      assert.deepEqual(yield* list, [kept]);
+      yield* run({ type: "delete", id: kept.id });
+
       const deleted = yield* service.delete({
         commandId: CommandId.make("command:emptied:project-delete"),
         projectId,
       });
       assert.isNotNull(deleted.deletedAt);
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
-    }).pipe(Effect.provide(layerServices));
+
+      // A window that still shows the removed project cannot add a task nobody would see.
+      const late = yield* add("Too late").pipe(Effect.flip);
+      assert.equal(late.message, "This project no longer exists.");
+      assert.deepEqual(yield* list, []);
+    }).pipe(Effect.provide(Layer.merge(layerServices, NodeCrypto.layerSecureRandom)));
   }).pipe(Effect.provide(layerDatabase)),
 );
 
@@ -565,12 +608,18 @@ it.effect("force-deletes a project without reading its threads' finished-run his
         VALUES ('obsolete-resolved-request', ${threadId}, 'old-node', 'user_input', 'resolved',
           '2026-01-01T00:01:00.000Z', '2026-01-01T00:02:00.000Z', '{"obsolete":true}')`;
 
+      // Its tasks go with it, by the service alone: the CLI removes projects with no server running.
+      yield* sql`INSERT INTO project_todos (todo_id, project_id, text, status, created_at, status_at)
+        VALUES ('todo:bounded-force-delete', ${projectId}, 'Ship it', 'todo',
+          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`;
+
       yield* service.delete({
         commandId: CommandId.make("command:bounded-force-delete"),
         projectId,
         force: true,
       });
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
+      assert.deepEqual(yield* sql`SELECT todo_id FROM project_todos`, []);
       assert.isNotNull((yield* projections.getThread(threadId)).deletedAt);
       const { runtimeRequests } = yield* projections.getThreadRecords(
         threadId,

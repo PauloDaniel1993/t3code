@@ -141,6 +141,7 @@ describe("project removal", () => {
         },
       ],
       snapshotSequence: (environmentId) => (environmentId === local.environmentId ? 7 : undefined),
+      keepsTasks: (environmentId) => environmentId === local.environmentId,
     });
     expect(plan.projectThreads).toHaveLength(3);
     expect(plan.confirmedThreads(local)).toEqual({
@@ -148,7 +149,7 @@ describe("project removal", () => {
       snapshotSequence: 7,
     });
     expect(plan.confirmationMessage).toBe(
-      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
+      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nAny project tasks kept there are deleted too.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
     );
   });
 

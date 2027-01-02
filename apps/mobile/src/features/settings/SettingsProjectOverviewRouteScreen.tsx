@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { projectEnvironment } from "../../state/projects";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import {
@@ -256,6 +257,9 @@ function ProjectOverviewContent(props: {
         displayName,
         threads,
         unloadedThreadCount: readUnloadedThreadCount(members, threads),
+        keepsTasks: (environmentId) =>
+          appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment
+            .capabilities.projectTodos === true,
         snapshotSequence: (environmentId) =>
           shellSnapshotSequence(
             appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),

@@ -21,6 +21,18 @@ In a [multi-root project](./project-settings.md#vs-code-workspace-files), file s
 folder-qualified paths such as `api/src/index.ts`. On web and desktop, use the folder filter to
 narrow the search. Files outside the primary folder are inserted with their full paths.
 
+## Project tasks
+
+On web and desktop, each project has its own list, under **Project tasks** in the thread's details card. Type a task or dictate it with the microphone.
+
+- Drag a task into the composer, or choose **Add to message** in its menu. Once it is sent, the task moves to **Doing** and links to that thread. The agent marks it complete when the work is done. Sent to several models, the first to finish completes it. One without T3 Code's tools says so in its reply instead, and you tick the task.
+- You can also ask an agent to add a task, to reword one, or to choose one from the list and do it.
+- A task in **Doing** shows **Idle**, **Failed** or **Limited** beside a thread that stopped without finishing it. Send it to any thread to continue, or choose **Move to To do**. Settling its threads does that too, and replying in one of them puts it back in **Doing**.
+- Tick a task to complete it yourself. Tick a completed one to reopen it, or send it to have it done again. Its chip then says **Redo**.
+- A crossed-out chip means the agent will be told to skip that task. Point at it or tap it to see why.
+
+The list stays on one machine. The [machines you link](./remote-access.md) from it show that list in their threads, for projects with the same Git remote, and their agents can read and change it. While the machine with the list is off, the others say so, and what their agents did is added once it is back. Machines that are linked both ways each keep their own list.
+
 ## Send while the agent is working
 
 Choose **Settings → Chat → Follow-up behavior → Queue** for the next turn or **Steer** to change the current one where supported. For the opposite action, press `Cmd/Ctrl+Enter` (add Shift if that's your send shortcut) or long-press Send on mobile.

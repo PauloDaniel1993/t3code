@@ -11,7 +11,6 @@ import type {
 import type {
   ComposerContextId,
   ComposerContextRecord,
-  EnvironmentContextRecord,
   OrchestrationMessageContext,
   PreviewAnnotationContextRecord,
   ResponseContextRecord,
@@ -52,6 +51,7 @@ import {
 } from "./preparingComposerImages";
 import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
+  type DraftIdentityRecord,
   asKnownContextRecord,
   attachmentContextRecord,
   buildMessageContext,
@@ -154,7 +154,7 @@ export interface HydratedQueuedEditContext {
   readonly text: string;
   readonly reply: ResponseContextRecord | null;
   readonly threadContexts: ThreadContextRecord[];
-  readonly environmentContexts: EnvironmentContextRecord[];
+  readonly environmentContexts: DraftIdentityRecord[];
   readonly terminalContexts: TerminalContextDraft[];
   readonly reviewComments: ReviewCommentContext[];
   readonly previewAnnotations: PreviewAnnotationPayload[];
@@ -219,7 +219,7 @@ export function hydrateQueuedEditContext(input: {
   // Only the reply the text still points at: a removed or replaced one stays behind as a record.
   const reply = records.find(isResponseContextRecord) ?? null;
   const threadContexts: ThreadContextRecord[] = [];
-  const environmentContexts: EnvironmentContextRecord[] = [];
+  const environmentContexts: DraftIdentityRecord[] = [];
   const terminalContexts: TerminalContextDraft[] = [];
   const reviewComments: ReviewCommentContext[] = [];
   const previewAnnotations: PreviewAnnotationPayload[] = [];
@@ -239,6 +239,7 @@ export function hydrateQueuedEditContext(input: {
         threadContexts.push(record);
         break;
       case "environment":
+      case "todo":
         environmentContexts.push(record);
         break;
       case "terminal": {

@@ -1,9 +1,13 @@
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
-import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
+  todoReferenceText,
 } from "@t3tools/shared/composerContextReferences";
 
 // Anything markdown would draw differently from plain text: inline syntax, links and bare URLs,
@@ -13,7 +17,7 @@ const MARKDOWN_HINT =
 const MARKDOWN_SYNTAX = /[\\`*_~[\]<>#|&$]/g;
 // A label is literal text, so one that opens like a list item (`1. `, `- `), or is all a rule
 // (`---`) or a setext underline (`===`), has that marker escaped. `-config.ts` is left alone.
-const LIST_MARKER = /^(\s*)(?:(\d+)([.)])(?=\s|$)|([-+](?=\s|$)|[-=](?=[-=\s]*$)))/;
+const LIST_MARKER = /^([ \t]*)(?:(\d+)([.)])(?=\s|$)|([-+](?=\s|$)|[-=](?=[-= \t]*$)))/gm;
 // A `$skill` mention under any currency sign, as apps/mobile recognises them.
 const SKILL_MENTION = /\p{Sc}[A-Za-z0-9]/u;
 const MAX_CACHED = 256;
@@ -49,6 +53,26 @@ export function withSecretNames(text: string): string {
   return named;
 }
 
+/** Context chips, such as review comments, read as their labels, and a task as all its words. */
+export const withoutContextReferences = (
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord> = [],
+  drawn = (words: string) => words,
+) =>
+  replaceComposerContextReferences(text, (reference) =>
+    drawn(todoReferenceText(reference, records) || reference.kind),
+  );
+
+/** Words that markdown draws as they are, also those of a task, which can have several lines. */
+const literal = (words: string) =>
+  words
+    .replace(MARKDOWN_SYNTAX, "\\$&")
+    .replace(LIST_MARKER, (_, space: string, digits = "", dot = "", bullet = "") =>
+      bullet === "" ? `${space}${digits}\\${dot}` : `${space}\\${bullet}`,
+    )
+    // An indented line would be code.
+    .replace(/(?<=\n)[ \t]+/g, (indent) => "\u00a0".repeat(indent.length));
+
 /**
  * A user message without its citations: the bubble draws each as a chip above the text, where
  * apps/mobile draws it inline, so the text keeps only what was typed around it.
@@ -74,27 +98,25 @@ const cache = new Map<string, string>();
 /**
  * A user message as the markdown its bubble renders, or null when plain text draws the same and
  * the bubble keeps its cheaper text node. `source` is the message's text and `shown` what the
- * bubble shows as plain text; context references read as their labels in both. The typed line
- * breaks stay as written: the bubble's view keeps them (`preserveSoftBreaks`).
+ * bubble shows as plain text; context references read the same in both. The typed line breaks
+ * stay as written: the bubble's view keeps them (`preserveSoftBreaks`).
  */
-export function userMessageMarkdown(source: string, shown: string): string | null {
+export function userMessageMarkdown(
+  source: string,
+  shown: string,
+  records?: ReadonlyArray<ComposerContextRecord>,
+): string | null {
   if (!MARKDOWN_HINT.test(shown) && !SKILL_MENTION.test(shown)) return null;
-  let markdown = cache.get(source);
+  // A task's words are not in the source.
+  const key = `${source}\0${shown}`;
+  let markdown = cache.get(key);
   if (markdown === undefined) {
     if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!);
-    markdown = withoutAssistantCitations(
-      replaceComposerContextReferences(source, (reference) =>
-        (reference.label || reference.kind)
-          .replace(MARKDOWN_SYNTAX, "\\$&")
-          .replace(LIST_MARKER, (_, space: string, digits = "", dot = "", bullet = "") =>
-            bullet === "" ? `${space}${digits}\\${dot}` : `${space}\\${bullet}`,
-          ),
-      ),
-    )
+    markdown = withoutAssistantCitations(withoutContextReferences(source, records, literal))
       // Leading blank lines go, but not the indent that makes a first line code.
       .replace(/^(?:[ \t]*\n)+/, "")
       .trimEnd();
-    cache.set(source, markdown);
+    cache.set(key, markdown);
   }
   return markdown;
 }

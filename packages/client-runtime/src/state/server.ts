@@ -1829,6 +1829,13 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
     }),
+    todosLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:todos:live",
+      tag: WS_METHODS.todosSubscribe,
+      // Long enough to move between a project's threads; each page of Complete is its own
+      // subscription, so a longer wait would keep every page a user clicked through alive.
+      idleTtlMs: 5_000,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2240,6 +2247,24 @@ export function createServerEnvironmentAtoms<R, E>(
     deleteHomeWidget: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:home-widget:delete",
       tag: WS_METHODS.homeWidgetsDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    addTodo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:todo:add",
+      tag: WS_METHODS.todosAdd,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    updateTodo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:todo:update",
+      tag: WS_METHODS.todosUpdate,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    deleteTodo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:todo:delete",
+      tag: WS_METHODS.todosDelete,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),

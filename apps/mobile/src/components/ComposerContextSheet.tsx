@@ -404,6 +404,12 @@ export function ComposerContextSheet(props: {
             {record.kind === "environment" ? (
               <ContextField label={gt({ context: "computer" })`Machine`} value={record.label} />
             ) : null}
+            {record.kind === "todo" ? (
+              <ContextField
+                label={gt({ context: "noun, one item to do" })`Task`}
+                value={record.text}
+              />
+            ) : null}
             {record.kind === "skill" ? (
               <View className="gap-3">
                 <ContextField label={gt({ context: "agent skill" })`Skill`} value={record.name} />

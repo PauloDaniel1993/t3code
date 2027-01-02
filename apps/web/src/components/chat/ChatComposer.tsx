@@ -61,7 +61,6 @@ import type {
   ComposerContextId,
   ResponseContextRecord,
   ThreadContextRecord,
-  EnvironmentContextRecord,
   ComposerContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -93,6 +92,7 @@ import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { todoRefusal } from "@t3tools/client-runtime/project-todos";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import {
   detectPastedSecrets,
@@ -150,6 +150,7 @@ import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
   dataTransferHasComposerMention,
   makeComposerMentionDragHandlers,
+  TODO_REFUSAL_MESSAGES,
 } from "./composerMentionDrag";
 import { serializeComposerImages } from "./composerImagePersistence";
 import {
@@ -239,6 +240,7 @@ import {
   environmentContextRecord,
   formatComposerContextReference,
   threadContextRecord,
+  todoContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import {
@@ -266,6 +268,7 @@ import {
   leadingBoundary,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  type DraftIdentityRecord,
   attachmentContextRecord,
   copyableAttachmentContextRecord,
   previewAnnotationContextId,
@@ -353,6 +356,7 @@ import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
 import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
+  isRecalledPrompt,
 } from "./composerPromptHistory";
 import { usePendingUserInputDraft } from "./usePendingThreadRequests";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
@@ -416,6 +420,7 @@ import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
+import { useDraftTodoRefresh } from "./useDraftTodoRefresh";
 import {
   type LocalFilePathFallbackEntry,
   useComposerAttachmentIntake,
@@ -523,7 +528,7 @@ export interface ChatComposerHandle {
     previewAnnotations: PreviewAnnotationPayload[];
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
-    environmentContexts: EnvironmentContextRecord[];
+    environmentContexts: DraftIdentityRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -1150,12 +1155,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       openPrLink(event, url);
     },
   };
+  const draftTodos = useDraftTodoRefresh(environmentId, activeProjectId, composerDraftTarget);
   const composerContextRecords = composerContextRecordsFromDraft({
     terminalContexts: composerTerminalContexts,
     reviewComments: composerReviewComments,
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
+    todos: draftTodos,
     images: composerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
@@ -1953,6 +1960,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     linkedEnvironments,
     activeThread,
     activeThreadId,
+    activeProjectId,
     composerDraftTarget,
     attachmentDraftTarget,
     attachmentTargetKey,
@@ -2195,7 +2203,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (textChanged) pendingPromptHistoryRef.current = null;
     promptRef.current = nextPrompt;
     setPrompt(nextPrompt);
-    if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
+    const recalled = promptHistoryPositionRef.current;
+    if (recalled && !isRecalledPrompt(recalled.position, nextPrompt)) {
       promptHistoryPositionRef.current = null;
     }
     if (!isLiteralPendingAnswer) {
@@ -4527,12 +4536,37 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return inserted;
     },
+    insertTodoAtEnd: (todo) => {
+      const refusal = todoRefusal(todo, {
+        projectId: activeProjectId,
+        answeringQuestion: questionAttachmentTarget !== null,
+      });
+      if (refusal) return refusal;
+      const record = todoContextRecord(todo);
+      // A task the message already holds is not added twice; its chip takes the current words.
+      if (composerContextRecords.has(record.contextId)) {
+        addComposerDraftEnvironmentContexts(composerDraftTarget, [record]);
+        return "inserted";
+      }
+      const inserted = insertComposerTextAtEndStable(
+        `${formatInlineContextReference(environmentContextReference(record))} `,
+        { ensureLeadingBoundary: true },
+      );
+      if (inserted) {
+        addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+          appendReference: false,
+        });
+      }
+      return inserted ? "inserted" : "busy";
+    },
     setDragActive: setIsDragOverComposer,
-    onInsertRejected: () => {
+    onInsertRejected: (reason) => {
       toastManager.add({
         type: "error",
         title: gt`Unable to add to chat`,
-        description: gt`The composer is busy; try again once it is ready.`,
+        description: reason
+          ? m(TODO_REFUSAL_MESSAGES[reason])
+          : gt`The composer is busy; try again once it is ready.`,
       });
     },
   });
