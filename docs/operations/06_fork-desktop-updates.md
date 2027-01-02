@@ -3,7 +3,8 @@
 Every push to `dev`, including a force-push after a rebase, runs
 `.github/workflows/fork-desktop-release.yml`. It builds `T3 v2.local` for Windows and for x64 Linux
 (AppImage and `.deb`), plus the [server packages](#servers), and publishes them as one prerelease on
-the fork, so one failed build holds back all of them. Installed copies find it within about five minutes,
+the fork, so one failed build holds back all of them. The [Android app](#android-phone) builds on its
+own and joins that release when it is done. Installed copies find it within about five minutes,
 download it unless the network is metered, and show the usual update button. Nothing installs until
 you press it.
 
@@ -57,6 +58,20 @@ then `t3 service install`.
   reach other machines at home. Updates keep the permission because the service's own program stays
   in place.
 - Linux builds the Mac package and signs it with `rcodesign`. Nothing in the release can run it, so a Mac is its first test.
+
+## Android phone
+
+The release also carries `T3-Code-Preview-<version>.apk` (arm64), some minutes after the other files.
+[Obtainium](https://github.com/ImranR98/Obtainium) on the phone finds it and offers the update:
+
+1. Install Obtainium from its releases page and allow it to install apps.
+2. Add `https://github.com/PauloDaniel1993/t3code` there, with **Include prereleases** turned on.
+
+- Each build installs over the last one, older ones too, and keeps the app's data. All of them have
+  version code 1 and the development key that Expo's Android template comes with. That key is public, so
+  install the app only from this repository's releases.
+- The `T3CODE_ANDROID_GOOGLE_SERVICES_JSON` secret holds the `google-services.json` of your own Firebase
+  project, which [phone notifications](../user/remote-access.md#notifications-from-your-own-firebase-project) need. A build without it fails.
 
 ## Things that break it
 

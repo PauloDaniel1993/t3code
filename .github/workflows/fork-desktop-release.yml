@@ -1,5 +1,6 @@
-# Builds the fork's own Windows and Linux app (`T3 v2.local`) and the server packages on every push to
-# dev, force-pushes included, and publishes them where installed copies look for updates. See docs/operations/06_fork-desktop-updates.md.
+# Builds the fork's own Windows and Linux app (`T3 v2.local`), the Android app and the server packages on
+# every push to dev, force-pushes included, and publishes them where installed copies look for updates.
+# See docs/operations/06_fork-desktop-updates.md.
 name: Fork Desktop Release
 
 on:
@@ -120,7 +121,8 @@ jobs:
 
       # The date and run number only go up, so a rebased dev still counts as newer. Every platform
       # takes the date from the push: they share one release, and midnight can fall between them.
-      - name: Resolve version
+      - &resolve_version
+        name: Resolve version
         id: release
         shell: bash
         env:
@@ -226,6 +228,81 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  # Apart from `build`, so a slow or failed phone build does not hold back the other updates.
+  android:
+    name: Build Android app
+    if: github.repository != 'pingdotgg/t3code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - *resolve_version
+
+      - name: Build app
+        working-directory: apps/mobile
+        env:
+          APP_VARIANT: preview
+          MOBILE_VERSION_POLICY: appVersion
+          T3CODE_MOBILE_VERSION: ${{ steps.release.outputs.version }}
+          T3CODE_ANDROID_DIRECT_PUSH: "1"
+          T3CODE_ANDROID_GOOGLE_SERVICES_FILE: ${{ runner.temp }}/google-services.json
+          T3CODE_CLERK_PUBLISHABLE_KEY: ${{ vars.T3CODE_CLERK_PUBLISHABLE_KEY }}
+          T3CODE_CLERK_JWT_TEMPLATE: ${{ vars.T3CODE_CLERK_JWT_TEMPLATE }}
+          T3CODE_RELAY_URL: ${{ vars.T3CODE_RELAY_URL }}
+          GOOGLE_SERVICES: ${{ secrets.T3CODE_ANDROID_GOOGLE_SERVICES_JSON }}
+          EXPO_NO_GIT_STATUS: "1"
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          : "${GOOGLE_SERVICES:?Set the T3CODE_ANDROID_GOOGLE_SERVICES_JSON secret first}"
+          printf '%s' "$GOOGLE_SERVICES" > "$T3CODE_ANDROID_GOOGLE_SERVICES_FILE"
+          vp exec expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      # Android refuses an update signed with another key. This is the public development key that
+      # prebuild puts in every project, so there is no key to keep.
+      - name: Check that the app installs over the last one
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CERTIFICATE: fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          mkdir -p release
+          apk="release/T3-Code-Preview-$VERSION.apk"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$tools/apksigner" verify --print-certs "$apk" | grep -q "SHA-256 digest: $CERTIFICATE"
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          grep -q "^package: name='com.t3tools.t3code.preview' versionCode='1' versionName='$VERSION'" badging.txt
+
+      - name: Upload app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: release/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   publish:
     name: Publish update
     needs: [check, build]
@@ -286,3 +363,30 @@ jobs:
             sort -rV | tail -n +6 | while read -r old; do
               gh release delete "$old" --yes --cleanup-tag || echo "::warning::Could not delete $old."
             done
+
+  publish-android:
+    name: Publish Android app
+    needs: [publish, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+          path: release
+
+      - name: Add the app to the release
+        run: gh release upload "${{ needs.android.outputs.tag }}" release/*.apk --clobber
+
+      # The release holds these files now. A copy left behind by a failed run expires within a day.
+      - name: Delete the build files
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].id' |
+            xargs -I{} gh api -X DELETE "repos/$GH_REPO/actions/artifacts/{}"
