@@ -96,7 +96,13 @@ const SUBGRID_ROW =
  * T3 holds for them, and the servers agents load from their own configs, ready to add. With a
  * project selected, the servers that project adds come first.
  */
-export function ToolsSettingsPanel() {
+interface LinkedServerProps {
+  /** An environment-wide server whose settings open with the page. */
+  readonly linkedServer: string | undefined;
+  readonly onLinkedServerClose: () => void;
+}
+
+export function ToolsSettingsPanel(props: LinkedServerProps) {
   const gt = useGT();
   const { environment } = useSettingsScope();
   if (environment === null) {
@@ -109,11 +115,19 @@ export function ToolsSettingsPanel() {
     );
   }
   return (
-    <ToolsSections key={environment.environmentId} environmentId={environment.environmentId} />
+    <ToolsSections
+      key={environment.environmentId}
+      environmentId={environment.environmentId}
+      {...props}
+    />
   );
 }
 
-function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function ToolsSections({
+  environmentId,
+  linkedServer,
+  onLinkedServerClose,
+}: LinkedServerProps & { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const m = useMessages();
   const { scope, groups } = useSettingsScope();
@@ -150,12 +164,6 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   );
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
-  const servers = useMcpServerDialog({
-    environmentId,
-    onAdded: (name, config) => {
-      if (config.transport.type === "http") setSignInNext(name);
-    },
-  });
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const canChange = canManage && canWriteSettings && settings !== null;
@@ -175,6 +183,20 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const managed = policy && gt`Managed by ${{ organization: policy.organization }}.`;
   const lockedReason = (name: string) =>
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
+  const linkedConfig = linkedServer === undefined ? undefined : configOf(configs, linkedServer);
+  const servers = useMcpServerDialog({
+    environmentId,
+    onAdded: (name, config) => {
+      if (config.transport.type === "http") setSignInNext(name);
+    },
+    linked:
+      linkedServer !== undefined && linkedConfig && canEdit && !lockedReason(linkedServer)
+        ? {
+            mode: { kind: "edit", name: linkedServer, config: linkedConfig },
+            onClose: onLinkedServerClose,
+          }
+        : null,
+  });
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
   const agentServersLockedReason = isManagedSettingPath(policy, "disabledAgentMcpServers")
     ? managed

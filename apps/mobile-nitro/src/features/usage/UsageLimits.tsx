@@ -4,9 +4,13 @@ import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  collectCreditBalances,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  type CreditBalance,
+  creditRemainingPercent,
+  creditWindow,
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
@@ -21,7 +25,7 @@ import {
   cursorUsageWindowDetails,
 } from "@t3tools/shared/usageLimitsCopy";
 import * as Atom from "effect/reactivity/Atom";
-import { msg } from "gt-i18n";
+import { msg, part, plural } from "gt-i18n";
 import { memo, type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -521,6 +525,87 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
   );
 });
 
+const CreditBalanceCard = memo(function CreditBalanceCard(props: {
+  readonly balance: CreditBalance;
+  readonly now: number;
+}) {
+  const { balance, now } = props;
+  const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
+  const theme = useTheme();
+  const m = useMessages();
+  const { remaining, allowance } = balance;
+  const monthlyLimit = allowance?.monthlyLimit;
+  const window = creditWindow(balance, now);
+  const reset = resetLabels(window, now, m)?.full;
+  const timeLeft = paceRemainingPercent(window, now);
+  const percent = creditRemainingPercent(balance);
+  const shown = percent === null ? 0 : usageLimitDisplayPercent(percent, showUsed);
+  return (
+    <View layout={CARD_SLOT_LAYOUT}>
+      <View
+        layout={{ gap: 6, padding: 16 }}
+        style={{ background: theme.groupedCard, cornerRadius: 24 }}
+      >
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <View layout={{ flexShrink: 1 }}>
+            <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
+              {balance.label}
+            </Text>
+            {balance.plan ? (
+              <Text fontSize={14} color={theme.secondary}>
+                {balance.plan}
+              </Text>
+            ) : null}
+          </View>
+          {percent === null ? null : (
+            <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
+              {showUsed
+                ? m(msg`${{ used: shown }}% used`)
+                : m(msg`${{ remaining: percent }}% left`)}
+            </Text>
+          )}
+        </View>
+        {percent === null ? null : (
+          <View
+            layout={{ height: 10, flexDirection: "row" }}
+            style={{ background: theme.subtle, cornerRadius: 5 }}
+          >
+            {shown > 0 ? (
+              <View
+                layout={{ flex: shown }}
+                style={{ background: theme.secondary, cornerRadius: 5 }}
+              />
+            ) : null}
+            {shown < 100 ? <View layout={{ flex: 100 - shown }} /> : null}
+            <PaceTick
+              timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+            />
+          </View>
+        )}
+        <Text fontSize={14} color={theme.secondary}>
+          {monthlyLimit === undefined || remaining > monthlyLimit
+            ? m(
+                msg`${plural({ count: remaining }, { one: part`${{ count: remaining }} credit left`, other: part`${{ count: remaining }} credits left` })}`,
+              )
+            : m(msg`${{ remaining }} of ${{ limit: monthlyLimit }} credits left`)}
+        </Text>
+        {reset ? (
+          <Text fontSize={14} color={theme.secondary}>
+            {reset}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+});
+
 const ExternalUsageLinkCard = memo(function ExternalUsageLinkCard(props: {
   readonly link: ReturnType<typeof collectExternalUsageLinks>[number];
 }) {
@@ -631,6 +716,7 @@ export function useUsageLimitBlocks(props: {
     const selected = selectPresentations(presentations, selectedEnvironmentIds);
     const pools = collectLimitPools(collectLimitAccounts(selected), now);
     const quotaSources = collectHttpQuotaSources(selected);
+    const creditBalances = collectCreditBalances(selected);
     const notices = collectLimitNotices(selected, m);
     const externalLinks = collectExternalUsageLinks(selected, m);
     const blocks: { readonly key: string; readonly node: ReactNode; readonly signature: string }[] =
@@ -640,7 +726,8 @@ export function useUsageLimitBlocks(props: {
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0
+      quotaSources.length === 0 &&
+      creditBalances.length === 0
     ) {
       const emptyText =
         selected.size === 0
@@ -670,6 +757,13 @@ export function useUsageLimitBlocks(props: {
         key: `limits:quota:${source.key}`,
         signature: JSON.stringify([source, now]),
         node: <QuotaSourceCard source={source} now={now} />,
+      });
+    }
+    for (const balance of creditBalances) {
+      blocks.push({
+        key: `limits:credits:${balance.key}`,
+        signature: JSON.stringify([balance, now]),
+        node: <CreditBalanceCard balance={balance} now={now} />,
       });
     }
     for (const pool of pools) {

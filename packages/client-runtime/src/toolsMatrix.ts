@@ -1140,7 +1140,8 @@ export type ToolFormChoice = EnvironmentFormChoice<ToolsEnvironment, McpServerDr
 /** Whether two drafts save the same server. */
 export const sameServerDraft = (left: McpServerDraft, right: McpServerDraft) =>
   left.name.trim() === right.name.trim() &&
-  JSON.stringify(draftConfig(left)) === JSON.stringify(draftConfig(right));
+  JSON.stringify([draftConfig(left), left.credits]) ===
+    JSON.stringify([draftConfig(right), right.credits]);
 
 /**
  * Failed environments that turn out to have the server just as it was sent: the connection can drop

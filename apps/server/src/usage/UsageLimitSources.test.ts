@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { AuthSessionId, EnvironmentId, RpcClientId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -34,8 +35,11 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import * as ServerConfig from "../config.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
 
@@ -54,6 +58,12 @@ const layerBackgroundPolicy = BackgroundPolicy.layer.pipe(
   Layer.provide(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
 );
 
+const layerMcpSignIns = McpClientOAuth.layer.pipe(
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-usage-limit-sources-" })),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
 const layerUsageTestEnv = (
   overrides: Parameters<typeof ServerSettings.layerTest>[0],
   httpClient: HttpClient.HttpClient,
@@ -61,6 +71,7 @@ const layerUsageTestEnv = (
 ) =>
   Layer.mergeAll(
     layerBackgroundPolicy,
+    layerMcpSignIns.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient))),
     secretResolver,
     Layer.succeed(HttpClient.HttpClient, httpClient),
     NodeCrypto.layer,

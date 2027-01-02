@@ -1,7 +1,12 @@
 import {
+  CREDITS_HINT,
+  CREDITS_MONTHLY_LABEL,
+  CREDITS_RESET_DAY_LABEL,
+  CREDITS_TITLE,
   draftProblem,
   draftProblemCopy,
   draftProblemSection,
+  draftReportsCredits,
   EVERY_AGENT_NOTE,
   isBlankVariable,
   keepsSavedValue,
@@ -290,6 +295,38 @@ export function McpServerSheet(props: {
             )}
           </ListSection>
         </View>
+        {draftReportsCredits(mode, draft) ? (
+          <View
+            onLayout={({ nativeEvent }) => {
+              sectionTops.current.set("credits", nativeEvent.layout.y);
+            }}
+          >
+            <ListSection
+              title={m(CREDITS_TITLE)}
+              separated
+              problem={problemIn("credits")}
+              footer={m(CREDITS_HINT)}
+            >
+              <ListInputRow
+                label={m(CREDITS_MONTHLY_LABEL)}
+                value={draft.credits.monthlyLimit}
+                keyboard="number"
+                disabled={fixed}
+                onChangeText={(monthlyLimit) =>
+                  update({ credits: { ...draft.credits, monthlyLimit } })
+                }
+              />
+              <ListInputRow
+                label={m(CREDITS_RESET_DAY_LABEL)}
+                value={draft.credits.resetDay}
+                keyboard="number"
+                disabled={fixed}
+                placeholder="1–31"
+                onChangeText={(resetDay) => update({ credits: { ...draft.credits, resetDay } })}
+              />
+            </ListSection>
+          </View>
+        ) : null}
         {listed.length > 1 ? (
           <View
             onLayout={({ nativeEvent }) => {

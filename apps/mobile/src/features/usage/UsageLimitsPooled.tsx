@@ -5,9 +5,12 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
+  collectCreditBalances,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  creditRemainingPercent,
+  creditWindow,
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
@@ -582,6 +585,7 @@ export function UsageLimitsSection({
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
   const quotaSources = collectHttpQuotaSources(selected);
+  const creditBalances = collectCreditBalances(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
@@ -593,7 +597,8 @@ export function UsageLimitsSection({
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaSources.length === 0 &&
+      creditBalances.length === 0 ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
             ? gt`Select an environment to see limits.`
@@ -625,6 +630,55 @@ export function UsageLimitsSection({
           ))}
         </View>
       ))}
+      {creditBalances.map((balance) => {
+        const percent = creditRemainingPercent(balance);
+        const { remaining, allowance } = balance;
+        const monthlyLimit = allowance?.monthlyLimit;
+        const window = creditWindow(balance, now);
+        const reset = resetLabels(window, now, m)?.full;
+        const timeLeft = paceRemainingPercent(window, now);
+        return (
+          <View key={balance.key} className="gap-1.5 rounded-[24px] bg-grouped-card p-4">
+            <View className="flex-row items-center justify-between gap-3">
+              <View className="min-w-0 shrink">
+                <Text className="text-base font-t3-medium text-foreground">{balance.label}</Text>
+                {balance.plan ? (
+                  <Text className="text-sm text-foreground-muted">{balance.plan}</Text>
+                ) : null}
+              </View>
+              {percent === null ? null : (
+                <Text className="text-base font-t3-medium tabular-nums text-foreground">
+                  {showUsed
+                    ? gt`${{ used: usageLimitDisplayPercent(percent, true) }}% used`
+                    : gt`${{ remaining: percent }}% left`}
+                </Text>
+              )}
+            </View>
+            {percent === null ? null : (
+              <View className="h-2.5">
+                <PaceGap
+                  timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+                >
+                  <View className="absolute inset-0 overflow-hidden rounded-full bg-subtle">
+                    <View
+                      className="h-full bg-foreground-muted"
+                      style={{ width: `${usageLimitDisplayPercent(percent, showUsed)}%` }}
+                    />
+                  </View>
+                </PaceGap>
+              </View>
+            )}
+            <Text className="text-sm tabular-nums text-foreground-muted">
+              {monthlyLimit === undefined || remaining > monthlyLimit
+                ? gt`${plural({ count: remaining }, { one: part`${{ count: remaining }} credit left`, other: part`${{ count: remaining }} credits left` })}`
+                : gt`${{ remaining }} of ${{ limit: monthlyLimit }} credits left`}
+            </Text>
+            {reset ? (
+              <Text className="text-sm tabular-nums text-foreground-muted">{reset}</Text>
+            ) : null}
+          </View>
+        );
+      })}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
         const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;

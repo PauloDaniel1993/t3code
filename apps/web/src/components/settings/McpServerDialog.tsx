@@ -1,6 +1,10 @@
 import {
+  CREDITS_HINT,
+  CREDITS_MONTHLY_LABEL,
+  CREDITS_RESET_DAY_LABEL,
   draftProblem,
   draftProblemCopy,
+  draftReportsCredits,
   EVERY_AGENT_NOTE,
   initialDraft,
   keepsSavedValue,
@@ -52,6 +56,8 @@ export function useMcpServerDialog(options: {
   readonly environmentId: EnvironmentId;
   /** After a server is added, by hand or from an agent's config. */
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
+  /** An edit the page's address asks for, at the server's credits. */
+  readonly linked?: { readonly mode: McpServerFormMode; readonly onClose: () => void } | null;
 }) {
   const [session, setSession] = useState<{
     readonly mode: McpServerFormMode;
@@ -60,15 +66,27 @@ export function useMcpServerDialog(options: {
   // Never reset, so a save that finishes late can't match a dialog opened after it.
   const sessions = useRef(0);
   const open = (mode: McpServerFormMode) => setSession({ mode, id: ++sessions.current });
+  const linked = session === null ? options.linked : null;
+  const creditsRef = useRef<HTMLInputElement>(null);
   const dialog = (
     <Dialog
-      open={session !== null}
+      open={session !== null || linked != null}
       onOpenChange={(next) => {
-        if (!next) setSession(null);
+        if (next) return;
+        setSession(null);
+        linked?.onClose();
       }}
     >
-      <DialogPopup className="max-w-xl">
-        {session === null ? null : (
+      <DialogPopup className="max-w-xl" {...(linked ? { initialFocus: creditsRef } : {})}>
+        {linked ? (
+          <McpServerForm
+            key="linked"
+            mode={linked.mode}
+            environmentId={options.environmentId}
+            creditsRef={creditsRef}
+            onClose={linked.onClose}
+          />
+        ) : session === null ? null : (
           <McpServerForm
             key={session.id}
             mode={session.mode}
@@ -93,11 +111,13 @@ export function useMcpServerDialog(options: {
 function McpServerForm({
   mode,
   environmentId,
+  creditsRef,
   onAdded,
   onClose,
 }: {
   readonly mode: McpServerFormMode;
   readonly environmentId: EnvironmentId;
+  readonly creditsRef?: React.Ref<HTMLInputElement>;
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
   readonly onClose: () => void;
 }) {
@@ -264,6 +284,43 @@ function McpServerForm({
               </ArgumentRows>
             </>
           )}
+          {draftReportsCredits(mode, draft) ? (
+            <div className="grid gap-2">
+              <div className="grid items-start gap-4 sm:grid-cols-2">
+                <Field
+                  label={m(CREDITS_MONTHLY_LABEL)}
+                  problem={problem?.field === "monthlyLimit" ? problem : undefined}
+                >
+                  <Input
+                    value={draft.credits.monthlyLimit}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    ref={creditsRef}
+                    aria-invalid={problem?.field === "monthlyLimit"}
+                    onChange={(event) =>
+                      update({ credits: { ...draft.credits, monthlyLimit: event.target.value } })
+                    }
+                  />
+                </Field>
+                <Field
+                  label={m(CREDITS_RESET_DAY_LABEL)}
+                  problem={problem?.field === "resetDay" ? problem : undefined}
+                >
+                  <Input
+                    value={draft.credits.resetDay}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="1–31"
+                    aria-invalid={problem?.field === "resetDay"}
+                    onChange={(event) =>
+                      update({ credits: { ...draft.credits, resetDay: event.target.value } })
+                    }
+                  />
+                </Field>
+              </div>
+              <p className="text-xs text-muted-foreground">{m(CREDITS_HINT)}</p>
+            </div>
+          ) : null}
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label render={<span />} className="grow basis-0">

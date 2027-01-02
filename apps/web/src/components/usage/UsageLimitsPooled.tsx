@@ -1,5 +1,6 @@
 import {
   CHATGPT_USAGE_URL,
+  collectCreditBalances,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
@@ -44,6 +45,7 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { CreditBalanceSection } from "./CreditBalance";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -862,6 +864,7 @@ export function UsageLimitsPooled({
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
+  const creditBalances = collectCreditBalances(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
@@ -872,7 +875,8 @@ export function UsageLimitsPooled({
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaSources.length === 0 &&
+      creditBalances.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>
         </p>
@@ -929,6 +933,9 @@ export function UsageLimitsPooled({
             </div>
           ))}
         </section>
+      ))}
+      {creditBalances.map((balance) => (
+        <CreditBalanceSection key={balance.key} balance={balance} now={now} />
       ))}
       {unplacedLinks.map((link) => (
         <section

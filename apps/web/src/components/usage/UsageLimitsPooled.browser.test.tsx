@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -87,4 +88,57 @@ it.each([
     default: await popoverBadge(/12% left/, "12%"),
     second: await popoverBadge(/100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
+});
+
+it.each([
+  ["the balance alone until a monthly limit is set", undefined, "620 credits left", null],
+  ["a percentage of the monthly limit", 660, "620 of 660 credits left", "94%"],
+  ["full when bought credits exceed the limit", 500, "620 credits left", "100%"],
+])("shows prepaid credits as %s", async (_, monthlyLimit, amount, percent) => {
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageLimitsPooled
+        now={now}
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Local" } },
+                serverConfig: {
+                  providers: [],
+                  usageLimitSources: [
+                    {
+                      id: UsageLimitSourceId.make("mcp:kling"),
+                      kind: "mcp",
+                      label: "Kling",
+                      checkedAt: "2026-01-01T00:00:00.000Z",
+                      accounts: [],
+                      creditBalance: {
+                        accountId: "1",
+                        remaining: 620,
+                        plan: "Standard",
+                        server: "kling",
+                        ...(monthlyLimit === undefined ? {} : { allowance: { monthlyLimit } }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          ])
+        }
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("heading", { name: "Kling", exact: true })).toBeVisible();
+  await expect.element(screen.getByText(amount)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Configure" })).toBeVisible();
+  const bar = screen.getByRole("img", { name: amount });
+  if (percent === null) {
+    expect(bar.query()).toBeNull();
+  } else {
+    await expect.element(bar).toBeVisible();
+    await expect.element(screen.getByText(percent)).toBeVisible();
+  }
 });

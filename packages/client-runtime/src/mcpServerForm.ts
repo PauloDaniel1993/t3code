@@ -6,8 +6,9 @@ import {
   type McpServerVariable,
 } from "@t3tools/contracts/agentTools";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { CreditAllowance } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerSettings } from "@t3tools/contracts/settings";
-import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
+import { mcpServerReportsCredits, mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
 import { isWebUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
@@ -59,6 +60,15 @@ export interface McpServerDraft {
   readonly variables: ReadonlyArray<McpVariableDraft>;
   /** A client registered with the server's sign-in, for servers that don't register one. */
   readonly oauth: McpOAuthDraft;
+  /** Typed numbers; empty where unset. */
+  readonly credits: McpCreditsDraft;
+  /** `credits` as an edit opened. A save sends them only when changed. */
+  readonly openedCredits?: McpCreditsDraft;
+}
+
+export interface McpCreditsDraft {
+  readonly monthlyLimit: string;
+  readonly resetDay: string;
 }
 
 export interface McpOAuthDraft {
@@ -102,7 +112,20 @@ export function initialDraft(
     case "edit": {
       const eager =
         settings !== null && mcpServerStartsEagerly(settings, mode.projectId, mode.name);
-      return { ...draftOf(mode.name, mode.config.transport), eager, openedEager: eager };
+      const allowances = mode.projectId === undefined ? settings?.mcpCreditAllowances : undefined;
+      const allowance =
+        allowances && Object.hasOwn(allowances, mode.name) ? allowances[mode.name] : undefined;
+      const credits = {
+        monthlyLimit: allowance?.monthlyLimit?.toString() ?? "",
+        resetDay: allowance?.resetDay?.toString() ?? "",
+      };
+      return {
+        ...draftOf(mode.name, mode.config.transport),
+        eager,
+        openedEager: eager,
+        credits,
+        openedCredits: credits,
+      };
     }
     case "import":
       return draftOf(mode.name, mode.server.transport);
@@ -157,6 +180,52 @@ export function draftOf(name: string, transport?: McpServerTransport): McpServer
     url: transport?.type === "http" ? transport.url : "",
     variables,
     oauth: oauthDraftOf(transport?.type === "http" ? transport.oauth : undefined),
+    credits: NO_CREDITS,
+  };
+}
+
+const NO_CREDITS: McpCreditsDraft = { monthlyLimit: "", resetDay: "" };
+
+export const CREDITS_TITLE = msg("Credits");
+export const CREDITS_HINT = msg(
+  "The service doesn't report these. Copy them from your plan page to see how much is left in Usage → Limits.",
+);
+export const CREDITS_MONTHLY_LABEL = msg("Credits per month");
+export const CREDITS_RESET_DAY_LABEL = msg("Resets on day of the month");
+
+/** Whether the form asks what the plan includes. Limits reads environment-wide servers only. */
+export const draftReportsCredits = (mode: McpServerFormMode, draft: McpServerDraft) =>
+  draft.kind === "http" &&
+  (mode.kind !== "edit" || mode.projectId === undefined) &&
+  mcpServerReportsCredits(draft.url.trim());
+
+/** Null for a number that can't be saved, undefined for an empty field. */
+function creditNumber(value: string, max: number): number | null | undefined {
+  const text = value.trim();
+  if (text === "") return undefined;
+  const number = /^\d+$/.test(text) ? Number(text) : 0;
+  return number >= 1 && number <= max ? number : null;
+}
+
+const monthlyLimitOf = ({ monthlyLimit }: McpCreditsDraft) =>
+  creditNumber(monthlyLimit, Number.MAX_SAFE_INTEGER);
+const resetDayOf = ({ resetDay }: McpCreditsDraft) => creditNumber(resetDay, 31);
+
+/** The allowance to save: null clears it, undefined leaves it as the environment has it. */
+function allowanceChange(
+  mode: McpServerFormMode,
+  draft: McpServerDraft,
+): CreditAllowance | null | undefined {
+  if (mode.kind === "edit" && mode.projectId !== undefined) return undefined;
+  const credits = draftReportsCredits(mode, draft) ? draft.credits : NO_CREDITS;
+  const opened = draft.openedCredits ?? NO_CREDITS;
+  const monthlyLimit = monthlyLimitOf(credits) ?? undefined;
+  const resetDay = resetDayOf(credits) ?? undefined;
+  if (monthlyLimit === monthlyLimitOf(opened) && resetDay === resetDayOf(opened)) return undefined;
+  if (monthlyLimit === undefined && resetDay === undefined) return null;
+  return {
+    ...(monthlyLimit === undefined ? {} : { monthlyLimit }),
+    ...(resetDay === undefined ? {} : { resetDay }),
   };
 }
 
@@ -189,6 +258,7 @@ export type McpServerDraftProblem =
       readonly field: "issuer" | "tokenEndpoint" | "clientId" | "clientSecret";
       readonly reason: "invalid" | "missing";
     }
+  | { readonly field: "monthlyLimit" | "resetDay"; readonly reason: "invalid" }
   | {
       readonly field: "variable";
       readonly id: number;
@@ -214,6 +284,10 @@ export function draftProblemCopy(problem: McpServerDraftProblem): string {
     case "issuer":
     case "tokenEndpoint":
       return msg("Enter an http:// or https:// URL.");
+    case "monthlyLimit":
+      return msg("Enter a whole number above 0.");
+    case "resetDay":
+      return msg("Enter a day from 1 to 31.");
     case "variable":
       return problem.reason === "name"
         ? msg("Give it a name without spaces.")
@@ -229,12 +303,15 @@ export const VARIABLE_REFERENCE_HINT = msg`Write ${{ reference: "${NAME}" }} to 
 /** The form's section that holds the field with the problem. */
 export function draftProblemSection(
   problem: McpServerDraftProblem,
-): "server" | "variables" | "client" {
+): "server" | "credits" | "variables" | "client" {
   switch (problem.field) {
     case "name":
     case "command":
     case "url":
       return "server";
+    case "monthlyLimit":
+    case "resetDay":
+      return "credits";
     case "variable":
       return "variables";
     case "clientId":
@@ -275,6 +352,12 @@ export function draftProblem(
     const url = draft.url.trim();
     if (url.length === 0) return { field: "url", reason: "missing" };
     if (!isHttpUrl(url)) return { field: "url", reason: "invalid" };
+    if (mcpServerReportsCredits(url)) {
+      if (monthlyLimitOf(draft.credits) === null) {
+        return { field: "monthlyLimit", reason: "invalid" };
+      }
+      if (resetDayOf(draft.credits) === null) return { field: "resetDay", reason: "invalid" };
+    }
     const { oauth } = draft;
     if (oauth.manual) {
       if (oauth.clientId.trim().length === 0) return { field: "clientId", reason: "missing" };
@@ -428,11 +511,13 @@ export async function saveServerDraft(
     const server = setsStartup ? { ...config, eager: draft.eager } : config;
     return { name, config, result: await save(saveMcpServerPatch(name, server, projectId)) };
   }
+  const allowance = allowanceChange(mode, draft);
   return {
     name,
     config,
     result: await save({
       mcpServers: { [name]: config },
+      ...(allowance === undefined ? {} : { mcpCreditAllowances: { [name]: allowance } }),
       ...(setsStartup ? { setMcpServerEager: { name, eager: draft.eager } } : {}),
     }),
   };

@@ -8,6 +8,7 @@ import type {
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
   UsageLimitSourceAccount,
+  UsageCreditBalance,
   UsageLimitSourceSnapshot,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
@@ -426,6 +427,91 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
         ? `${[...environmentLabels][0]} · ${source.label}`
         : source.label,
   }));
+}
+
+export interface CreditBalance extends UsageCreditBalance {
+  readonly key: string;
+  readonly label: string;
+  /** Whose MCP server settings hold the allowance. */
+  readonly environmentId: EnvironmentId;
+}
+
+/**
+ * Prepaid balances, each account once with its freshest reading. The first environment with an
+ * allowance decides it, so the bar does not change with whichever environment read last.
+ */
+export function collectCreditBalances(
+  presentations: LimitPresentations,
+): ReadonlyArray<CreditBalance> {
+  const balances = new Map<
+    string,
+    { readonly balance: CreditBalance; readonly checkedAt: number }
+  >();
+  for (const [environmentId, presentation] of presentations) {
+    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (!source.creditBalance) continue;
+      const key = `${source.label}:${source.creditBalance.accountId}`;
+      const checkedAt = Date.parse(source.checkedAt);
+      const balance = { ...source.creditBalance, key, label: source.label, environmentId };
+      const seen = balances.get(key);
+      if (!seen) {
+        balances.set(key, { balance, checkedAt });
+        continue;
+      }
+      const owner = seen.balance.allowance || !balance.allowance ? seen.balance : balance;
+      const fresher = checkedAt > seen.checkedAt;
+      balances.set(key, {
+        balance: {
+          ...(fresher ? balance : seen.balance),
+          allowance: owner.allowance,
+          environmentId: owner.environmentId,
+          server: owner.server,
+        },
+        checkedAt: fresher ? checkedAt : seen.checkedAt,
+      });
+    }
+  }
+  return [...balances.values()].map(({ balance }) => balance);
+}
+
+/** Null without a monthly limit. Bought or carried-over credits can exceed it, which reads as full. */
+export function creditRemainingPercent({
+  remaining,
+  allowance,
+}: Pick<UsageCreditBalance, "remaining" | "allowance">): number | null {
+  return allowance?.monthlyLimit === undefined
+    ? null
+    : Math.round(Math.min(1, remaining / allowance.monthlyLimit) * 100);
+}
+
+/** The month under way as a limit window; its reset is midnight on this device. */
+export function creditWindow(
+  balance: Pick<UsageCreditBalance, "remaining" | "allowance">,
+  now: number,
+): ServerProviderUsageWindow {
+  const window = {
+    id: "credits",
+    kind: "monthly",
+    label: "Credits",
+    usedPercent: 100 - (creditRemainingPercent(balance) ?? 100),
+  } as const;
+  const day = balance.allowance?.resetDay;
+  if (day === undefined) return window;
+  const resetIn = (months: number) => {
+    const date = DateTime.toDate(DateTime.makeUnsafe(now));
+    date.setHours(0, 0, 0, 0);
+    // Day 0 is the last day of the month before.
+    date.setMonth(date.getMonth() + months + 1, 0);
+    date.setDate(Math.min(day, date.getDate()));
+    return date;
+  };
+  const next = resetIn(0).getTime() > now ? 0 : 1;
+  const resetsAt = resetIn(next);
+  return {
+    ...window,
+    resetsAt: resetsAt.toISOString(),
+    windowDurationMins: Math.round((resetsAt.getTime() - resetIn(next - 1).getTime()) / MINUTE),
+  };
 }
 
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
@@ -994,8 +1080,9 @@ export function collectLimitNotices(
           ),
         );
       } else if (
+        source.kind !== "mcp" &&
         (source.kind === "http" ? (source.quotaAccounts?.length ?? 0) : source.accounts.length) ===
-        0
+          0
       ) {
         notices.add(copy.noAccountsReported(label(environmentLabel, source.label)));
       }

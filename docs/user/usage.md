@@ -38,6 +38,19 @@ Dates are inclusive UTC. Check `unpricedRecords` for missing prices and `accessR
 
 Use `/usage-limits` for the current model. Pure API keys rarely report quotas. Antigravity can count the same Google account once per environment. **Use reset** spends banked Codex or Claude reset credits where supported.
 
+## See Kling credits
+
+When you add Kling's MCP server (`https://kling.ai/mcp`) in **Settings → Tools** and sign in to it
+there, **Usage → Limits** shows your plan and the credits left in your Personal workspace. Team
+workspaces and servers added only to one project are not shown. Checking the balance costs no
+credits.
+
+Kling does not report how many credits your plan includes or when they renew. To see a percentage,
+a bar and the time to the next reset, choose **Configure** next to the balance and copy both from
+your Kling plan page. They are part of the Kling server's settings in **Settings → Tools**, so you
+can also set them on mobile. Credits you bought on top can take the balance above the monthly
+number, which shows as full. Clear the fields to go back to the balance alone.
+
 ## Connect a CLIProxyAPI hub
 
 Open **Settings → Providers → Usage sources → Add source → CLIProxyAPI hub** (**Add usage source** on mobile), choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.

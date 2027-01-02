@@ -9,9 +9,12 @@ import {
   type LimitAccount,
   collectExternalUsageLinks,
   collectLimitNotices,
+  creditRemainingPercent,
+  creditWindow,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
+  collectCreditBalances,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
@@ -665,6 +668,77 @@ describe("pools", () => {
     const sources = collectHttpQuotaSources(input);
     expect(sources.map((quotaSource) => quotaSource.label)).toEqual(labels);
     expect(sources.at(-1)?.quotaAccounts?.[0]?.label).toBe("2026-09-03T11:30:00.000Z");
+  });
+
+  it("shows one account's credits once, as last read, without a missing-accounts notice", () => {
+    const kling = (at: string, accountId: string, remaining: number, monthlyLimit?: number) => ({
+      ...source,
+      kind: "mcp" as const,
+      label: "Kling",
+      checkedAt: at,
+      accounts: [],
+      creditBalance: {
+        accountId,
+        remaining,
+        server: "kling",
+        ...(monthlyLimit === undefined ? {} : { allowance: { monthlyLimit } }),
+      },
+    });
+    const environment = (label: string, ...usageLimitSources: ReturnType<typeof kling>[]) => ({
+      entry: { target: { label } },
+      serverConfig: { providers: [], usageLimitSources },
+    });
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        environment("Laptop", kling("2026-09-03T11:30:00.000Z", "1", 600)),
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        environment(
+          "Desktop",
+          kling("2026-09-03T11:00:00.000Z", "1", 620, 660),
+          kling("2026-09-03T11:00:00.000Z", "2", 0),
+        ),
+      ],
+    ]);
+    const [shared, empty] = collectCreditBalances(input);
+    expect(shared).toMatchObject({
+      accountId: "1",
+      remaining: 600,
+      allowance: { monthlyLimit: 660 },
+      environmentId: "env-b",
+    });
+    expect(empty).toMatchObject({ accountId: "2", remaining: 0 });
+    expect(empty?.allowance).toBeUndefined();
+    expect(collectLimitNotices(input)).toEqual([]);
+  });
+
+  it.each([
+    [330, 660, 50],
+    [900, 660, 100],
+    [0, 660, 0],
+    [620, undefined, null],
+  ])("measures %s credits against a monthly limit of %s", (remaining, monthlyLimit, percent) => {
+    expect(
+      creditRemainingPercent({
+        remaining,
+        ...(monthlyLimit === undefined ? {} : { allowance: { monthlyLimit } }),
+      }),
+    ).toBe(percent);
+  });
+
+  it.each([
+    ["later this month", 15, "2027-01-02", "2027-01-15", 31],
+    ["today, already past", 2, "2027-01-02", "2027-02-02", 31],
+    ["in a shorter month", 31, "2027-02-10", "2027-02-28", 28],
+  ])("resets credits %s", (_, resetDay, today, resetsOn, days) => {
+    const { resetsAt, ...window } = creditWindow(
+      { remaining: 330, allowance: { monthlyLimit: 660, resetDay } },
+      Date.parse(`${today}T12:00`),
+    );
+    expect(window).toMatchObject({ usedPercent: 50, windowDurationMins: days * 24 * 60 });
+    expect(Date.parse(resetsAt ?? "")).toBe(Date.parse(`${resetsOn}T00:00`));
   });
 
   it("names a failed account of a hub shared by two environments once", () => {
