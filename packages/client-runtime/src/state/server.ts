@@ -2376,6 +2376,26 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:check-otlp-endpoint",
       tag: WS_METHODS.serverCheckOtlpEndpoint,
     }),
+    configurePhoneNotifications: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:configure-phone-notifications",
+      tag: WS_METHODS.phoneNotificationsConfigure,
+    }),
+    phoneNotifications: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:phone-notifications",
+      tag: WS_METHODS.phoneNotificationsGetStatus,
+    }),
+    registerPhoneNotifications: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:register-phone-notifications",
+      tag: WS_METHODS.phoneNotificationsRegisterDevice,
+    }),
+    removePhoneNotifications: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:remove-phone-notifications",
+      tag: WS_METHODS.phoneNotificationsRemoveDevice,
+    }),
+    testPhoneNotifications: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:test-phone-notifications",
+      tag: WS_METHODS.phoneNotificationsSendTest,
+    }),
     setTelemetryTier: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:set-telemetry-tier",
       tag: WS_METHODS.serverSetTelemetryTier,

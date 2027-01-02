@@ -943,6 +943,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "phone-notifications",
+    title: msg("Phone notifications"),
+    to: "/settings/general",
+    searchTerms: [msg("push notification smartphone mobile Android Firebase key")],
+  },
+  {
     id: "telemetry",
     title: msg("Telemetry"),
     to: "/settings/general",

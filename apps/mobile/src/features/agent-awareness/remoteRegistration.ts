@@ -48,7 +48,7 @@ import {
   startAgentLiveActivity,
 } from "./agentLiveActivity";
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
-import { supportsAgentAwarenessPush } from "./capabilities";
+import { supportsAgentAwarenessPush, usesOwnFirebaseProject } from "./capabilities";
 import { liveActivityEnvironmentAtom } from "./liveActivityEnvironment";
 import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
 
@@ -364,6 +364,13 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
             Effect.orElseSucceed(() => false),
           )
         : true);
+    if (usesOwnFirebaseProject()) {
+      return {
+        notificationsEnabled: false,
+        pushToken: null,
+        notificationPermissionGranted: permissions.granted,
+      };
+    }
     if (observedPushToken) {
       lastNativePushToken = observedPushToken;
       nativePushTokenRotations++;

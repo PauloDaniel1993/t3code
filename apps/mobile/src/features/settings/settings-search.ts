@@ -43,6 +43,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`alerts`,
     msg({ context: "settings search keyword" })`live activity`,
     msg({ context: "settings search keyword" })`agent activity`,
+    msg("From your machines"),
   ],
   SettingsAppearance: [
     msg({

@@ -500,6 +500,8 @@ const config: ExpoConfig = {
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    // Built with a Firebase project the user's own machines send through, which the relay cannot use.
+    directPush: repoEnv.T3CODE_ANDROID_DIRECT_PUSH === "1",
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },
