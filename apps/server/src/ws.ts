@@ -365,6 +365,7 @@ import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as PhoneNotifications from "./notifications/PhoneNotifications.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
@@ -3709,6 +3710,7 @@ const layerWsRpc = (
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
+        const phoneNotifications = yield* PhoneNotifications.PhoneNotifications;
         const textGenerators = yield* TextGenerators.TextGenerators;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -4626,6 +4628,13 @@ const layerWsRpc = (
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
+          [WS_METHODS.phoneNotificationsGetStatus]: () => phoneNotifications.status,
+          [WS_METHODS.phoneNotificationsConfigure]: (input) => phoneNotifications.configure(input),
+          [WS_METHODS.phoneNotificationsRegisterDevice]: (input) =>
+            phoneNotifications.registerDevice(input, currentSessionId),
+          [WS_METHODS.phoneNotificationsRemoveDevice]: (input) =>
+            phoneNotifications.removeDevice(input.deviceId),
+          [WS_METHODS.phoneNotificationsSendTest]: () => phoneNotifications.sendTest,
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),

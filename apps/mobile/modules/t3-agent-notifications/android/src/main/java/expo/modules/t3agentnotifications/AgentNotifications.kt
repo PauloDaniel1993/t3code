@@ -21,10 +21,10 @@ import java.security.MessageDigest
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    if (remoteMessage.data["t3_kind"] == "agent_activity") {
-      AgentNotifications.receive(this, remoteMessage.data)
-    } else {
-      super.onMessageReceived(remoteMessage)
+    when (remoteMessage.data["t3_kind"]) {
+      "agent_activity" -> AgentNotifications.receive(this, remoteMessage.data)
+      DirectNotifications.KIND -> DirectNotifications.receive(this, remoteMessage.data)
+      else -> super.onMessageReceived(remoteMessage)
     }
   }
 }
@@ -45,7 +45,7 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
-  private const val ALERT_CHANNEL = "agent-alerts"
+  internal const val ALERT_CHANNEL = "agent-alerts"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
@@ -387,9 +387,9 @@ object AgentNotifications {
     }
   }
 
-  private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
+  internal fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-  private fun channels(context: Context) {
+  internal fun channels(context: Context) {
     if (Build.VERSION.SDK_INT >= 26) {
       manager(context).createNotificationChannels(
         listOf(
@@ -404,7 +404,7 @@ object AgentNotifications {
     }
   }
 
-  private fun base(context: Context, channel: String): NotificationCompat.Builder =
+  internal fun base(context: Context, channel: String): NotificationCompat.Builder =
     NotificationCompat.Builder(context, channel)
       .setPriority(
         if (channel ==
@@ -420,7 +420,7 @@ object AgentNotifications {
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setShowWhen(false)
 
-  private fun contentIntent(
+  internal fun contentIntent(
     context: Context,
     scheme: String,
     path: String?,

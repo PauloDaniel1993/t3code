@@ -3395,6 +3395,10 @@
   ],
   "610a9e5faa8b697b": [["count", "plural", { "few": ["Wyrenderowano ", ["count"], " strony HTML"], "many": ["Wyrenderowano ", ["count"], " stron HTML"], "one": ["Wyrenderowano ", ["count"], " stronę HTML"], "other": ["Wyrenderowano ", ["count"], " stron HTML"] }]],
   "d3a26798256de86d": [["count", "plural", { "few": ["Próbowano wyrenderować ", ["count"], " strony HTML"], "many": ["Próbowano wyrenderować ", ["count"], " stron HTML"], "one": ["Próbowano wyrenderować ", ["count"], " stronę HTML"], "other": ["Próbowano wyrenderować ", ["count"], " stron HTML"] }]],
+  "1d386e72965186b8": [["count", "plural", { "few": ["Wysłano ", ["count"], " powiadomienia na telefon"], "many": ["Wysłano ", ["count"], " powiadomień na telefon"], "one": ["Wysłano ", ["count"], " powiadomienie na telefon"], "other": ["Wysłano ", ["count"], " powiadomienia na telefon"] }]],
+  "1078e01b4db9f0e9": [
+    ["count", "plural", { "few": ["Próbowano wysłać ", ["count"], " powiadomienia na telefon"], "many": ["Próbowano wysłać ", ["count"], " powiadomień na telefon"], "one": ["Próbowano wysłać ", ["count"], " powiadomienie na telefon"], "other": ["Próbowano wysłać ", ["count"], " powiadomienia na telefon"] }]
+  ],
   "2fdb19ea67ff5c1b": [["count", "plural", { "few": ["Wysłano ", ["count"], " wiadomości"], "many": ["Wysłano ", ["count"], " wiadomości"], "one": ["Wysłano ", ["count"], " wiadomość"], "other": ["Wysłano ", ["count"], " wiadomości"] }]],
   "d614e1263207ab30": [["count", "plural", { "few": ["Próbowano wysłać ", ["count"], " wiadomości"], "many": ["Próbowano wysłać ", ["count"], " wiadomości"], "one": ["Próbowano wysłać ", ["count"], " wiadomość"], "other": ["Próbowano wysłać ", ["count"], " wiadomości"] }]],
   "8c1d2bab52241228": [["count", "plural", { "few": ["Wypisano wątki ", ["count"], " razy"], "many": ["Wypisano wątki ", ["count"], " razy"], "one": ["Wypisano wątki ", ["count"], " raz"], "other": ["Wypisano wątki ", ["count"], " razy"] }]],
@@ -6450,6 +6454,9 @@
   "1dd993097b000338": "Nie udało się wyświetlić diffu",
   "9f5803fbf9c4c9f2": "Spróbuj ponownie wczytać widok diffu.",
   "6303d25312581389": "Ponów diff",
+  "1eb8086c01e947cf": "Twoje maszyny",
+  "6782a7b4e21e123d": "Z Twoich maszyn",
+  "90d41f5961889b51": "Gdy poprosisz agenta o powiadomienie lub wątek na Ciebie czeka",
   "053322d31afcd8d2": "Otwieranie w przeglądarce plików...",
   "cf8945adc42c2347": "Częściowy plik",
   "9aaf46b24c3eeb6f": "Podgląd ograniczony do pierwszego 1 MB. Zapisz lub udostępnij plik, aby przeczytać go w całości.",

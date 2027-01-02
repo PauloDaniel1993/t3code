@@ -46,6 +46,8 @@ import {
   subscribeAgentAwarenessRegistrationStatus,
   updateAgentAwarenessRegistrationPreferences,
 } from "../agent-awareness/remoteRegistration";
+import { DirectNotificationsSection } from "../direct-notifications/DirectNotificationsSection";
+import { supportsDirectNotifications } from "../direct-notifications/directNotifications";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import {
   CloudEnvironmentLinkError,
@@ -190,6 +192,18 @@ function useNotificationsReady(): boolean {
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
+    if (supportsDirectNotifications()) {
+      return (
+        <SettingsScreen title={gt`Notifications`}>
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerClassName="px-5 pt-4"
+          >
+            <DirectNotificationsSection />
+          </ScrollView>
+        </SettingsScreen>
+      );
+    }
     return (
       <SettingsScreen title={gt`Notifications`}>
         <ScrollView
@@ -575,6 +589,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
+        {supportsDirectNotifications() ? <DirectNotificationsSection /> : null}
         <SettingsSection title={gt`Agent activity`}>
           <SettingsSwitchRow
             icon="bell.badge"
